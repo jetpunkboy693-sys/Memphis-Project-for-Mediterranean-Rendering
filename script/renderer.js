@@ -1,10 +1,11 @@
-// Renderer: the 428 x 240 screen, the land materials and the textures.
+// Renderer: the 320 x 240 screen, the land materials and the textures.
 import * as THREE from 'three';
 import { SCREEN, SHAPE, TEXTURE_NAMES, TEXTURE_SIZE } from './config.js';
 
 // ============================================================================
 // SCREEN
-// Draws at 428 x 240, then scales up in whole pixels.
+// Draws at 320 x 240, then stretches it wide. Width and height are each scaled by a whole number,
+// so every game pixel has the same size on screen.
 // ============================================================================
 
 // Measure fog by true distance. The default only measures straight ahead,
@@ -21,19 +22,35 @@ THREE.ShaderChunk.project_vertex = THREE.ShaderChunk.project_vertex.replace(
   'viewMatrix * (modelMatrix * mvPosition)',
 );
 
-/** @param {HTMLCanvasElement} canvas */
-export function createRenderer(canvas) {
+/** How many screen pixels wide and high to draw each game pixel, for the biggest picture that fits.
+ * @param {number} width @param {number} height size of the window in screen pixels */
+export function fitPixels(width, height) {
+  const mostWide = Math.floor(width / SCREEN.width);
+  const mostHigh = Math.floor(height / SCREEN.height);
+  let best = { wide: 0, high: 0 };
+  for (let high = 1; high <= mostHigh; high++) {
+    const wide = Math.min(mostWide, Math.floor(high * SCREEN.widestPixel));
+    if (wide >= high && wide * high > best.wide * best.high) best = { wide, high };
+  }
+  if (best.wide) return best;
+  const shrunk = Math.min(width / SCREEN.width, height / SCREEN.height); // the window is smaller than the game
+  return { wide: shrunk, high: shrunk };
+}
+
+/** @param {HTMLCanvasElement} canvas @param {THREE.PerspectiveCamera} camera */
+export function createRenderer(canvas, camera) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
   renderer.setPixelRatio(1);
   renderer.setSize(SCREEN.width, SCREEN.height, false);
 
-  // Only whole-number scaling, so every game pixel is the same size on screen.
   function fitWindow() {
     const pixelRatio = devicePixelRatio || 1;
-    const fit = Math.min((innerWidth * pixelRatio) / SCREEN.width, (innerHeight * pixelRatio) / SCREEN.height);
-    const scale = fit >= 1 ? Math.floor(fit) : fit;
-    canvas.style.width = `${(SCREEN.width * scale) / pixelRatio}px`;
-    canvas.style.height = `${(SCREEN.height * scale) / pixelRatio}px`;
+    const { wide, high } = fitPixels(innerWidth * pixelRatio, innerHeight * pixelRatio);
+    canvas.style.width = `${(SCREEN.width * wide) / pixelRatio}px`;
+    canvas.style.height = `${(SCREEN.height * high) / pixelRatio}px`;
+    // The camera follows the real shape of the picture, so the stretching never makes things look fat.
+    camera.aspect = (SCREEN.width * wide) / (SCREEN.height * high);
+    camera.updateProjectionMatrix();
   }
   addEventListener('resize', fitWindow);
   fitWindow();

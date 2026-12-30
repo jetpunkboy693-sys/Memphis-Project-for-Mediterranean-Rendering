@@ -1,6 +1,7 @@
 // Every tunable number in one place. Distances are metres (1 three.js unit = 1 m).
 
-export const SCREEN = { width: 428, height: 240 };
+// The PS1's usual resolution. Like on a TV, each pixel is drawn wider than it is high: up to 4:3, which makes the picture 16:9.
+export const SCREEN = { width: 320, height: 240, widestPixel: 4 / 3 };
 
 export const CHUNK = {
   size: 2048,

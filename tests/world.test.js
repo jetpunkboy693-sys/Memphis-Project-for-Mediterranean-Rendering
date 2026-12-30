@@ -1,9 +1,10 @@
-// World tests: origin moves, physics and detail switching. Run with: npm test
+// World tests: origin moves, physics, detail switching and picture size. Run with: npm test
 import RAPIER from '@dimforge/rapier3d-compat';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CHUNK, DETAIL_LEVELS, DETAIL_MARGIN } from '../script/config.js';
 import { pickDetail } from '../script/chunkManager.js';
+import { fitPixels } from '../script/renderer.js';
 import { createWorldOrigin } from '../script/worldOrigin.js';
 
 test('crossing a chunk edge re-centres the world and keeps true positions', () => {
@@ -54,4 +55,13 @@ test('detail drops only after an extra margin', () => {
   assert.equal(pickDetail(edge + 1, 0), 0);
   assert.equal(pickDetail(edge + DETAIL_MARGIN + 1, 0), 1);
   assert.equal(pickDetail(edge - 1, 1), 0);
+});
+
+test('the picture is the biggest one with even pixels that fits the window', () => {
+  /** @type {[number, number, number, number][]} window width and height, then the size of a game pixel */
+  const windows = [
+    [1280, 720, 4, 3], [2560, 1440, 8, 6], [3840, 2160, 12, 9], // filled exactly
+    [1920, 1080, 5, 4], [846, 887, 2, 2], [320, 240, 1, 1], [160, 240, 0.5, 0.5],
+  ];
+  for (const [width, height, wide, high] of windows) assert.deepEqual(fitPixels(width, height), { wide, high }, `${width} x ${height}`);
 });
