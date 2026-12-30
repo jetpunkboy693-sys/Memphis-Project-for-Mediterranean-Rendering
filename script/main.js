@@ -4,16 +4,18 @@ import terrainUrl from '../assets/terrain/prototypeArea.mpt?url';
 import { SCREEN, VIEW } from './config.js';
 import { createPlayer } from './player.js';
 import { createRenderer } from './render/renderPipeline.js';
+import { loadSurfaceTextures } from './render/surfaceTextures.js';
 import { createChunkManager } from './world/chunkManager.js';
 import { createWorldOrigin } from './world/worldOrigin.js';
 
 const MAX_FRAME_TIME = 0.1; // seconds; stops huge jumps after a pause
 
 async function startGame() {
-  // --- Terrain data ---
+  // --- Terrain data and textures ---
   const response = await fetch(terrainUrl);
   if (!response.ok) throw new Error(`Terrain file did not load (${response.status})`);
   const terrainFile = new Uint8Array(await response.arrayBuffer());
+  const textures = await loadSurfaceTextures();
 
   // --- Scene ---
   const scene = new THREE.Scene();
@@ -29,7 +31,7 @@ async function startGame() {
   const canvas = /** @type {HTMLCanvasElement} */ (document.querySelector('#game'));
   const renderer = createRenderer(canvas);
   const origin = createWorldOrigin();
-  const chunkManager = createChunkManager(scene, origin, terrainFile);
+  const chunkManager = createChunkManager(scene, origin, terrainFile, textures);
   const player = createPlayer(camera, canvas, origin, chunkManager.getGroundHeight);
   const debugPanel = import.meta.env.DEV ? await startDebugging() : null; // left out of the finished build
 

@@ -2,8 +2,7 @@
 import * as THREE from 'three';
 import GUI from 'lil-gui';
 import { DETAIL_LEVELS } from './config.js';
-import { buildCurves } from './terrain/curveNetwork.js';
-import { unpackPoints } from './terrain/pointCodec.js';
+import { loadTerrain } from './terrain/terrainData.js';
 
 const DETAIL_TINTS = [0x66ff66, 0xffdd55, 0xff6666];
 
@@ -14,8 +13,7 @@ export async function createDebugPanel({ scene, renderer, chunkManager, origin, 
   for (const name of Object.keys(stats)) gui.add(stats, /** @type {any} */ (name)).disable().listen();
 
   // --- Curves and points overlay ---
-  const points = await unpackPoints(terrainFile);
-  const pieces = buildCurves(points);
+  const { points, pieces } = await loadTerrain(terrainFile);
   const overlay = new THREE.Group();
   const start = origin.toWorld({ x: 0, z: 0 });
   const makeLayer = (/** @type {number[]} */ spots) =>
@@ -48,8 +46,8 @@ export async function createDebugPanel({ scene, renderer, chunkManager, origin, 
   gui.add(switches, 'curves').name('show curves + points').onChange((/** @type {boolean} */ on) => (overlay.visible = on));
   gui.add(switches, 'wireframe').onChange(chunkManager.setWireframe);
   gui.add(switches, 'detailColors').name('colour by detail').onChange((/** @type {boolean} */ on) =>
-    chunkManager.materials.forEach((/** @type {THREE.MeshLambertMaterial} */ material, /** @type {number} */ level) =>
-      material.color.set(on ? DETAIL_TINTS[level] : 0xffffff)));
+    chunkManager.materials.forEach((/** @type {THREE.MeshLambertMaterial[]} */ pair, /** @type {number} */ level) =>
+      pair.forEach((material) => material.color.set(on ? DETAIL_TINTS[level] : 0xffffff))));
   gui.add(switches, 'jumpFarAway').name('jump 4,000 km away');
   gui.add(switches, 'jumpHome').name('jump home');
 

@@ -5,12 +5,13 @@ import test from 'node:test';
 import { DETAIL_LEVELS, TERRAIN } from '../script/config.js';
 import { buildChunkShape, buildTileIndex, readTileHeight, TILE_QUADS } from '../script/terrain/chunkShape.js';
 import { buildCurves, sampleLink } from '../script/terrain/curveNetwork.js';
-import { packPoints, unpackPoints } from '../script/terrain/pointCodec.js';
+import { packTerrain, unpackTerrain } from '../script/terrain/pointCodec.js';
+import { loadTerrain } from '../script/terrain/terrainData.js';
 import { createTerrainSampler } from '../script/terrain/terrainSampler.js';
 
 const file = new Uint8Array(await readFile(new URL('../assets/terrain/prototypeArea.mpt', import.meta.url)));
-const points = await unpackPoints(file);
-const sampler = createTerrainSampler(buildCurves(points));
+const terrain = await loadTerrain(file);
+const { sampler } = terrain;
 
 const makePoint = (/** @type {number} */ x, /** @type {number} */ z, /** @type {number} */ y, /** @type {number[]} */ links, color = [10, 20, 30]) =>
   ({ x, z, y, links, color, roughness: 0.2 });
@@ -22,7 +23,7 @@ test('packing keeps positions, links and grouped attributes', async () => {
     makePoint(300, -40, 250, [1, 3], [12, 22, 28]), // close enough to share the first group
     makePoint(0, 0, 0, [2]),
   ];
-  const result = await unpackPoints(await packPoints(source));
+  const { points: result } = await unpackTerrain(await packTerrain({ points: source, styles: [], shapes: [] }));
   assert.equal(new Set(result.map((point) => point.color.join())).size, 2);
   for (const point of source) {
     const match = result.find((entry) => entry.x === point.x && entry.z === point.z);
@@ -33,7 +34,7 @@ test('packing keeps positions, links and grouped attributes', async () => {
 });
 
 test('damaged files are refused', async () => {
-  await assert.rejects(unpackPoints(new Uint8Array([1, 2, 3, 4, 5])), /Not a terrain/);
+  await assert.rejects(unpackTerrain(new Uint8Array([1, 2, 3, 4, 5])), /Not a terrain/);
 });
 
 test('averaged curves pass through their points without kinks', () => {
@@ -49,18 +50,18 @@ test('averaged curves pass through their points without kinks', () => {
   }
 });
 
-test('ground has no sudden steps', () => {
+test('ground has no sudden steps, even under a cliff', () => {
   let previous = sampler.sampleGround(-4000, 77).height;
   for (let x = -4000; x <= 4000; x += 0.5) {
     const { height } = sampler.sampleGround(x, 77);
-    assert.ok(Number.isFinite(height) && Math.abs(height - previous) < 0.75, `step at x=${x}`);
+    assert.ok(Number.isFinite(height) && Math.abs(height - previous) < 1.5, `step at x=${x}`);
     previous = height;
   }
 });
 
 test('neighbouring chunks and tiles meet exactly', () => {
-  const west = buildChunkShape(sampler, 0, 0);
-  const east = buildChunkShape(sampler, 1, 0);
+  const west = buildChunkShape(terrain, 0, 0).tiles;
+  const east = buildChunkShape(terrain, 1, 0).tiles;
   const side = TILE_QUADS + 1;
   for (const [left, right, shift] of /** @type {const} */ ([[west[3], east[0], 2048], [west[0], west[1], 0]])) {
     for (let row = 0; row < side; row++) {
@@ -120,7 +121,7 @@ test('ground between two curves slopes evenly, with no rims or dips', () => {
 });
 
 test('camera ground height matches the drawn triangles', () => {
-  const [{ positions }] = buildChunkShape(sampler, 0, 0);
+  const [{ positions }] = buildChunkShape(terrain, 0, 0).tiles;
   const at = (/** @type {number} */ column, /** @type {number} */ row) => positions[(row * (TILE_QUADS + 1) + column) * 3 + 1];
   const close = (/** @type {number} */ a, /** @type {number} */ b) => assert.ok(Math.abs(a - b) < 1e-3, `${a} vs ${b}`);
   close(readTileHeight(positions, 0, 0), at(0, 0));

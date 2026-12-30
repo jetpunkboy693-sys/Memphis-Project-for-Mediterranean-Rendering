@@ -1,21 +1,19 @@
 // Chunk worker: builds chunks in the background so the game never stutters.
-import { unpackPoints } from './pointCodec.js';
-import { buildCurves } from './curveNetwork.js';
-import { createTerrainSampler } from './terrainSampler.js';
 import { buildChunkShape } from './chunkShape.js';
+import { loadTerrain } from './terrainData.js';
 
-/** @type {Promise<ReturnType<typeof createTerrainSampler>>} */
-let samplerReady;
+/** @type {ReturnType<typeof loadTerrain>} */
+let terrainReady;
 
 self.onmessage = async ({ data }) => {
   if (data.type === 'load') {
-    samplerReady = unpackPoints(data.file).then((points) => createTerrainSampler(buildCurves(points)));
+    terrainReady = loadTerrain(data.file);
     return;
   }
   const { chunkX, chunkZ } = data;
-  const tiles = buildChunkShape(await samplerReady, chunkX, chunkZ);
-  self.postMessage(
-    { chunkX, chunkZ, tiles },
-    { transfer: tiles.flatMap(({ positions, normals, colors }) => [positions.buffer, normals.buffer, colors.buffer]) },
-  );
+  const { tiles, parts } = buildChunkShape(await terrainReady, chunkX, chunkZ);
+  // Hand the arrays over instead of copying them.
+  const transfer = [...tiles, ...parts].flatMap((shape) =>
+    Object.values(shape).flatMap((value) => (value instanceof Float32Array ? [value.buffer] : [])));
+  self.postMessage({ chunkX, chunkZ, tiles, parts }, { transfer });
 };

@@ -1,40 +1,33 @@
 // Chunk manager: keeps a 3 x 3 area loaded around the player and picks each tile's detail level.
 import * as THREE from 'three';
-import { CHUNK, DETAIL_LEVELS, DETAIL_MARGIN } from '../config.js';
-import { makeSolid } from '../render/solidTriangles.js';
+import { CHUNK, DETAIL_LEVELS } from '../config.js';
+import { createGroundMaterial, createShapeMaterial } from '../render/landMaterials.js';
 import { distToSquare, gridKey } from '../shorthands.js';
 import { buildTileIndex, readTileHeight, TILE_SIZE } from '../terrain/chunkShape.js';
+import { pickDetail } from './pickDetail.js';
+import { createShapeParts } from './shapeParts.js';
 
 /** @typedef {import('../terrain/chunkShape.js').TileShape} TileShape */
 /** Tile x and z count across the whole world, not within the chunk.
- * @typedef {{ x: number, z: number, level: number, mesh: THREE.Mesh<THREE.BufferGeometry> }} Tile */
-/** @typedef {{ x: number, z: number, group: THREE.Group, tiles: Tile[] }} Chunk */
+ * @typedef {{ x: number, z: number, level: number, keepDetail: boolean, mesh: THREE.Mesh<THREE.BufferGeometry> }} Tile */
+/** @typedef {{ x: number, z: number, group: THREE.Group, tiles: Tile[], parts: import('./shapeParts.js').Part[] }} Chunk */
 
 const NEIGHBOURS = [[0, -1], [0, 1], [-1, 0], [1, 0]]; // north, south, west, east
 
 /**
- * Finer detail switches in at once; coarser detail waits for an extra margin, to stop flickering.
- * @param {number} distance @param {number} current -1 when nothing is chosen yet
- */
-export function pickDetail(distance, current) {
-  const ideal = DETAIL_LEVELS.findIndex((level) => distance <= level.maxDistance);
-  if (current >= 0 && ideal > current && distance <= DETAIL_LEVELS[current].maxDistance + DETAIL_MARGIN) return current;
-  return ideal;
-}
-
-/**
  * @param {THREE.Scene} scene
  * @param {ReturnType<typeof import('./worldOrigin.js').createWorldOrigin>} origin
- * @param {Uint8Array} terrainFile
+ * @param {Uint8Array} terrainFile @param {THREE.DataArrayTexture} textures
  */
-export function createChunkManager(scene, origin, terrainFile) {
+export function createChunkManager(scene, origin, terrainFile, textures) {
   /** @type {Map<string, Chunk>} */
   const chunks = new Map();
   /** @type {Map<string, Tile>} */
   const tiles = new Map();
-  // FrontSide skips triangles that face away. One material per level, so the debug panel can colour them.
-  const materials = DETAIL_LEVELS.map(() =>
-    makeSolid(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.FrontSide })));
+  // One material per detail level, so the debug panel can colour them. Triangles facing away are skipped.
+  const materials = DETAIL_LEVELS.map(createGroundMaterial);
+  const shapeMaterials = DETAIL_LEVELS.map(() => createShapeMaterial(textures));
+  const shapeParts = createShapeParts(shapeMaterials);
   let bordersChanged = false;
 
   // --- Loading ---
@@ -43,7 +36,9 @@ export function createChunkManager(scene, origin, terrainFile) {
   worker.onerror = (event) => console.error('Chunk worker failed:', event.message);
   worker.onmessage = ({ data }) => {
     const chunk = chunks.get(gridKey(data.chunkX, data.chunkZ));
-    if (chunk && !chunk.tiles.length) fillChunk(chunk, data.tiles); // otherwise the player has moved on
+    if (!chunk || chunk.tiles.length) return; // the player has moved on
+    fillChunk(chunk, data.tiles);
+    chunk.parts = shapeParts.add(data.parts, chunk.group);
   };
 
   // Positions come from chunk numbers, not from adding shifts, so errors never build up.
@@ -53,7 +48,7 @@ export function createChunkManager(scene, origin, terrainFile) {
 
   /** @param {number} x @param {number} z */
   function loadChunk(x, z) {
-    const chunk = { x, z, group: new THREE.Group(), tiles: [] };
+    const chunk = { x, z, group: new THREE.Group(), tiles: [], parts: [] };
     chunks.set(gridKey(x, z), chunk);
     placeChunk(chunk);
     scene.add(chunk.group);
@@ -69,6 +64,7 @@ export function createChunkManager(scene, origin, terrainFile) {
       geometry.setAttribute('position', new THREE.BufferAttribute(shape.positions, 3));
       geometry.setAttribute('normal', new THREE.BufferAttribute(shape.normals, 3));
       geometry.setAttribute('color', new THREE.BufferAttribute(shape.colors, 3));
+      geometry.setAttribute('inside', new THREE.BufferAttribute(shape.inside, 1));
       // three.js skips tiles whose bounding ball is outside the view.
       const middle = (/** @type {number} */ step) => (step + 0.5) * TILE_SIZE - CHUNK.size / 2;
       const centre = new THREE.Vector3(middle(column), (shape.lowest + shape.highest) / 2, middle(row));
@@ -79,6 +75,7 @@ export function createChunkManager(scene, origin, terrainFile) {
         x: chunk.x * CHUNK.tilesPerSide + column,
         z: chunk.z * CHUNK.tilesPerSide + row,
         level: -1,
+        keepDetail: shape.keepDetail,
         mesh: new THREE.Mesh(geometry),
       };
       chunk.tiles.push(tile);
@@ -94,6 +91,7 @@ export function createChunkManager(scene, origin, terrainFile) {
       freeGeometry(tile);
       tiles.delete(gridKey(tile.x, tile.z));
     }
+    shapeParts.remove(chunk.parts);
     scene.remove(chunk.group);
     chunks.delete(gridKey(chunk.x, chunk.z));
     bordersChanged = true;
@@ -131,7 +129,7 @@ export function createChunkManager(scene, origin, terrainFile) {
     const tileCentre = (/** @type {number} */ step) => (step + 0.5) * TILE_SIZE - CHUNK.size / 2;
     for (const tile of tiles.values()) {
       const distance = distToSquare(world.x, world.z, tileCentre(tile.x), tileCentre(tile.z), TILE_SIZE / 2);
-      const level = pickDetail(distance, tile.level);
+      const level = tile.keepDetail ? 0 : pickDetail(distance, tile.level);
       if (level === tile.level) continue;
       tile.level = level;
       bordersChanged = true;
@@ -155,10 +153,13 @@ export function createChunkManager(scene, origin, terrainFile) {
     }
     missing.sort((a, b) => a.distance - b.distance).forEach(({ x, z }) => loadChunk(chunkX + x, chunkZ + z)); // nearest first
     updateDetail(player);
+    shapeParts.updateDetail(player);
   }
 
   /** Height of the ground, or null while that chunk loads. @param {number} x @param {number} z local position */
   function getGroundHeight(x, z) {
+    const shapeHeight = shapeParts.getHeight(x, z);
+    if (shapeHeight !== null) return shapeHeight;
     const world = origin.toWorld({ x, z });
     const cornerX = world.x + CHUNK.size / 2;
     const cornerZ = world.z + CHUNK.size / 2;
@@ -175,11 +176,14 @@ export function createChunkManager(scene, origin, terrainFile) {
     getGroundHeight,
     chunks,
     tiles,
-    materials,
+    parts: shapeParts.parts,
+    /** Ground and shape materials of each detail level. */
+    materials: DETAIL_LEVELS.map((_, level) => [materials[level], shapeMaterials[level]]),
     /** @param {boolean} on */
     setWireframe(on) {
-      materials.forEach((material) => (material.wireframe = on));
+      [...materials, ...shapeMaterials].forEach((material) => (material.wireframe = on));
       tiles.forEach(freeGeometry);
+      shapeParts.refresh();
       bordersChanged = true;
     },
     isReady: () => chunks.size > 0 && [...chunks.values()].every((chunk) => chunk.tiles.length > 0),

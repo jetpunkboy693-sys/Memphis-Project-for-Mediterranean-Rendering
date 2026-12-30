@@ -1,6 +1,6 @@
 // Curve network: turns linked points into averaged bezier curves, cut into short straight pieces.
 import { TERRAIN } from '../config.js';
-import { lerp } from '../shorthands.js';
+import { lerp, toLinear } from '../shorthands.js';
 
 /** @typedef {import('./pointCodec.js').TerrainPoint} TerrainPoint */
 /**
@@ -18,9 +18,11 @@ function bezierThrough(a, p, b, t) {
   return (1 - t) * (1 - t) * a + 2 * t * (1 - t) * handle + t * t * b;
 }
 
+/** Only the parts of a point that a curve needs. @typedef {{ x: number, z: number, y: number, links: number[] }} LinkedSpot */
+
 /**
  * Where does the curve owned by `owner` say the link towards `other` runs?
- * @param {TerrainPoint[]} points @param {number} owner @param {number} other
+ * @param {LinkedSpot[]} points @param {number} owner @param {number} other
  * @param {number} t 0 at owner, 1 at other
  * @returns {number[] | null} x, z, y; or null when the owner has no curve on this link
  */
@@ -37,7 +39,7 @@ function estimateLink(points, owner, other, t) {
 /**
  * Neighbouring points both own a curve over the link between them, and the two rarely agree.
  * Average them, trusting each curve most near its own point. This leaves no kinks.
- * @param {TerrainPoint[]} points @param {number} a @param {number} b @param {number} t
+ * @param {LinkedSpot[]} points @param {number} a @param {number} b @param {number} t
  */
 export function sampleLink(points, a, b, t) {
   const fromA = estimateLink(points, a, b, t);
@@ -83,7 +85,7 @@ function cutLink(points, start, end) {
       ax: last[0], az: last[1], ay: last[2],
       bx: next[0], bz: next[1], by: next[2],
       length: Math.hypot(next[0] - last[0], next[1] - last[1]),
-      color: a.color.map((channel, c) => (lerp(channel, b.color[c], middle) / 255) ** 2.2), // to linear light
+      color: toLinear(a.color.map((channel, c) => lerp(channel, b.color[c], middle))),
       roughness: lerp(a.roughness, b.roughness, middle),
     });
     last = next;

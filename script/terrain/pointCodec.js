@@ -1,6 +1,8 @@
-// Point codec: packs terrain points into a tiny binary file, and unpacks them again.
+// Point codec: packs terrain points and shapes into a tiny binary file, and unpacks them again.
 // Points with similar attributes share one group, so colour and roughness are stored once.
 // Everything else is stored as small differences from the previous point, then deflated.
+import { createReader, readColumn, writeColumn, writeInt, writeUint } from './byteStream.js';
+import { readShapes, writeShapes } from './shapeCodec.js';
 
 /**
  * @typedef {{ x: number, z: number, y: number, color: number[], roughness: number, links: number[] }} TerrainPoint
@@ -8,48 +10,10 @@
  * links holds the indexes of the (up to) 2 other points this one touches.
  */
 
-const MAGIC = [0x4d, 0x50, 0x54, 0x31]; // "MPT1"
+const MAGIC = [0x4d, 0x50, 0x54, 0x32]; // "MPT2"
 const HEIGHT_STEP = 0.25; // metres; x and z are kept to 1 m
 const COLOR_TOLERANCE = 10;
 const ROUGH_TOLERANCE = 0.03;
-
-// --- Variable-length numbers: small values take 1 byte -----------------------
-
-/** @param {number[]} bytes @param {number} value */
-function writeUint(bytes, value) {
-  while (value >= 0x80) {
-    bytes.push((value % 0x80) | 0x80);
-    value = Math.floor(value / 0x80);
-  }
-  bytes.push(value);
-}
-
-/** @param {number[]} bytes @param {number} value */
-const writeInt = (bytes, value) => writeUint(bytes, value < 0 ? -value * 2 - 1 : value * 2);
-
-/** @param {Uint8Array} bytes */
-function createReader(bytes) {
-  let position = 0;
-  const readByte = () => {
-    if (position >= bytes.length) throw new Error('Terrain file ends too early');
-    return bytes[position++];
-  };
-  const readUint = () => {
-    let value = 0;
-    let scale = 1;
-    for (;;) {
-      const byte = readByte();
-      value += (byte & 0x7f) * scale;
-      if (byte < 0x80) return value;
-      scale *= 0x80;
-    }
-  };
-  const readInt = () => {
-    const value = readUint();
-    return value % 2 ? -(value + 1) / 2 : value / 2;
-  };
-  return { readByte, readUint, readInt };
-}
 
 // --- Grouping ----------------------------------------------------------------
 
@@ -83,8 +47,10 @@ async function pipeBytes(bytes, transform) {
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
-/** @param {TerrainPoint[]} points @returns {Promise<Uint8Array>} */
-export async function packPoints(points) {
+/** @typedef {{ points: TerrainPoint[], styles: import('./shapeCodec.js').ShapeStyle[], shapes: import('./shapeCodec.js').ShapeLine[] }} TerrainData */
+
+/** @param {TerrainData} terrain @returns {Promise<Uint8Array>} */
+export async function packTerrain({ points, styles, shapes }) {
   const groups = groupPoints(points);
   const order = groups.flatMap((group) => group.members);
   const newIndex = new Map(order.map((oldIndex, index) => [oldIndex, index]));
@@ -107,27 +73,19 @@ export async function packPoints(points) {
   };
   for (const slot of [0, 1]) order.forEach((oldIndex) => writeInt(bytes, linkOffset(oldIndex, slot)));
 
-  const columns = [
-    (/** @type {TerrainPoint} */ point) => Math.round(point.x),
-    (/** @type {TerrainPoint} */ point) => Math.round(point.z),
-    (/** @type {TerrainPoint} */ point) => Math.round(point.y / HEIGHT_STEP),
-  ];
-  for (const readColumn of columns) {
-    let previous = 0;
-    for (const oldIndex of order) {
-      const value = readColumn(points[oldIndex]);
-      writeInt(bytes, value - previous);
-      previous = value;
-    }
-  }
+  const sorted = order.map((oldIndex) => points[oldIndex]);
+  writeColumn(bytes, sorted.map((point) => point.x), 1);
+  writeColumn(bytes, sorted.map((point) => point.z), 1);
+  writeColumn(bytes, sorted.map((point) => point.y), HEIGHT_STEP);
+  writeShapes(bytes, styles, shapes);
 
   const packed = await pipeBytes(Uint8Array.from(bytes), new CompressionStream('deflate-raw'));
   return Uint8Array.from([...MAGIC, ...packed]);
 }
 
-/** @param {Uint8Array} file @returns {Promise<TerrainPoint[]>} */
-export async function unpackPoints(file) {
-  if (MAGIC.some((byte, i) => file[i] !== byte)) throw new Error('Not a terrain point file');
+/** @param {Uint8Array} file @returns {Promise<TerrainData>} */
+export async function unpackTerrain(file) {
+  if (MAGIC.some((byte, i) => file[i] !== byte)) throw new Error('Not a terrain file');
   const reader = createReader(await pipeBytes(file.subarray(4), new DecompressionStream('deflate-raw')));
 
   /** @type {TerrainPoint[]} */
@@ -146,11 +104,7 @@ export async function unpackPoints(file) {
     });
   }
   for (const [axis, step] of /** @type {['x' | 'z' | 'y', number][]} */ ([['x', 1], ['z', 1], ['y', HEIGHT_STEP]])) {
-    let value = 0;
-    for (const point of points) {
-      value += reader.readInt();
-      point[axis] = value * step;
-    }
+    readColumn(reader, points.length, step).forEach((value, i) => (points[i][axis] = value));
   }
-  return points;
+  return { points, ...readShapes(reader) };
 }

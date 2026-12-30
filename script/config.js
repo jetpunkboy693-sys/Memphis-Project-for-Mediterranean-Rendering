@@ -31,6 +31,20 @@ export const TERRAIN = {
   base: { height: 160, color: [0.44, 0.33, 0.2], roughness: 0.5 },
 };
 
+export const SHAPE = {
+  partSteps: 16, // a part is this many steps long; must divide evenly by every stride above
+  stepLength: 8, // metres per step, so a part is about 128 m
+  rimDrop: 0.15, // the ground sits this much lower than a rim, so nobody can look under its edge
+  rimOverlap: 0.3, // metres of normal ground left over a shape's rim
+  textureSharpness: 0.50, // keeps textures detailed further away; too high makes them shimmer
+  steepRims: 2, // metres; ground beside a shape whose rims differ more than this stays at full detail
+  depthPull: 0.003, // draws shapes slightly closer (0.3%), so distant rough ground never pokes through
+};
+
+// Order = number stored in terrain files. Only ever add to the end of this list.
+export const TEXTURE_NAMES = ['water', 'mud', 'rock', 'dirt', 'sand'];
+export const TEXTURE_SIZE = { pixels: 64, metres: 16 };
+
 export const VIEW = {
   fov: 62,
   near: 0.5,

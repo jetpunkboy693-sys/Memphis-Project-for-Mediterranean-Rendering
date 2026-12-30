@@ -22,3 +22,6 @@ export const distToSquare = (x, z, centreX, centreZ, halfSize) =>
     Math.max(Math.abs(x - centreX) - halfSize, 0),
     Math.max(Math.abs(z - centreZ) - halfSize, 0),
   );
+
+/** 0-255 screen colour to the linear light that shaders use. @param {number[]} color */
+export const toLinear = (color) => color.map((channel) => (channel / 255) ** 2.2);

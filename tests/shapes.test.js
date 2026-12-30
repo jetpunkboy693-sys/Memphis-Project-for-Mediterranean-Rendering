@@ -1,0 +1,106 @@
+// Shape tests: packing, parts that join, and ground that meets the rim. Run with: npm test
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+import { CHUNK, DETAIL_LEVELS, SHAPE, TEXTURE_NAMES } from '../script/config.js';
+import { buildChunkShape, readTileHeight, TILE_SIZE } from '../script/terrain/chunkShape.js';
+import { packTerrain, unpackTerrain } from '../script/terrain/pointCodec.js';
+import { buildPartIndex, buildPartShape, findOwner, readPartHeight } from '../script/terrain/shapeMesh.js';
+import { loadTerrain } from '../script/terrain/terrainData.js';
+
+const terrain = await loadTerrain(new Uint8Array(await readFile(new URL('../assets/terrain/prototypeArea.mpt', import.meta.url))));
+const makePoint = (/** @type {number} */ x, /** @type {number} */ z) => ({ x, z, y: 4.25, width: 1.2, depth: 0.85 });
+const style = { edges: [[-9.5, 0], [0, -2.4], [9.5, 0.3]], textures: [1, 0], color: [120, 90, 60], roughness: 0.2, shoulder: 12, blend: 40 };
+
+test('packing keeps shapes and styles', async () => {
+  const shapes = [{ style: 0, closed: true, points: [makePoint(0, 0), makePoint(90, -400000), makePoint(-300, 80)] }];
+  const result = await unpackTerrain(await packTerrain({ points: [], styles: [style], shapes }));
+  const round = (/** @type {unknown} */ value) => JSON.parse(JSON.stringify(value, (_, v) => (typeof v === 'number' ? Math.round(v * 100) / 100 : v)));
+  assert.deepEqual(round(result.shapes), shapes);
+  assert.deepEqual(round(result.styles), [style]);
+});
+
+test('badly drawn styles are refused', async () => {
+  const pack = (/** @type {object} */ change) => packTerrain({ points: [], styles: [{ ...style, ...change }], shapes: [] });
+  await assert.rejects(pack({ textures: [0] }), /one texture/);
+  await assert.rejects(pack({ edges: [[0, 0], [-1, 0], [5, 0]] }), /left to right/);
+});
+
+test('every part joins the next one exactly, even across chunks', () => {
+  let chunkCrossings = 0;
+  for (const shape of terrain.shapes) {
+    const rowSize = shape.style.textures.length * 2 * 3;
+    const built = shape.parts.map((part) => {
+      const owner = findOwner(part);
+      return { ...owner, ...buildPartShape(shape, part, owner.chunkX, owner.chunkZ) };
+    });
+    built.slice(1).forEach((next, i) => {
+      const part = built[i];
+      if (part.chunkX !== next.chunkX || part.chunkZ !== next.chunkZ) chunkCrossings++;
+      const last = part.positions.subarray(-rowSize);
+      for (let at = 0; at < rowSize; at++) {
+        const shift = [part.chunkX - next.chunkX, 0, part.chunkZ - next.chunkZ][at % 3] * CHUNK.size;
+        assert.equal(last[at] + shift, next.positions[at]);
+      }
+    });
+  }
+  assert.ok(chunkCrossings >= 4, 'the test area should have shapes that cross chunks');
+});
+
+test('each part is drawn by exactly one chunk', () => {
+  const total = terrain.shapes.reduce((sum, shape) => sum + shape.parts.length, 0);
+  let drawn = 0;
+  for (let z = -3; z <= 3; z++) for (let x = -1; x <= 1; x++) {
+    drawn += terrain.shapes.flatMap((shape) => shape.parts).filter((part) => {
+      const owner = findOwner(part);
+      return owner.chunkX === x && owner.chunkZ === z;
+    }).length;
+  }
+  assert.equal(drawn, total);
+  assert.ok(terrain.shapes.every(({ style: { textures } }) => textures.every((texture) => texture < TEXTURE_NAMES.length)));
+});
+
+test('shape triangles face up and keep the shared end stations at every detail level', () => {
+  const shape = terrain.shapes[0];
+  const { positions, strips } = buildPartShape(shape, shape.parts[10], 0, 0);
+  for (const { stride } of DETAIL_LEVELS) {
+    const index = buildPartIndex(strips, stride);
+    for (let i = 0; i < index.length; i += 3) {
+      const [a, b, c] = [index[i], index[i + 1], index[i + 2]].map((v) => positions.subarray(v * 3, v * 3 + 3));
+      assert.ok((b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]) > 0);
+    }
+    const used = new Set(index);
+    for (let v = 0; v < strips * 2; v++) {
+      assert.ok(used.has(v) && used.has(SHAPE.partSteps * strips * 2 + v));
+    }
+  }
+});
+
+test('ground meets every shape at its rim', () => {
+  const { tiles, parts } = buildChunkShape(terrain, 0, 0);
+  const half = CHUNK.size / 2;
+  let checked = 0;
+  let worst = 0;
+  for (const { positions, strips } of parts) {
+    for (let station = 0; station <= SHAPE.partSteps; station += 4) {
+      for (const vertex of [0, strips * 2 - 1]) { // the two rims
+        const [x, y, z] = positions.subarray((station * strips * 2 + vertex) * 3);
+        if (Math.max(Math.abs(x), Math.abs(z)) >= half) continue;
+        const column = Math.floor((x + half) / TILE_SIZE);
+        const row = Math.floor((z + half) / TILE_SIZE);
+        const tile = tiles[row * CHUNK.tilesPerSide + column];
+        const ground = readTileHeight(tile.positions, x + half - column * TILE_SIZE, z + half - row * TILE_SIZE);
+        worst = Math.max(worst, Math.abs(ground - y));
+        checked++;
+      }
+    }
+  }
+  assert.ok(checked > 200);
+  assert.ok(worst < 1, `ground misses a rim by ${worst.toFixed(2)} m`);
+});
+
+test('standing on a shape gives its own height', () => {
+  const positions = [0, 5, 0, 10, 7, 0, 0, 5, -10, 10, 7, -10];
+  assert.equal(readPartHeight(positions, [0, 1, 3, 3, 2, 0], 5, -5), 6);
+  assert.equal(readPartHeight(positions, [0, 1, 3, 3, 2, 0], 11, -5), null);
+});

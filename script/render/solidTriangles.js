@@ -8,18 +8,39 @@ const BLENDED_VALUES = /varying (vec[34]|float) (vColor|vNormal|vFogDepth);/g;
 /** Shader pieces that hand colour, slope and fog from corners to pixels. */
 const SHARED_PIECES = ['color', 'normal', 'fog'];
 
-/** @template {THREE.Material} T @param {T} material @returns {T} */
-export function makeSolid(material) {
+/** Extra code placed after one of three.js's shader pieces, by piece name. @typedef {Record<string, string>} ExtraCode */
+
+/**
+ * @template {THREE.Material} T
+ * @param {T} material
+ * @param {string} name materials with the same name share one shader
+ * @param {{ vertex?: ExtraCode, fragment?: ExtraCode, uniforms?: Record<string, THREE.IUniform>, solid?: string[] }} [extra]
+ *   solid: which values to keep solid; all of them unless told otherwise
+ * @returns {T}
+ */
+export function makeSolid(material, name, { vertex = {}, fragment = {}, uniforms = {}, solid = SHARED_PIECES } = {}) {
   material.onBeforeCompile = (shader) => {
-    shader.vertexShader = stopBlending(shader.vertexShader, 'vertex');
-    shader.fragmentShader = stopBlending(shader.fragmentShader, 'fragment');
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = stopBlending(addCode(shader.vertexShader, vertex), 'vertex', solid);
+    shader.fragmentShader = stopBlending(addCode(shader.fragmentShader, fragment), 'fragment', solid);
   };
+  material.customProgramCacheKey = () => name;
   return material;
 }
 
-/** @param {string} source @param {'vertex' | 'fragment'} stage */
-function stopBlending(source, stage) {
-  for (const piece of SHARED_PIECES) {
+/** @param {string} source @param {ExtraCode} extra */
+function addCode(source, extra) {
+  for (const [piece, code] of Object.entries(extra)) {
+    const marker = `#include <${piece}>`;
+    if (!source.includes(marker)) throw new Error(`three.js has no shader piece called ${piece}`);
+    source = source.replace(marker, `${marker}\n${code}`);
+  }
+  return source;
+}
+
+/** @param {string} source @param {'vertex' | 'fragment'} stage @param {string[]} solid */
+function stopBlending(source, stage, solid) {
+  for (const piece of solid) {
     const name = /** @type {keyof typeof THREE.ShaderChunk} */ (`${piece}_pars_${stage}`);
     source = source.replace(`#include <${name}>`, THREE.ShaderChunk[name].replace(BLENDED_VALUES, 'flat varying $1 $2;'));
   }
