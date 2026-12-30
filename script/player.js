@@ -4,7 +4,7 @@ import { clamp, lerp } from './shorthands.js';
 
 const EYE_HEIGHT = 1.7;
 const WALK_SPEED = 6;
-const FLY_SPEED = 40;
+const FLY_SPEED = 120;
 const BOOST = 4;
 const LOOK_SPEED = 0.0022;
 

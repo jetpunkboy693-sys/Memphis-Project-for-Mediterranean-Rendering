@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { CHUNK, DETAIL_LEVELS, TERRAIN } from '../script/config.js';
-import { buildChunkShape, getChunkIndex, readShapeHeight } from '../script/terrain/chunkShape.js';
+import { DETAIL_LEVELS, TERRAIN } from '../script/config.js';
+import { buildChunkShape, buildTileIndex, readTileHeight, TILE_QUADS } from '../script/terrain/chunkShape.js';
 import { buildCurves, sampleLink } from '../script/terrain/curveNetwork.js';
 import { packPoints, unpackPoints } from '../script/terrain/pointCodec.js';
 import { createTerrainSampler } from '../script/terrain/terrainSampler.js';
@@ -50,59 +50,54 @@ test('averaged curves pass through their points without kinks', () => {
 });
 
 test('ground has no sudden steps', () => {
-  let previous = sampler.sampleGround(-1280, 77).height;
-  for (let x = -1280; x <= 1280; x += 0.25) {
+  let previous = sampler.sampleGround(-4000, 77).height;
+  for (let x = -4000; x <= 4000; x += 0.5) {
     const { height } = sampler.sampleGround(x, 77);
     assert.ok(Number.isFinite(height) && Math.abs(height - previous) < 0.75, `step at x=${x}`);
     previous = height;
   }
 });
 
-test('neighbouring chunks meet exactly', () => {
-  for (const { spacing } of DETAIL_LEVELS) {
-    const west = buildChunkShape(sampler, 1, 0, spacing);
-    const east = buildChunkShape(sampler, 2, 0, spacing);
-    const side = CHUNK.size / spacing + 1;
+test('neighbouring chunks and tiles meet exactly', () => {
+  const west = buildChunkShape(sampler, 0, 0);
+  const east = buildChunkShape(sampler, 1, 0);
+  const side = TILE_QUADS + 1;
+  for (const [left, right, shift] of /** @type {const} */ ([[west[3], east[0], 2048], [west[0], west[1], 0]])) {
     for (let row = 0; row < side; row++) {
-      for (const list of /** @type {const} */ (['positions', 'colors'])) {
-        const first = list === 'positions' ? 1 : 0; // local x differs, height must not
-        for (let axis = first; axis < 3; axis++) {
-          assert.equal(west[list][(row * side + side - 1) * 3 + axis], east[list][row * side * 3 + axis]);
-        }
+      const a = (row * side + side - 1) * 3;
+      const b = row * side * 3;
+      assert.equal(left.positions[a], right.positions[b] + shift);
+      for (const list of /** @type {const} */ (['positions', 'normals', 'colors'])) {
+        for (let axis = list === 'positions' ? 1 : 0; axis < 3; axis++) assert.equal(left[list][a + axis], right[list][b + axis]);
       }
     }
   }
 });
 
-test('skirts are deep enough to hide gaps between detail levels', () => {
-  let worst = 0;
-  const coarse = DETAIL_LEVELS[2].spacing;
-  for (let edge = -3; edge <= 2; edge++) {
-    const line = edge * CHUNK.size + CHUNK.size / 2;
-    for (const sample of [(/** @type {number} */ s) => sampler.sampleGround(line, s).height, (/** @type {number} */ s) => sampler.sampleGround(s, line).height]) {
-      for (let along = -1280; along < 1280; along += 8) {
-        const start = Math.floor(along / coarse) * coarse;
-        const t = (along - start) / coarse;
-        worst = Math.max(worst, Math.abs(sample(along) - (sample(start) * (1 - t) + sample(start + coarse) * t)));
+test('every mix of detail levels joins without gaps, overlaps or flipped triangles', () => {
+  const side = TILE_QUADS + 1;
+  const strides = DETAIL_LEVELS.map((level) => level.stride);
+  for (const stride of strides) {
+    const options = strides.filter((other) => other >= stride);
+    for (const north of options) for (const south of options) for (const west of options) for (const east of options) {
+      const index = buildTileIndex(stride, [north, south, west, east]);
+      let area = 0;
+      for (let i = 0; i < index.length; i += 3) {
+        const [a, b, c] = [index[i], index[i + 1], index[i + 2]].map((v) => [v % side, Math.floor(v / side)]);
+        const triangle = (c[0] - a[0]) * (b[1] - a[1]) - (b[0] - a[0]) * (c[1] - a[1]);
+        assert.ok(triangle > 0, `flat or flipped triangle at stride ${stride}, edges ${[north, south, west, east]}`);
+        area += triangle / 2;
+      }
+      assert.equal(area, TILE_QUADS ** 2);
+      // Border vertices used must be exactly the ones the neighbour uses.
+      const used = new Set(index);
+      for (let step = 0; step <= TILE_QUADS; step++) {
+        assert.equal(used.has(step), step % north === 0);
+        assert.equal(used.has(TILE_QUADS * side + step), step % south === 0);
+        assert.equal(used.has(step * side), step % west === 0);
+        assert.equal(used.has(step * side + TILE_QUADS), step % east === 0);
       }
     }
-  }
-  assert.ok(worst < CHUNK.skirtDepth, `gap of ${worst.toFixed(1)} m`);
-});
-
-test('all triangles face up or outwards, and tiles cover the whole chunk', () => {
-  const { spacing } = DETAIL_LEVELS[2];
-  const { positions } = buildChunkShape(sampler, 0, 0, spacing);
-  const { index, ranges } = getChunkIndex(spacing);
-  assert.equal(ranges.reduce((sum, range) => sum + range.count, 0), index.length);
-  const corner = (/** @type {number} */ i) => positions.subarray(index[i] * 3, index[i] * 3 + 3);
-  for (let i = 0; i < index.length; i += 3) {
-    const [a, b, c] = [corner(i), corner(i + 1), corner(i + 2)];
-    const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-    const v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
-    const up = u[2] * v[0] - u[0] * v[2];
-    const outwards = (u[1] * v[2] - u[2] * v[1]) * (a[0] + b[0] + c[0]) + (u[0] * v[1] - u[1] * v[0]) * (a[2] + b[2] + c[2]);
-    assert.ok(up > 0 || (up === 0 && outwards > 0), `triangle ${i / 3} faces the wrong way`);
   }
 });
 
@@ -114,21 +109,22 @@ test('ground far outside the drawn area is plain desert', () => {
 test('ground between two curves slopes evenly, with no rims or dips', () => {
   const line = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ first) =>
     [-1500, 0, 1500].map((z, i) => ({ ...makePoint(x, z, y, [i - 1, i + 1].filter((n) => n >= 0 && n < 3).map((n) => n + first)), roughness: 0 }));
-  const slope = createTerrainSampler(buildCurves([...line(-100, 0, 0), ...line(100, 80, 3)]));
+  const slope = createTerrainSampler(buildCurves([...line(-400, 0, 0), ...line(400, 80, 3)]));
   let previous = -1;
-  for (let x = -92; x <= 92; x += 4) {
+  for (let x = -376; x <= 376; x += 16) {
     const { height } = slope.sampleGround(x, 40);
     assert.ok(height > previous, `dips at x=${x}`);
-    assert.ok(Math.abs(height - (x + 100) * 0.4) < 4, `uneven at x=${x}: ${height}`);
+    assert.ok(Math.abs(height - (x + 400) * 0.1) < 4, `uneven at x=${x}: ${height}`);
     previous = height;
   }
 });
 
-test('camera ground height matches the drawn vertices', () => {
-  const { spacing } = DETAIL_LEVELS[1];
-  const { positions } = buildChunkShape(sampler, 1, 0, spacing);
-  for (const vertex of [0, 40, 500, 1000]) {
-    const height = readShapeHeight(positions, spacing, positions[vertex * 3], positions[vertex * 3 + 2]);
-    assert.ok(Math.abs(height - positions[vertex * 3 + 1]) < 1e-3);
-  }
+test('camera ground height matches the drawn triangles', () => {
+  const [{ positions }] = buildChunkShape(sampler, 0, 0);
+  const at = (/** @type {number} */ column, /** @type {number} */ row) => positions[(row * (TILE_QUADS + 1) + column) * 3 + 1];
+  const close = (/** @type {number} */ a, /** @type {number} */ b) => assert.ok(Math.abs(a - b) < 1e-3, `${a} vs ${b}`);
+  close(readTileHeight(positions, 0, 0), at(0, 0));
+  close(readTileHeight(positions, 512, 512), at(64, 64));
+  close(readTileHeight(positions, 84, 164), (at(11, 20) + at(10, 21)) / 2); // middle of the shared edge
+  close(readTileHeight(positions, 86, 166), at(10, 21) * 0.25 + at(11, 20) * 0.25 + at(11, 21) * 0.5);
 });

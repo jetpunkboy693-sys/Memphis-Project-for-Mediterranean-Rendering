@@ -1,4 +1,4 @@
-// Chunk worker: builds chunk shapes in the background so the game never stutters.
+// Chunk worker: builds chunks in the background so the game never stutters.
 import { unpackPoints } from './pointCodec.js';
 import { buildCurves } from './curveNetwork.js';
 import { createTerrainSampler } from './terrainSampler.js';
@@ -12,10 +12,10 @@ self.onmessage = async ({ data }) => {
     samplerReady = unpackPoints(data.file).then((points) => createTerrainSampler(buildCurves(points)));
     return;
   }
-  const { chunkX, chunkZ, level, spacing } = data;
-  const shape = buildChunkShape(await samplerReady, chunkX, chunkZ, spacing);
+  const { chunkX, chunkZ } = data;
+  const tiles = buildChunkShape(await samplerReady, chunkX, chunkZ);
   self.postMessage(
-    { chunkX, chunkZ, level, shape },
-    { transfer: [shape.positions.buffer, shape.colors.buffer] },
+    { chunkX, chunkZ, tiles },
+    { transfer: tiles.flatMap(({ positions, normals, colors }) => [positions.buffer, normals.buffer, colors.buffer]) },
   );
 };

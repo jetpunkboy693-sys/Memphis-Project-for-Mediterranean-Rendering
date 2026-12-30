@@ -3,13 +3,13 @@
 import { TERRAIN } from '../config.js';
 import { gridKey, smooth } from '../shorthands.js';
 import { FIELD_CHANNELS, solveField } from './groundField.js';
-import { patchColor, roughenHeight } from './roughness.js';
+import { roughenHeight } from './roughness.js';
 
 /** @typedef {import('./curveNetwork.js').CurvePiece} CurvePiece */
 /** @typedef {{ height: number, roughness: number, r: number, g: number, b: number }} GroundSample */
 
 const BLOCK = TERRAIN.fieldBlock; // distance between block centres; each block reaches this far each way
-const MAX_BLOCKS = 48; // finished blocks kept in memory, about 0.33 MB each
+const MAX_BLOCKS = 72; // a 3 x 3 chunk area needs 49; finished blocks kept in memory, about 0.33 MB each
 
 /** @param {CurvePiece[]} pieces */
 export function createTerrainSampler(pieces) {
@@ -71,11 +71,10 @@ export function createTerrainSampler(pieces) {
           (values[below + c] * (1 - u) + values[below + FIELD_CHANNELS + c] * u) * v);
       }
     }
-    const patch = patchColor(x, z);
     out.roughness = mix[1];
-    out.r = mix[2] * patch;
-    out.g = mix[3] * patch;
-    out.b = mix[4] * patch;
+    out.r = mix[2];
+    out.g = mix[3];
+    out.b = mix[4];
     out.height = mix[0] + roughenHeight(x, z, out.roughness);
     return out;
   }

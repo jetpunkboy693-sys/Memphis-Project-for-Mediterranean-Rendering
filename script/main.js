@@ -2,11 +2,8 @@
 import * as THREE from 'three';
 import terrainUrl from '../assets/terrain/prototypeArea.mpt?url';
 import { SCREEN, VIEW } from './config.js';
-import { createDebugPanel } from './debugPanel.js';
 import { createPlayer } from './player.js';
-import { createRenderPipeline } from './render/renderPipeline.js';
-import { buildCurves } from './terrain/curveNetwork.js';
-import { unpackPoints } from './terrain/pointCodec.js';
+import { createRenderer } from './render/renderPipeline.js';
 import { createChunkManager } from './world/chunkManager.js';
 import { createWorldOrigin } from './world/worldOrigin.js';
 
@@ -17,41 +14,42 @@ async function startGame() {
   const response = await fetch(terrainUrl);
   if (!response.ok) throw new Error(`Terrain file did not load (${response.status})`);
   const terrainFile = new Uint8Array(await response.arrayBuffer());
-  const points = await unpackPoints(terrainFile);
-  const pieces = buildCurves(points);
 
   // --- Scene ---
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(VIEW.skyColor);
   scene.fog = new THREE.Fog(VIEW.skyColor, VIEW.fogNear, VIEW.far);
-  const sun = new THREE.DirectionalLight(0xffe2b0, 3.2);
-  sun.position.set(-0.7, 0.75, 0.35); // direction only, so it needs no origin tracking
-  scene.add(sun, new THREE.HemisphereLight(0xbfd0e8, 0x7a5a3a, 1.1));
+  const sun = new THREE.DirectionalLight(0xfff0d8, 3.4);
+  sun.position.set(-0.8, 0.5, 0.35); // direction only, so it needs no origin tracking
+  scene.add(sun, new THREE.HemisphereLight(0xbfd0e8, 0x7a5a3a, 0.8));
   const camera = new THREE.PerspectiveCamera(VIEW.fov, SCREEN.width / SCREEN.height, VIEW.near, VIEW.far);
-  camera.position.set(0, 60, 200);
+  camera.position.set(0, 280, 900);
 
   // --- Systems ---
   const canvas = /** @type {HTMLCanvasElement} */ (document.querySelector('#game'));
-  const pipeline = createRenderPipeline(canvas, scene, camera);
+  const renderer = createRenderer(canvas);
   const origin = createWorldOrigin();
   const chunkManager = createChunkManager(scene, origin, terrainFile);
   const player = createPlayer(camera, canvas, origin, chunkManager.getGroundHeight);
-  const debugPanel = createDebugPanel({ scene, pipeline, chunkManager, origin, player, points, pieces });
+  const debugPanel = import.meta.env.DEV ? await startDebugging() : null; // left out of the finished build
 
   // --- Loop: move, re-centre the world, stream chunks, draw ---
   let lastTime = performance.now();
-  pipeline.renderer.setAnimationLoop((time) => {
+  renderer.setAnimationLoop((time) => {
     const seconds = Math.max(0, Math.min((time - lastTime) / 1000, MAX_FRAME_TIME));
     lastTime = time;
     player.update(seconds);
     origin.follow(player.position);
     chunkManager.update(player.position);
-    pipeline.render(seconds);
-    debugPanel.update(seconds);
+    renderer.render(scene, camera);
+    debugPanel?.update(seconds);
   });
 
-  // Lets browser tests look inside; removed from the finished build.
-  if (import.meta.env.DEV) Object.assign(window, { memphis: { scene, camera, player, origin, chunkManager, pipeline } });
+  async function startDebugging() {
+    const { createDebugPanel } = await import('./debugPanel.js');
+    Object.assign(window, { memphis: { scene, camera, player, origin, chunkManager, renderer } }); // for browser tests
+    return createDebugPanel({ scene, renderer, chunkManager, origin, player, terrainFile });
+  }
 }
 
 startGame().catch((error) => {

@@ -3,38 +3,38 @@
 export const SCREEN = { width: 428, height: 240 };
 
 export const CHUNK = {
-  size: 512,
+  size: 2048,
   loadRadius: 1, // 1 = a 3 x 3 area
-  tilesPerSide: 4, // each chunk is culled in 4 x 4 pieces
-  skirtDepth: 40, // hides cracks between detail levels
-  swapMargin: 8, // how far past an edge the player goes before (0 0 0) moves
+  tilesPerSide: 4, // each chunk is culled, and picks its detail, in 4 x 4 tiles
+  vertexSpacing: 8, // finest grid
+  swapMargin: 16, // how far past an edge the player goes before (0 0 0) moves
 };
 
-// Finest first. A chunk uses the first level whose maxDistance covers it.
+// Finest first. stride = how many grid steps one triangle covers.
+// A tile uses the first level whose maxDistance covers it.
 export const DETAIL_LEVELS = [
-  { name: 'high', spacing: 8, maxDistance: 96 },
-  { name: 'mid', spacing: 16, maxDistance: 320 },
-  { name: 'low', spacing: 32, maxDistance: Infinity },
+  { name: 'high', stride: 1, maxDistance: 320 },
+  { name: 'mid', stride: 2, maxDistance: 1024 },
+  { name: 'low', stride: 4, maxDistance: Infinity },
 ];
-export const DETAIL_MARGIN = 24; // extra distance before detail drops, stops flickering
+export const DETAIL_MARGIN = 32; // extra distance before detail drops, stops flickering
 
 export const TERRAIN = {
-  curveStep: 24, // length of the straight pieces a curve is cut into
-  fieldSpacing: 8, // grid used to spread the ground between curves
-  fieldBlock: 512, // spacing of the solved blocks
-  baseDistance: 500, // ground returns to open desert about this far from any curve
-  maxRoughHeight: 36, // bump height in metres at roughness = 1
-  roughScale: 180, // width of the largest bumps
+  curveStep: 48, // length of the straight pieces a curve is cut into
+  fieldSpacing: 16, // grid used to spread the ground between curves
+  fieldBlock: 1024, // spacing of the solved blocks
+  baseDistance: 3000, // ground returns to open land about this far from any curve
+  maxRoughHeight: 70, // bump height in metres at roughness = 1
+  roughScale: 640, // width of the largest bumps
   roughOctaves: 4,
-  colorPatches: 0.28, // how strongly the ground colour varies
-  // Ground used far from every curve (open desert).
-  base: { height: 12, color: [0.76, 0.62, 0.4], roughness: 0.3 },
+  // Ground used far from every curve.
+  base: { height: 160, color: [0.44, 0.33, 0.2], roughness: 0.5 },
 };
 
 export const VIEW = {
   fov: 62,
   near: 0.5,
-  far: 500, // must stay below chunk size minus swapMargin, or the edge shows
-  fogNear: 240,
-  skyColor: 0xc9b48a,
+  far: 2000, // must stay below chunk size minus swapMargin, or the edge shows
+  fogNear: 1100,
+  skyColor: 0xb9c4cc,
 };

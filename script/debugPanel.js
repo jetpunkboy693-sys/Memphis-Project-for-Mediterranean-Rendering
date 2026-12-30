@@ -2,17 +2,20 @@
 import * as THREE from 'three';
 import GUI from 'lil-gui';
 import { DETAIL_LEVELS } from './config.js';
+import { buildCurves } from './terrain/curveNetwork.js';
+import { unpackPoints } from './terrain/pointCodec.js';
 
 const DETAIL_TINTS = [0x66ff66, 0xffdd55, 0xff6666];
 
-/** @param {{ scene: THREE.Scene, pipeline: any, chunkManager: any, origin: any, player: any,
- *   points: import('./terrain/pointCodec.js').TerrainPoint[], pieces: import('./terrain/curveNetwork.js').CurvePiece[] }} game */
-export function createDebugPanel({ scene, pipeline, chunkManager, origin, player, points, pieces }) {
+/** @param {{ scene: THREE.Scene, renderer: THREE.WebGLRenderer, chunkManager: any, origin: any, player: any, terrainFile: Uint8Array }} game */
+export async function createDebugPanel({ scene, renderer, chunkManager, origin, player, terrainFile }) {
   const gui = new GUI({ title: 'Engine debug' });
-  const stats = { fps: '', position: '', chunk: '', triangles: '', detail: '' };
+  const stats = { fps: '', position: '', chunk: '', triangles: '', 'high / mid / low': '' };
   for (const name of Object.keys(stats)) gui.add(stats, /** @type {any} */ (name)).disable().listen();
 
   // --- Curves and points overlay ---
+  const points = await unpackPoints(terrainFile);
+  const pieces = buildCurves(points);
   const overlay = new THREE.Group();
   const start = origin.toWorld({ x: 0, z: 0 });
   const makeLayer = (/** @type {number[]} */ spots) =>
@@ -38,13 +41,12 @@ export function createDebugPanel({ scene, pipeline, chunkManager, origin, player
     curves: false,
     wireframe: false,
     detailColors: false,
-    jumpFarAway: () => player.teleport(7800, -7800), // about 4,000 km out on both axes
+    jumpFarAway: () => player.teleport(1950, -1950), // about 4,000 km out on both axes
     jumpHome: () => player.teleport(0, 0),
   };
   gui.add(player, 'walking').name('walk (F)').listen();
   gui.add(switches, 'curves').name('show curves + points').onChange((/** @type {boolean} */ on) => (overlay.visible = on));
-  gui.add(switches, 'wireframe').onChange((/** @type {boolean} */ on) =>
-    chunkManager.materials.forEach((/** @type {THREE.MeshLambertMaterial} */ material) => (material.wireframe = on)));
+  gui.add(switches, 'wireframe').onChange(chunkManager.setWireframe);
   gui.add(switches, 'detailColors').name('colour by detail').onChange((/** @type {boolean} */ on) =>
     chunkManager.materials.forEach((/** @type {THREE.MeshLambertMaterial} */ material, /** @type {number} */ level) =>
       material.color.set(on ? DETAIL_TINTS[level] : 0xffffff)));
@@ -64,9 +66,9 @@ export function createDebugPanel({ scene, pipeline, chunkManager, origin, player
       stats.fps = (frames / elapsed).toFixed(0);
       stats.position = `${world.x.toFixed(0)}, ${player.position.y.toFixed(0)}, ${world.z.toFixed(0)}`;
       stats.chunk = `${origin.chunkX}, ${origin.chunkZ}`;
-      stats.triangles = pipeline.renderer.info.render.triangles.toLocaleString('en-US');
-      const levels = [...chunkManager.chunks.values()].map((chunk) => chunk.level);
-      stats.detail = DETAIL_LEVELS.map(({ name }, i) => `${levels.filter((level) => level === i).length} ${name}`).join(', ');
+      stats.triangles = renderer.info.render.triangles.toLocaleString('en-US');
+      const levels = [...chunkManager.tiles.values()].map((tile) => tile.level);
+      stats['high / mid / low'] = DETAIL_LEVELS.map((_, i) => levels.filter((level) => level === i).length).join(' / ');
       frames = 0;
       elapsed = 0;
     },

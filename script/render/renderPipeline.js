@@ -1,6 +1,5 @@
-// Render pipeline: draws at 428 x 240, adds light bloom, then scales up in whole pixels.
+// Render pipeline: draws at 428 x 240, then scales up in whole pixels.
 import * as THREE from 'three';
-import { BloomEffect, EffectComposer, EffectPass, RenderPass } from 'postprocessing';
 import { SCREEN } from '../config.js';
 
 // Measure fog by true distance. The default only measures straight ahead,
@@ -10,17 +9,18 @@ THREE.ShaderChunk.fog_vertex = `
   vFogDepth = length(mvPosition.xyz);
 #endif`;
 
-/** @param {HTMLCanvasElement} canvas @param {THREE.Scene} scene @param {THREE.Camera} camera */
-export function createRenderPipeline(canvas, scene, camera) {
+// Place vertices in the world first, then in the view. Chunk offsets are whole metres, so two
+// chunks that share a border get exactly the same numbers and no pixel can slip between them.
+THREE.ShaderChunk.project_vertex = THREE.ShaderChunk.project_vertex.replace(
+  'modelViewMatrix * mvPosition',
+  'viewMatrix * (modelMatrix * mvPosition)',
+);
+
+/** @param {HTMLCanvasElement} canvas */
+export function createRenderer(canvas) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
   renderer.setPixelRatio(1);
-  renderer.info.autoReset = false; // count the whole frame, not only the last pass
-
-  const composer = new EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType });
-  composer.setSize(SCREEN.width, SCREEN.height, false);
-  composer.addPass(new RenderPass(scene, camera));
-  const bloom = new BloomEffect({ intensity: 0.35, luminanceThreshold: 0.6, luminanceSmoothing: 0.2, mipmapBlur: true, levels: 4 });
-  composer.addPass(new EffectPass(camera, bloom));
+  renderer.setSize(SCREEN.width, SCREEN.height, false);
 
   // Only whole-number scaling, so every game pixel is the same size on screen.
   function fitWindow() {
@@ -32,13 +32,5 @@ export function createRenderPipeline(canvas, scene, camera) {
   }
   addEventListener('resize', fitWindow);
   fitWindow();
-
-  return {
-    renderer,
-    /** @param {number} seconds */
-    render(seconds) {
-      renderer.info.reset();
-      composer.render(seconds);
-    },
-  };
+  return renderer;
 }

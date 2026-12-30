@@ -1,4 +1,4 @@
-// Ground field: fills the space between curves for one 1024 m block.
+// Ground field: fills the space between curves for one block of land.
 // Each curve holds the ground at its own height, and the values spread out from it like heat.
 // The result slopes evenly between curves and never rises above or dips below them.
 import { TERRAIN } from '../config.js';
@@ -6,9 +6,14 @@ import { TERRAIN } from '../config.js';
 /** @typedef {import('./curveNetwork.js').CurvePiece} CurvePiece */
 
 export const FIELD_CHANNELS = 5; // height, roughness, red, green, blue
-const COARSE_STEPS = [8, 4, 2, 1]; // solve big shapes on a coarse grid first, then refine: much faster
-const PASSES = 30;
-const OVER_RELAX = 1.5; // pushes each step a bit further, so it settles sooner
+// Big shapes settle on small coarse grids, where passes are cheap. Finer grids only polish.
+const SOLVE_STEPS = [
+  { coarseness: 8, passes: 120 },
+  { coarseness: 4, passes: 60 },
+  { coarseness: 2, passes: 24 },
+  { coarseness: 1, passes: 6 },
+];
+const OVER_RELAX = 1.75; // pushes each step a bit further, so it settles sooner
 const HOLD_STRENGTH = 24; // how firmly a curve pins the ground
 
 /**
@@ -19,13 +24,13 @@ export function solveField(pieces, centreX, centreZ, halfSize) {
   /** @type {Float32Array | null} */
   let values = null;
   let side = 0;
-  for (const coarseness of COARSE_STEPS) {
+  for (const { coarseness, passes } of SOLVE_STEPS) {
     const spacing = TERRAIN.fieldSpacing * coarseness;
     const nextSide = (halfSize * 2) / spacing + 1;
     values = values ? refineGrid(values, side, nextSide) : fillWithBase(nextSide);
     side = nextSide;
     const holds = holdCurves(pieces, centreX - halfSize, centreZ - halfSize, spacing, side);
-    spreadValues(values, holds, side, (spacing / TERRAIN.baseDistance) ** 2);
+    spreadValues(values, holds, side, passes, (spacing / TERRAIN.baseDistance) ** 2);
   }
   return { values: /** @type {Float32Array} */ (values), side };
 }
@@ -102,11 +107,11 @@ function holdCurves(pieces, startX, startZ, spacing, side) {
 
 /** Repeatedly moves every spot towards the average of its 4 neighbours, its curve, and (very weakly) open desert.
  * @param {Float32Array} values @param {{ strength: Float32Array, targets: Float32Array }} holds
- * @param {number} side @param {number} basePull */
-function spreadValues(values, { strength, targets }, side, basePull) {
+ * @param {number} side @param {number} passes @param {number} basePull */
+function spreadValues(values, { strength, targets }, side, passes, basePull) {
   const base = baseValues();
   const last = side - 1;
-  for (let pass = 0; pass < PASSES; pass++) {
+  for (let pass = 0; pass < passes; pass++) {
     for (let row = 0; row < side; row++) {
       const above = (row > 0 ? -side : side) * FIELD_CHANNELS; // borders mirror inwards
       const below = (row < last ? side : -side) * FIELD_CHANNELS;

@@ -1,11 +1,15 @@
-// Chunk manager: keeps a 3 x 3 area loaded around the player and picks each chunk's detail level.
+// Chunk manager: keeps a 3 x 3 area loaded around the player and picks each tile's detail level.
 import * as THREE from 'three';
 import { CHUNK, DETAIL_LEVELS, DETAIL_MARGIN } from '../config.js';
 import { distToSquare, gridKey } from '../shorthands.js';
-import { getChunkIndex, readShapeHeight } from '../terrain/chunkShape.js';
+import { buildTileIndex, readTileHeight, TILE_SIZE } from '../terrain/chunkShape.js';
 
-/** @typedef {import('../terrain/chunkShape.js').ChunkShape} ChunkShape */
-/** @typedef {{ x: number, z: number, level: number, wanted: number, group: THREE.Group, positions: Float32Array | null }} Chunk */
+/** @typedef {import('../terrain/chunkShape.js').TileShape} TileShape */
+/** Tile x and z count across the whole world, not within the chunk.
+ * @typedef {{ x: number, z: number, level: number, mesh: THREE.Mesh<THREE.BufferGeometry> }} Tile */
+/** @typedef {{ x: number, z: number, group: THREE.Group, tiles: Tile[] }} Chunk */
+
+const NEIGHBOURS = [[0, -1], [0, 1], [-1, 0], [1, 0]]; // north, south, west, east
 
 /**
  * Finer detail switches in at once; coarser detail waits for an extra margin, to stop flickering.
@@ -25,19 +29,19 @@ export function pickDetail(distance, current) {
 export function createChunkManager(scene, origin, terrainFile) {
   /** @type {Map<string, Chunk>} */
   const chunks = new Map();
-  // flatShading gives the low-poly look; FrontSide skips triangles that face away.
-  const materials = DETAIL_LEVELS.map(() => new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.FrontSide }));
-  // Chunks of one detail level share one triangle list.
-  const sharedIndexes = DETAIL_LEVELS.map(({ spacing }) => new THREE.BufferAttribute(getChunkIndex(spacing).index, 1));
+  /** @type {Map<string, Tile>} */
+  const tiles = new Map();
+  // FrontSide skips triangles that face away. One material per level, so the debug panel can colour them.
+  const materials = DETAIL_LEVELS.map(() => new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.FrontSide }));
+  let bordersChanged = false;
 
+  // --- Loading ---
   const worker = new Worker(new URL('../terrain/chunkWorker.js', import.meta.url), { type: 'module' });
   worker.postMessage({ type: 'load', file: terrainFile });
   worker.onerror = (event) => console.error('Chunk worker failed:', event.message);
   worker.onmessage = ({ data }) => {
     const chunk = chunks.get(gridKey(data.chunkX, data.chunkZ));
-    if (!chunk || chunk.wanted !== data.level) return; // the player has moved on
-    clearChunk(chunk);
-    fillChunk(chunk, data.level, data.shape);
+    if (chunk && !chunk.tiles.length) fillChunk(chunk, data.tiles); // otherwise the player has moved on
   };
 
   // Positions come from chunk numbers, not from adding shifts, so errors never build up.
@@ -45,80 +49,137 @@ export function createChunkManager(scene, origin, terrainFile) {
     chunk.group.position.set((chunk.x - origin.chunkX) * CHUNK.size, 0, (chunk.z - origin.chunkZ) * CHUNK.size);
   origin.register(() => chunks.forEach(placeChunk));
 
-  /** @param {Chunk} chunk @param {number} level @param {ChunkShape} shape */
-  function fillChunk(chunk, level, shape) {
-    const position = new THREE.BufferAttribute(shape.positions, 3);
-    const color = new THREE.BufferAttribute(shape.colors, 3);
-    // One mesh per tile: three.js skips tiles outside the view. They all share the same vertices.
-    for (const tile of shape.tiles) {
+  /** @param {number} x @param {number} z */
+  function loadChunk(x, z) {
+    const chunk = { x, z, group: new THREE.Group(), tiles: [] };
+    chunks.set(gridKey(x, z), chunk);
+    placeChunk(chunk);
+    scene.add(chunk.group);
+    worker.postMessage({ chunkX: x, chunkZ: z });
+  }
+
+  /** @param {Chunk} chunk @param {TileShape[]} shapes */
+  function fillChunk(chunk, shapes) {
+    shapes.forEach((shape, i) => {
+      const column = i % CHUNK.tilesPerSide;
+      const row = Math.floor(i / CHUNK.tilesPerSide);
       const geometry = new THREE.BufferGeometry();
-      geometry.setAttribute('position', position);
-      geometry.setAttribute('color', color);
-      geometry.setIndex(sharedIndexes[level]);
-      geometry.setDrawRange(tile.start, tile.count);
-      geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(...tile.centre), tile.radius);
-      chunk.group.add(new THREE.Mesh(geometry, materials[level]));
-    }
-    chunk.level = level;
-    chunk.positions = shape.positions;
+      geometry.setAttribute('position', new THREE.BufferAttribute(shape.positions, 3));
+      geometry.setAttribute('normal', new THREE.BufferAttribute(shape.normals, 3));
+      geometry.setAttribute('color', new THREE.BufferAttribute(shape.colors, 3));
+      // three.js skips tiles whose bounding ball is outside the view.
+      const middle = (/** @type {number} */ step) => (step + 0.5) * TILE_SIZE - CHUNK.size / 2;
+      const centre = new THREE.Vector3(middle(column), (shape.lowest + shape.highest) / 2, middle(row));
+      const radius = Math.hypot(TILE_SIZE, TILE_SIZE, shape.highest - shape.lowest) / 2;
+      geometry.boundingSphere = new THREE.Sphere(centre, radius);
+
+      const tile = {
+        x: chunk.x * CHUNK.tilesPerSide + column,
+        z: chunk.z * CHUNK.tilesPerSide + row,
+        level: -1,
+        mesh: new THREE.Mesh(geometry),
+      };
+      chunk.tiles.push(tile);
+      tiles.set(gridKey(tile.x, tile.z), tile);
+      chunk.group.add(tile.mesh);
+    });
+    bordersChanged = true;
   }
 
   /** @param {Chunk} chunk */
-  function clearChunk(chunk) {
-    for (const mesh of /** @type {THREE.Mesh[]} */ (chunk.group.children)) {
-      mesh.geometry.setIndex(null); // other chunks still use the shared triangle list
-      mesh.geometry.dispose();
+  function unloadChunk(chunk) {
+    for (const tile of chunk.tiles) {
+      freeGeometry(tile);
+      tiles.delete(gridKey(tile.x, tile.z));
     }
-    chunk.group.clear();
+    scene.remove(chunk.group);
+    chunks.delete(gridKey(chunk.x, chunk.z));
+    bordersChanged = true;
+  }
+
+  /** Frees a tile's graphics memory, but not the triangle list that other tiles share. @param {Tile} tile */
+  function freeGeometry({ mesh }) {
+    mesh.geometry.setIndex(null);
+    mesh.geometry.dispose();
+  }
+
+  // --- Detail levels ---
+  /** Triangle lists, shared by every tile with the same level and borders. @type {Map<string, THREE.BufferAttribute>} */
+  const triangleLists = new Map();
+
+  /** @param {Tile} tile */
+  function chooseTriangles(tile) {
+    const { stride } = DETAIL_LEVELS[tile.level];
+    const edges = NEIGHBOURS.map(([stepX, stepZ]) => {
+      const neighbour = tiles.get(gridKey(tile.x + stepX, tile.z + stepZ));
+      return neighbour ? Math.max(stride, DETAIL_LEVELS[neighbour.level].stride) : stride;
+    });
+    const key = `${stride}:${edges}`;
+    let list = triangleLists.get(key);
+    if (!list) triangleLists.set(key, (list = new THREE.BufferAttribute(buildTileIndex(stride, edges), 1)));
+    if (tile.mesh.geometry.index === list) return;
+    if (materials[0].wireframe) freeGeometry(tile); // three.js would keep drawing the old wires
+    tile.mesh.geometry.setIndex(list);
+    tile.mesh.material = materials[tile.level];
+  }
+
+  /** @param {{ x: number, z: number }} player local position */
+  function updateDetail(player) {
+    const world = origin.toWorld(player);
+    const tileCentre = (/** @type {number} */ step) => (step + 0.5) * TILE_SIZE - CHUNK.size / 2;
+    for (const tile of tiles.values()) {
+      const distance = distToSquare(world.x, world.z, tileCentre(tile.x), tileCentre(tile.z), TILE_SIZE / 2);
+      const level = pickDetail(distance, tile.level);
+      if (level === tile.level) continue;
+      tile.level = level;
+      bordersChanged = true;
+    }
+    if (bordersChanged) tiles.forEach(chooseTriangles);
+    bordersChanged = false;
   }
 
   /** @param {{ x: number, z: number }} player local position */
   function update(player) {
-    // Unload chunks that left the 3 x 3 area.
-    for (const [key, chunk] of chunks) {
-      if (Math.max(Math.abs(chunk.x - origin.chunkX), Math.abs(chunk.z - origin.chunkZ)) <= CHUNK.loadRadius) continue;
-      clearChunk(chunk);
-      scene.remove(chunk.group);
-      chunks.delete(key);
+    const { chunkX, chunkZ } = origin;
+    for (const chunk of chunks.values()) {
+      if (Math.max(Math.abs(chunk.x - chunkX), Math.abs(chunk.z - chunkZ)) > CHUNK.loadRadius) unloadChunk(chunk);
     }
-
-    // Load missing chunks and refresh detail levels, nearest first.
-    const requests = [];
-    for (let stepZ = -CHUNK.loadRadius; stepZ <= CHUNK.loadRadius; stepZ++) {
-      for (let stepX = -CHUNK.loadRadius; stepX <= CHUNK.loadRadius; stepX++) {
-        const x = origin.chunkX + stepX;
-        const z = origin.chunkZ + stepZ;
-        let chunk = chunks.get(gridKey(x, z));
-        if (!chunk) {
-          chunk = { x, z, level: -1, wanted: -1, group: new THREE.Group(), positions: null };
-          chunks.set(gridKey(x, z), chunk);
-          placeChunk(chunk);
-          scene.add(chunk.group);
-        }
-        const distance = distToSquare(player.x, player.z, stepX * CHUNK.size, stepZ * CHUNK.size, CHUNK.size / 2);
-        const level = pickDetail(distance, chunk.wanted);
-        if (level === chunk.wanted) continue;
-        chunk.wanted = level;
-        requests.push({ chunkX: x, chunkZ: z, level, spacing: DETAIL_LEVELS[level].spacing, distance });
+    const missing = [];
+    for (let z = -CHUNK.loadRadius; z <= CHUNK.loadRadius; z++) {
+      for (let x = -CHUNK.loadRadius; x <= CHUNK.loadRadius; x++) {
+        if (chunks.has(gridKey(chunkX + x, chunkZ + z))) continue;
+        missing.push({ x, z, distance: distToSquare(player.x, player.z, x * CHUNK.size, z * CHUNK.size, CHUNK.size / 2) });
       }
     }
-    requests.sort((a, b) => a.distance - b.distance).forEach((request) => worker.postMessage(request));
+    missing.sort((a, b) => a.distance - b.distance).forEach(({ x, z }) => loadChunk(chunkX + x, chunkZ + z)); // nearest first
+    updateDetail(player);
   }
 
-  /** Height of the drawn ground, or null while that chunk loads. @param {number} x @param {number} z local position */
+  /** Height of the ground, or null while that chunk loads. @param {number} x @param {number} z local position */
   function getGroundHeight(x, z) {
-    const stepX = Math.round(x / CHUNK.size);
-    const stepZ = Math.round(z / CHUNK.size);
-    const chunk = chunks.get(gridKey(origin.chunkX + stepX, origin.chunkZ + stepZ));
-    if (!chunk?.positions) return null;
-    return readShapeHeight(chunk.positions, DETAIL_LEVELS[chunk.level].spacing, x - stepX * CHUNK.size, z - stepZ * CHUNK.size);
+    const world = origin.toWorld({ x, z });
+    const cornerX = world.x + CHUNK.size / 2;
+    const cornerZ = world.z + CHUNK.size / 2;
+    const tileX = Math.floor(cornerX / TILE_SIZE);
+    const tileZ = Math.floor(cornerZ / TILE_SIZE);
+    const tile = tiles.get(gridKey(tileX, tileZ));
+    if (!tile) return null;
+    const positions = /** @type {Float32Array} */ (tile.mesh.geometry.attributes.position.array);
+    return readTileHeight(positions, cornerX - tileX * TILE_SIZE, cornerZ - tileZ * TILE_SIZE);
   }
 
   return {
     update,
     getGroundHeight,
     chunks,
+    tiles,
     materials,
-    isReady: () => chunks.size > 0 && [...chunks.values()].every((chunk) => chunk.level === chunk.wanted),
+    /** @param {boolean} on */
+    setWireframe(on) {
+      materials.forEach((material) => (material.wireframe = on));
+      tiles.forEach(freeGeometry);
+      bordersChanged = true;
+    },
+    isReady: () => chunks.size > 0 && [...chunks.values()].every((chunk) => chunk.tiles.length > 0),
   };
 }

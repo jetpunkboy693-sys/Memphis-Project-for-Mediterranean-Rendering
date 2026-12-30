@@ -1,146 +1,113 @@
 // Chunk shape: builds the raw vertex data for one chunk. No three.js here, so it runs in a worker.
-// Vertices are relative to the chunk centre, so numbers stay small anywhere on the map.
+// A chunk is split into tiles. Every tile keeps one full-detail grid of vertices, and lower
+// detail levels simply skip grid lines, so changing detail never rebuilds the ground.
 import { CHUNK } from '../config.js';
 import { clamp } from '../shorthands.js';
 
 /** @typedef {ReturnType<typeof import('./terrainSampler.js').createTerrainSampler>} TerrainSampler */
-/** @typedef {{ start: number, count: number, centre: number[], radius: number }} TileRange */
-/** @typedef {{ positions: Float32Array, colors: Float32Array, tiles: TileRange[] }} ChunkShape */
+/** @typedef {{ positions: Float32Array, normals: Float32Array, colors: Float32Array, lowest: number, highest: number }} TileShape */
+
+export const TILE_SIZE = CHUNK.size / CHUNK.tilesPerSide;
+export const TILE_QUADS = TILE_SIZE / CHUNK.vertexSpacing;
+const TILE_SIDE = TILE_QUADS + 1;
 
 /**
- * Triangle list shared by every chunk of one detail level, sorted tile by tile for culling.
- * @param {number} spacing
+ * Vertices of every tile, row by row. Positions are relative to the chunk centre, so numbers stay small.
+ * @param {TerrainSampler} sampler @param {number} chunkX @param {number} chunkZ
+ * @returns {TileShape[]}
  */
-export function buildChunkIndex(spacing) {
-  const quads = CHUNK.size / spacing;
-  const side = quads + 1;
-  const quadsPerTile = quads / CHUNK.tilesPerSide;
-  if (!Number.isInteger(quadsPerTile)) throw new Error(`Spacing ${spacing} does not divide into tiles`);
-  /** @type {number[]} */
-  const index = [];
-  /** @type {{ start: number, count: number }[]} */
-  const ranges = [];
-
-  // Skirt walls: two triangles hanging from an edge, facing out of the chunk.
-  const addWall = (/** @type {number} */ a, /** @type {number} */ b, /** @type {number} */ aLow, /** @type {number} */ bLow) =>
-    index.push(a, b, aLow, b, bLow, aLow);
-
-  for (let tile = 0; tile < CHUNK.tilesPerSide ** 2; tile++) {
-    const start = index.length;
-    const firstColumn = (tile % CHUNK.tilesPerSide) * quadsPerTile;
-    const firstRow = Math.floor(tile / CHUNK.tilesPerSide) * quadsPerTile;
-    for (let row = firstRow; row < firstRow + quadsPerTile; row++) {
-      for (let column = firstColumn; column < firstColumn + quadsPerTile; column++) {
-        const a = row * side + column;
-        const b = a + 1;
-        const c = a + side;
-        const d = c + 1;
-        index.push(a, c, b, b, c, d);
-        if (row === 0) addWall(a, b, skirtVertex(side, 0, column), skirtVertex(side, 0, column + 1));
-        if (row === quads - 1) addWall(d, c, skirtVertex(side, 1, column + 1), skirtVertex(side, 1, column));
-        if (column === 0) addWall(c, a, skirtVertex(side, 2, row + 1), skirtVertex(side, 2, row));
-        if (column === quads - 1) addWall(b, d, skirtVertex(side, 3, row), skirtVertex(side, 3, row + 1));
-      }
-    }
-    ranges.push({ start, count: index.length - start });
-  }
-  return { index: Uint16Array.from(index), ranges };
-}
-
-/** Skirt vertices sit after the grid. Edges: 0 north, 1 south, 2 west, 3 east.
- * @param {number} side @param {number} edge @param {number} step */
-const skirtVertex = (side, edge, step) => side * side + edge * side + step;
-
-/**
- * @param {TerrainSampler} sampler
- * @param {number} chunkX @param {number} chunkZ @param {number} spacing
- * @returns {ChunkShape}
- */
-export function buildChunkShape(sampler, chunkX, chunkZ, spacing) {
-  const side = CHUNK.size / spacing + 1;
-  const vertexCount = side * side + side * 4;
-  const positions = new Float32Array(vertexCount * 3);
-  const colors = new Float32Array(vertexCount * 3);
+export function buildChunkShape(sampler, chunkX, chunkZ) {
+  const spacing = CHUNK.vertexSpacing;
   const half = CHUNK.size / 2;
 
-  const ground = { height: 0, roughness: 0, r: 0, g: 0, b: 0 };
-  for (let row = 0; row < side; row++) {
-    for (let column = 0; column < side; column++) {
-      const localX = column * spacing - half;
-      const localZ = row * spacing - half;
-      sampler.sampleGround(chunkX * CHUNK.size + localX, chunkZ * CHUNK.size + localZ, ground);
-      const at = (row * side + column) * 3;
-      positions.set([localX, ground.height, localZ], at);
-      colors.set([ground.r, ground.g, ground.b], at);
-    }
-  }
+  // Sample the whole chunk once, plus one ring outside it so lighting matches across chunk borders.
+  const side = CHUNK.size / spacing + 3;
+  const ground = Array.from({ length: side * side }, (_, spot) =>
+    sampler.sampleGround(
+      chunkX * CHUNK.size - half + ((spot % side) - 1) * spacing,
+      chunkZ * CHUNK.size - half + (Math.floor(spot / side) - 1) * spacing,
+    ));
 
-  // Skirt: copy each border vertex and drop it.
-  for (let step = 0; step < side; step++) {
-    const borders = [step, (side - 1) * side + step, step * side, step * side + side - 1];
-    borders.forEach((source, edge) => {
-      const target = skirtVertex(side, edge, step) * 3;
-      for (const list of [positions, colors]) list.copyWithin(target, source * 3, source * 3 + 3);
-      positions[target + 1] -= CHUNK.skirtDepth;
-    });
-  }
-  return { positions, colors, tiles: measureTiles(positions, spacing) };
-}
-
-/** Bounding ball of each tile, used to skip tiles outside the view.
- * @param {Float32Array} positions @param {number} spacing @returns {TileRange[]} */
-function measureTiles(positions, spacing) {
-  const { index, ranges } = getChunkIndex(spacing);
-  return ranges.map(({ start, count }) => {
-    const low = [Infinity, Infinity, Infinity];
-    const high = [-Infinity, -Infinity, -Infinity];
-    for (let i = start; i < start + count; i++) {
-      for (let axis = 0; axis < 3; axis++) {
-        const value = positions[index[i] * 3 + axis];
-        low[axis] = Math.min(low[axis], value);
-        high[axis] = Math.max(high[axis], value);
-      }
+  return Array.from({ length: CHUNK.tilesPerSide ** 2 }, (_, tile) => {
+    const firstColumn = (tile % CHUNK.tilesPerSide) * TILE_QUADS;
+    const firstRow = Math.floor(tile / CHUNK.tilesPerSide) * TILE_QUADS;
+    const positions = new Float32Array(TILE_SIDE ** 2 * 3);
+    const normals = new Float32Array(positions.length);
+    const colors = new Float32Array(positions.length);
+    let lowest = Infinity;
+    let highest = -Infinity;
+    for (let vertex = 0; vertex < TILE_SIDE ** 2; vertex++) {
+      const column = firstColumn + (vertex % TILE_SIDE);
+      const row = firstRow + Math.floor(vertex / TILE_SIDE);
+      const spot = (row + 1) * side + column + 1;
+      const { height, r, g, b } = ground[spot];
+      const slopeX = ground[spot - 1].height - ground[spot + 1].height;
+      const slopeZ = ground[spot - side].height - ground[spot + side].height;
+      const length = Math.hypot(slopeX, 2 * spacing, slopeZ);
+      positions.set([column * spacing - half, height, row * spacing - half], vertex * 3);
+      normals.set([slopeX / length, (2 * spacing) / length, slopeZ / length], vertex * 3);
+      colors.set([r, g, b], vertex * 3);
+      lowest = Math.min(lowest, height);
+      highest = Math.max(highest, height);
     }
-    return {
-      start,
-      count,
-      centre: low.map((value, axis) => (value + high[axis]) / 2),
-      radius: Math.hypot(...low.map((value, axis) => high[axis] - value)) / 2,
-    };
+    return { positions, normals, colors, lowest, highest };
   });
 }
 
-/** @type {Map<number, ReturnType<typeof buildChunkIndex>>} */
-const indexCache = new Map();
-
-/** Same as buildChunkIndex, but built only once per spacing. @param {number} spacing */
-export function getChunkIndex(spacing) {
-  let entry = indexCache.get(spacing);
-  if (!entry) indexCache.set(spacing, (entry = buildChunkIndex(spacing)));
-  return entry;
+/**
+ * Triangle list for one tile. Where a neighbour is coarser, border vertices slide onto the
+ * neighbour's vertices, so both sides share the same edge and no gap can open.
+ * @param {number} stride this tile's stride
+ * @param {number[]} edges stride to match along the north, south, west and east borders
+ */
+export function buildTileIndex(stride, edges) {
+  const [north, south, west, east] = edges;
+  const vertexAt = (/** @type {number} */ column, /** @type {number} */ row) => {
+    if (row === 0) column = slideTo(column, north);
+    else if (row === TILE_QUADS) column = slideTo(column, south);
+    else if (column === 0) row = slideTo(row, west);
+    else if (column === TILE_QUADS) row = slideTo(row, east);
+    return row * TILE_SIDE + column;
+  };
+  /** @type {number[]} */
+  const index = [];
+  const addTriangle = (/** @type {number} */ a, /** @type {number} */ b, /** @type {number} */ c) => {
+    if (a !== b && b !== c && c !== a) index.push(a, b, c); // sliding can squash a triangle flat
+  };
+  for (let row = 0; row < TILE_QUADS; row += stride) {
+    for (let column = 0; column < TILE_QUADS; column += stride) {
+      const a = vertexAt(column, row);
+      const b = vertexAt(column + stride, row);
+      const c = vertexAt(column, row + stride);
+      const d = vertexAt(column + stride, row + stride);
+      addTriangle(a, c, b);
+      addTriangle(b, c, d);
+    }
+  }
+  return Uint16Array.from(index);
 }
 
+/** Nearest multiple of `stride`; ties go to the closer corner. @param {number} step @param {number} stride */
+const slideTo = (step, stride) =>
+  (step < TILE_QUADS / 2 ? Math.ceil(step / stride - 0.5) : Math.floor(step / stride + 0.5)) * stride;
+
 /**
- * Height of the drawn triangle at a spot, so the camera never dips under the ground it sees.
- * @param {Float32Array} positions @param {number} spacing @param {number} x @param {number} z chunk position
+ * Height of the full-detail triangle at a spot, so the camera never dips under the ground it sees.
+ * @param {Float32Array} positions @param {number} x @param {number} z metres from the tile's north-west corner
  */
-export function readShapeHeight(positions, spacing, x, z) {
-  const quads = CHUNK.size / spacing;
-  const gridX = clamp((x + CHUNK.size / 2) / spacing, 0, quads);
-  const gridZ = clamp((z + CHUNK.size / 2) / spacing, 0, quads);
-  const column = Math.min(Math.floor(gridX), quads - 1);
-  const row = Math.min(Math.floor(gridZ), quads - 1);
+export function readTileHeight(positions, x, z) {
+  const gridX = clamp(x / CHUNK.vertexSpacing, 0, TILE_QUADS);
+  const gridZ = clamp(z / CHUNK.vertexSpacing, 0, TILE_QUADS);
+  const column = Math.min(Math.floor(gridX), TILE_QUADS - 1);
+  const row = Math.min(Math.floor(gridZ), TILE_QUADS - 1);
   const u = gridX - column;
   const v = gridZ - row;
   const corner = (/** @type {number} */ stepX, /** @type {number} */ stepZ) =>
-    positions[((row + stepZ) * (quads + 1) + column + stepX) * 3 + 1];
+    positions[((row + stepZ) * TILE_SIDE + column + stepX) * 3 + 1];
   const b = corner(1, 0);
   const c = corner(0, 1);
-  // Each square is two triangles; use the one underneath.
-  if (u + v <= 1) {
-    const a = corner(0, 0);
-    return a + u * (b - a) + v * (c - a);
-  }
-  const d = corner(1, 1);
-  return d + (1 - u) * (c - d) + (1 - v) * (b - d);
+  // Each square is two triangles that meet along b-c; use the one underneath.
+  const far = u + v <= 1 ? corner(0, 0) : corner(1, 1);
+  const [alongB, alongC] = u + v <= 1 ? [u, v] : [1 - v, 1 - u];
+  return far + alongB * (b - far) + alongC * (c - far);
 }
