@@ -1,0 +1,38 @@
+// Every tunable number in one place. Distances are metres (1 three.js unit = 1 m).
+
+export const SCREEN = { width: 428, height: 240 };
+
+export const CHUNK = {
+  size: 512,
+  loadRadius: 1, // 1 = a 3 x 3 area
+  tilesPerSide: 4, // each chunk is culled in 4 x 4 pieces
+  skirtDepth: 12, // hides cracks between detail levels
+  swapMargin: 8, // how far past an edge the player goes before (0 0 0) moves
+};
+
+// Finest first. A chunk uses the first level whose maxDistance covers it.
+export const DETAIL_LEVELS = [
+  { name: 'high', spacing: 8, maxDistance: 96 },
+  { name: 'mid', spacing: 16, maxDistance: 320 },
+  { name: 'low', spacing: 32, maxDistance: Infinity },
+];
+export const DETAIL_MARGIN = 24; // extra distance before detail drops, stops flickering
+
+export const TERRAIN = {
+  curveStep: 24, // length of the straight pieces a curve is cut into
+  influenceRadius: 360, // how far a curve can shape the ground
+  softness: 6, // rounds off the crease along each curve
+  maxRoughHeight: 36, // bump height in metres at roughness = 1
+  roughScale: 180, // width of the largest bumps
+  roughOctaves: 4,
+  // Ground used where no curve is in reach (open desert).
+  base: { height: 12, color: [0.76, 0.62, 0.4], roughness: 0.3, weight: 1e-7 },
+};
+
+export const VIEW = {
+  fov: 62,
+  near: 0.5,
+  far: 500, // must stay below chunk size minus swapMargin, or the edge shows
+  fogNear: 180,
+  skyColor: 0xc9b48a,
+};
