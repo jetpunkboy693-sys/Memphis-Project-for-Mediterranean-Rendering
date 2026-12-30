@@ -1,6 +1,6 @@
 // Renderer: the 320 x 240 screen, the land materials and the textures.
 import * as THREE from 'three';
-import { SCREEN, SHAPE, TEXTURE_NAMES, TEXTURE_SIZE } from './config.js';
+import { BLOTS, SCREEN, SHAPE, TEXTURE_NAMES, TEXTURE_SIZE } from './config.js';
 
 // ============================================================================
 // SCREEN
@@ -113,18 +113,49 @@ function stopBlending(source, stage, solid) {
 // How the ground and the shapes are drawn.
 // ============================================================================
 
+/** A number as GLSL wants it: always with a dot. @param {number} value */
+const toGlsl = (value) => value.toFixed(4);
+
+/** Square blots on a flat colour. `spot` is a place on the surface, in metres. Blots are shades of the
+ * colour under them. A blot fades once it gets smaller than a pixel of the screen, which stops shimmering. */
+const BLOT_CODE = `
+vec3 addBlots(vec3 color, vec2 spot, float size, float amount) {
+  vec2 pixel = floor(spot / size);
+  vec2 cell = floor(pixel / 8.0);
+  uvec2 number = uvec2(ivec2(cell) + 65536);
+  uint hash = number.x * 0x27d4eb2du ^ number.y * 0x165667b1u ^ uint(size * 64.0);
+  hash = (hash ^ hash >> 15u) * 0x85ebca6bu;
+  hash = (hash ^ hash >> 13u) * 0xc2b2ae35u;
+  hash ^= hash >> 16u;
+  if (float(hash & 255u) >= amount * 256.0) return color;
+  float width = float(1u + min(hash >> 8u & 3u, 2u));
+  vec2 place = vec2(hash >> 10u & 7u, hash >> 13u & 7u) * (9.0 - width) / 8.0;
+  vec2 inside = pixel - cell * 8.0 - floor(place);
+  if (min(inside.x, inside.y) < 0.0 || max(inside.x, inside.y) >= width) return color;
+  vec2 onScreen = fwidth(spot);
+  float share = 1.0 - smoothstep(0.6, 1.6, max(onScreen.x, onScreen.y) / (size * width));
+  uint kind = min(hash >> 16u & 15u, size > 4.0 ? 13u : 15u); // the widest ones stay subtle, or they look like shadows
+  // Always the ground's own colour, a touch darker or lighter. One in eight stands out a bit more.
+  float shade = kind < 8u ? 0.9 : kind < 14u ? 1.07 : kind < 15u ? 0.78 : 1.14;
+  vec3 blot = min(color * shade, vec3(1.0));
+  return mix(color, blot, share);
+}`;
+
 /**
- * Ground: one colour per triangle. Under a shape, the ground is pushed to the very back of the scene:
+ * Ground: one colour per triangle, with blots. Under a shape, the ground is pushed to the very back of the scene:
  * the shape always shows, and if it misses a pixel, that pixel is ground instead of a gap.
  */
 export const createGroundMaterial = () =>
   makeSolid(new THREE.MeshLambertMaterial({ vertexColors: true }), 'ground', {
     vertex: {
-      common: 'attribute float inside;\nvarying float vInside;',
-      begin_vertex: 'vInside = inside;',
+      common: 'attribute float inside;\nvarying float vInside;\nvarying vec3 vPlace;\nflat varying vec3 vFacing;',
+      begin_vertex: 'vInside = inside;\nvPlace = position;\nvFacing = abs(normal);',
     },
     fragment: {
-      common: 'varying float vInside;',
+      common: `varying float vInside;\nvarying vec3 vPlace;\nflat varying vec3 vFacing;${BLOT_CODE}`,
+      // Blots lie flat on the ground, or upright on a cliff, so they stay square.
+      color_fragment: `vec2 spot = vFacing.y > 0.6 ? vPlace.xz : vFacing.x > vFacing.z ? vPlace.zy : vPlace.xy;
+${BLOTS.map(({ pixel, amount }) => `diffuseColor.rgb = addBlots(diffuseColor.rgb, spot, ${toGlsl(pixel)}, ${toGlsl(amount)});`).reverse().join('\n')}`,
       clipping_planes_fragment: `gl_FragDepth = vInside > ${SHAPE.rimOverlap.toFixed(2)} ? 0.99999 : gl_FragCoord.z;`,
     },
   });

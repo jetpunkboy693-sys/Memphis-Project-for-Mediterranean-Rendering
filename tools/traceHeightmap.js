@@ -39,6 +39,9 @@ const FIX_ROUNDS = 2; // more rounds hardly help
 /** Makes the land bolder, like a game world: everything above the floodplain grows by `gain`. The floodplain and the rivers
  * keep their real heights. From `from` to `full` metres the change comes in gradually. */
 const BOLD = { gain: 1.7, from: 22, full: 32 };
+/** The game's land is this many times bigger than the real one, in every direction. This file works in real metres;
+ * the number goes into the source file, and npm run points applies it. After changing it, move the PLACES in config.js too. */
+const SCALE = 2;
 const NILE = { lowest: 13, highest: 15.7, halfWidth: 200, bankHeight: 3.5, spacing: 480, clearance: 70 };
 
 /**
@@ -73,16 +76,16 @@ const SOURCE_STYLES = {
   nile: {
     edges: [[-200, 0], [-188, -0.6], [-176, -2.6], [-164, -3.8], [-82, -3.8], [0, -3.8], [82, -3.8], [164, -3.8], [176, -2.6], [188, -0.6], [200, 0]],
     textures: ['sand', 'mud', 'mud', 'water', 'water', 'water', 'water', 'mud', 'mud', 'sand'],
-    color: '#6f7440', roughness: 0.02, shoulder: 16, blend: 70,
+    color: '#93c04c', roughness: 0.02, shoulder: 16, blend: 70,
   },
 };
 const profile = (/** @type {string} */ name) => PROFILES.findIndex((entry) => entry.name === name);
 const SOURCE_LOOKS = {
-  floodplain: { color: '#6a7340', roughness: 0.015 },
-  desertEdge: { color: '#bfa672', roughness: 0.12 },
-  plateau: { color: '#b49a66', roughness: 0.2, rockiness: 0.2 },
-  scarp: { color: '#b19668', roughness: 0.12, rockiness: 0.65, strata: 0.7 },
-  cliff: { color: '#a98d60', roughness: 0.05, rockiness: 0.8, strata: 0.9, profile: profile('cliffs') },
+  floodplain: { color: '#8fbf4a', roughness: 0.015 },
+  desertEdge: { color: '#ffcb78', roughness: 0.12 },
+  plateau: { color: '#ffbd6c', roughness: 0.2, rockiness: 0.2 },
+  scarp: { color: '#fab062', roughness: 0.12, rockiness: 0.65, strata: 0.7 },
+  cliff: { color: '#f0a05c', roughness: 0.05, rockiness: 0.8, strata: 0.9, profile: profile('cliffs') },
 };
 
 // ============================================================================
@@ -508,11 +511,12 @@ const CHECK = { spacing: 64, side: 32 }; // the land is compared on a 64 m grid,
 /** Builds some squares of land and returns their heights. Runs in several threads at once. @param {Uint8Array} file @param {Spot[]} squares */
 async function buildSquares(file, squares) {
   const terrain = await loadTerrain(file);
-  const half = (CHECK.side * CHECK.spacing) / 2;
+  const half = (CHECK.side * CHECK.spacing * SCALE) / 2;
   const built = [];
   for (const { x, z } of squares) {
-    await terrain.prepare(x + half, z + half, half);
-    built.push(terrain.sampler.sampleGrid({ ...CHECK, startX: x, startZ: z }).heights);
+    const [startX, startZ] = [x * SCALE, z * SCALE];
+    await terrain.prepare(startX + half, startZ + half, half);
+    built.push(terrain.sampler.sampleGrid({ side: CHECK.side, spacing: CHECK.spacing * SCALE, startX, startZ }).heights.map((height) => height / SCALE));
   }
   return built;
 }
@@ -625,6 +629,7 @@ async function run() {
 
   const source = {
     note: 'Made by tools/traceHeightmap.js from Memphis_Giza_Heightmap_16bit.png. Tracing again replaces this file: put hand-made terrain in another one. World (0, 0) is Memphis. The Nile runs as it did in the New Kingdom; sources are in the tool.',
+    scale: SCALE,
     looks: SOURCE_LOOKS,
     styles: SOURCE_STYLES,
     chains: lines,
@@ -652,6 +657,7 @@ async function run() {
   const list = (/** @type {object[]} */ entries) => `[\n${entries.map((entry) => `    ${JSON.stringify(entry)}`).join(',\n')}\n  ]`;
   const text = `{
     "note": ${JSON.stringify(source.note)},
+    "scale": ${source.scale},
     "looks": ${JSON.stringify(source.looks)},
     "styles": ${JSON.stringify(source.styles)},
     "chains": ${list(source.chains)},

@@ -769,7 +769,7 @@ function spreadPlane(plane, share, strength, targets, basePush, side, passes) {
 // ============================================================================
 
 const BLOCK = TERRAIN.fieldBlock; // distance between block centres; each block reaches this far each way
-const MAX_BLOCKS = 72; // a 3 x 3 chunk area needs 49; finished blocks kept in memory, about 0.2 MB each
+const MAX_BLOCKS = 48; // a 3 x 3 chunk area needs 25; finished blocks kept in memory, about 0.2 MB each
 
 /** How far past a position the sampler may look for curves: two blocks, plus the reach of the coarsest grid. */
 export const FIELD_MARGIN = BLOCK * 2 + TERRAIN.fieldSpacing * SOLVE_STEPS[0].coarseness * 1.5;

@@ -17,13 +17,14 @@ test('terrain.bin is up to date with its source files', async () => {
 });
 
 test('known places have the right heights', async () => {
-  // Read from the survey, away from buildings, then made bolder as in traceHeightmap.js: the desert grows, the valley does not.
+  // Read from the survey, away from buildings, then made bolder as in traceHeightmap.js (the desert grows,
+  // the valley does not) and twice as big, like the whole world.
   // The engine adds bumps and crags, hence the slack.
   const places = {
-    'fields by Giza': [-8000, -13000, 17.7, 4],
-    Memphis: [0, 0, 19.7, 5], // the lowest survey height nearby; the rest is houses
-    Saqqara: [-4400, -2900, 59, 8], // 45.8 m in the survey
-    'desert in the west': [-12000, 500, 131.7, 10], // 88.6 m in the survey
+    'fields by Giza': [-16000, -26000, 35.4, 8],
+    Memphis: [0, 0, 39.4, 10], // the lowest survey height nearby; the rest is houses
+    Saqqara: [-8800, -5800, 118, 16], // 45.8 m in the survey
+    'desert in the west': [-24000, 1000, 263.4, 20], // 88.6 m in the survey
   };
   for (const [name, [x, z, height, slack]] of Object.entries(places)) {
     await terrain.prepare(x, z, 10);
@@ -33,8 +34,8 @@ test('known places have the right heights', async () => {
 });
 
 test('both branches of the Nile run through the whole area in one piece', async () => {
-  await terrain.prepare(0, -6000, 12000);
-  const shapes = terrain.findShapes(0, -6000, 12000);
+  await terrain.prepare(0, -12000, 24000);
+  const shapes = terrain.findShapes(0, -12000, 24000);
   assert.equal(shapes.length, 2);
   for (const { parts } of shapes) {
     assert.ok(parts.length > 150);
@@ -50,23 +51,23 @@ test('both branches of the Nile run through the whole area in one piece', async 
 });
 
 test('Memphis lies between the two branches, and today\'s river bed is dry land', async () => {
-  await terrain.prepare(0, 0, 6000);
-  const crossings = terrain.findShapes(0, 0, 6000).map(({ parts }) => {
+  await terrain.prepare(0, 0, 12000);
+  const crossings = terrain.findShapes(0, 0, 12000).map(({ parts }) => {
     const stations = parts.flatMap((part) => part.stations);
     return stations.reduce((best, station) => (Math.abs(station.z) < Math.abs(best.z) ? station : best)).x;
   }).sort((a, b) => a - b);
-  assert.ok(crossings[0] < -800 && crossings[1] > 800, `the branches pass Memphis at x = ${crossings.map(Math.round)}`);
-  // The middle of today's river, where the survey has water at 14 to 14.5 m.
-  for (const [x, z] of [[4114, 0], [3397, -3000], [3041, -5500]]) {
+  assert.ok(crossings[0] < -1600 && crossings[1] > 1600, `the branches pass Memphis at x = ${crossings.map(Math.round)}`);
+  // The middle of today's river, where the survey has water at 14 to 14.5 m, so 28 to 29 m here.
+  for (const [x, z] of [[8228, 0], [6794, -6000], [6082, -11000]]) {
     const found = terrain.sampler.sampleHeight(x, z);
-    assert.ok(found > 17, `today's river still leaves a hole at ${x}, ${z}: ${found.toFixed(1)} m`);
+    assert.ok(found > 34, `today's river still leaves a hole at ${x}, ${z}: ${found.toFixed(1)} m`);
   }
 });
 
 test('two workers that load different places agree on their shared border', async () => {
   const other = await loadTerrain(file);
   await buildChunkShape(other, 3, -4); // give it a different history
-  for (const [x, z] of [[-2, -3], [-3, -2]]) { // where the western branch crosses, and on the plateau edge
+  for (const [x, z] of [[-2, -5], [-5, -3]]) { // where the western branch crosses, and on the plateau edge
     const west = (await buildChunkShape(terrain, x, z)).tiles;
     const east = (await buildChunkShape(other, x + 1, z)).tiles;
     for (let tile = 0; tile < CHUNK.tilesPerSide; tile++) {

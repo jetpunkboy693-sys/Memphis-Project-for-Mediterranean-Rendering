@@ -3,10 +3,14 @@ import * as THREE from 'three';
 import { CHUNK } from './config.js';
 import { clamp, lerp } from './shorthands.js';
 
-const EYE_HEIGHT = 1.7;
-const WALK_SPEED = 6;
-const FLY_SPEED = 120;
-const BOOST = 4;
+// Metres, and metres per second. The player is a person of about 2 m, so the land feels as big as it is.
+const EYE_HEIGHT = 1.85;
+const WALK_SPEED = 2.5;
+const RUN_SPEED = 6;
+const FLY_SPEED = 200;
+const FAST_FLY_SPEED = 800;
+const CLIMB_EFFORT = 0.9; // how much steep ground slows you down: a slope of 45 degrees leaves 40%
+const SLOWEST_CLIMB = 0.12; // share of the speed that is always left, so nobody gets stuck
 const LOOK_SPEED = 0.0022;
 
 /**
@@ -40,11 +44,18 @@ export function createPlayer(camera, canvas, origin, getGroundHeight) {
   /** @param {number} seconds since the last frame */
   function update(seconds) {
     camera.rotation.set(player.pitch, player.yaw, 0);
-    const speed = (player.walking ? WALK_SPEED : FLY_SPEED) * (keys.has('ShiftLeft') ? BOOST : 1);
+    const isFast = keys.has('ShiftLeft');
+    let speed = player.walking ? (isFast ? RUN_SPEED : WALK_SPEED) : isFast ? FAST_FLY_SPEED : FLY_SPEED;
     step.set(axis('KeyD', 'KeyA'), 0, axis('KeyS', 'KeyW'));
     if (player.walking) step.applyAxisAngle(THREE.Object3D.DEFAULT_UP, player.yaw);
     else step.applyEuler(camera.rotation).add({ x: 0, y: axis('KeyE', 'KeyQ'), z: 0 });
     if (step.lengthSq() > 1) step.normalize();
+    if (player.walking && step.lengthSq()) {
+      const { x, z } = camera.position;
+      const here = getGroundHeight(x, z);
+      const ahead = getGroundHeight(x + step.x, z + step.z);
+      if (here !== null && ahead !== null) speed *= Math.max(SLOWEST_CLIMB, Math.exp(-CLIMB_EFFORT * Math.max(0, ahead - here)));
+    }
     camera.position.addScaledVector(step, speed * seconds);
 
     const ground = getGroundHeight(camera.position.x, camera.position.z);

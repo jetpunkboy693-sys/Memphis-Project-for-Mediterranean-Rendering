@@ -10,10 +10,11 @@ import { createNumberCoder } from './bitPacker.js';
 // Numbers shared with the compresser. Change them only together with terrainInfo.md.
 // ============================================================================
 
-export const MAGIC = [0x4d, 0x50, 0x54, 0x34]; // "MPT4"
-export const REGION_SIZE = 8192; // metres; must stay a multiple of every grid below
-export const GRIDS = [1, 2, 4, 8]; // metres; how exactly a curve's x and z are stored
-export const HEIGHT_STEP = 0.25; // metres
+export const MAGIC = [0x4d, 0x50, 0x54, 0x35]; // "MPT5"
+export const REGION_SIZE = 16384; // metres; must stay a multiple of every grid below
+export const GRIDS = [1, 2, 4, 8, 16]; // metres; how exactly a curve's x and z are stored
+export const CURVE_HEIGHT_STEP = 0.5; // metres
+export const HEIGHT_STEP = 0.25; // metres, for shapes
 export const ALONG_STEP = 1 / 16; // metres; where a cut shape's texture carries on
 
 export const ACROSS_STEP = 0.25; // metres, across a shape's cross-section
@@ -146,7 +147,7 @@ export function codeHeader(coder, header) {
 // The curves and shapes of one square of land. Positions are measured from its north-west corner.
 // ============================================================================
 
-/** A curve as stored: x and z in steps of its grid, y in HEIGHT_STEPs, looks by number.
+/** A curve as stored: x and z in steps of its grid, y in CURVE_HEIGHT_STEPs, looks by number.
  * @typedef {{ head: number, looks: number[], xs: number[], zs: number[], ys: number[] }} CurveEntry */
 
 const hasFlag = (/** @type {number} */ head, /** @type {number} */ flag) => Math.floor(head / flag) % 2 === 1;
@@ -185,7 +186,7 @@ function codeCurves(coder, entries) {
   });
 }
 
-const USUAL_STEP = 160; // metres between points, as the tracer spaces them. Only a first guess
+const USUAL_STEP = 320; // metres between points, as the tracer spaces them. Only a first guess
 
 /**
  * Points along a line are evenly spaced and rarely turn sharply. So the shorter part of each step (east-west or north-south)
@@ -267,7 +268,7 @@ function openCurve({ head, looks: numbers, xs, zs, ys }, looks, cornerX, cornerZ
     last: closed ? size : size - 1 - Number(hasFlag(head, CURVE_FLAGS.leadOut)),
     points: numbers.map((number, i) => {
       if (!looks[number]) throw new Error('Terrain file names a look that does not exist');
-      return { ...looks[number], x: cornerX + xs[i] * grid, z: cornerZ + zs[i] * grid, y: ys[i] * HEIGHT_STEP, links: linkTo(i, size, closed) };
+      return { ...looks[number], x: cornerX + xs[i] * grid, z: cornerZ + zs[i] * grid, y: ys[i] * CURVE_HEIGHT_STEP, links: linkTo(i, size, closed) };
     }),
   };
 }

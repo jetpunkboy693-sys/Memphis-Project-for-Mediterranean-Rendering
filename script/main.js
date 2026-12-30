@@ -1,7 +1,7 @@
 // Main: loads the terrain, connects the parts and runs the game loop.
 import * as THREE from 'three';
 import terrainUrl from '../assets/terrain/terrain.bin?url';
-import { PLACES, VIEW } from './config.js';
+import { LIGHT, PLACES, VIEW } from './config.js';
 import { createPlayer } from './player.js';
 import { createRenderer, loadSurfaceTextures } from './renderer.js';
 import { createChunkManager } from './chunkManager.js';
@@ -20,9 +20,9 @@ async function startGame() {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(VIEW.skyColor);
   scene.fog = new THREE.Fog(VIEW.skyColor, VIEW.fogNear, VIEW.far);
-  const sun = new THREE.DirectionalLight(0xfff0d8, 3.4);
-  sun.position.set(-0.8, 0.5, 0.35); // direction only, so it needs no origin tracking
-  scene.add(sun, new THREE.HemisphereLight(0xbfd0e8, 0x7a5a3a, 0.8));
+  const sun = new THREE.DirectionalLight(LIGHT.sun.color, LIGHT.sun.strength);
+  sun.position.fromArray(LIGHT.sun.direction); // direction only, so it needs no origin tracking
+  scene.add(sun, new THREE.HemisphereLight(LIGHT.sky.color, LIGHT.sky.ground, LIGHT.sky.strength));
   const camera = new THREE.PerspectiveCamera(VIEW.fov, 1, VIEW.near, VIEW.far); // the renderer sets its shape
 
   // --- Systems ---

@@ -6,7 +6,7 @@ import { createNumberCoder } from '../script/bitPacker.js';
 import { PROFILES, TEXTURE_NAMES, TEXTURE_SIZE } from '../script/config.js';
 import { buildCurves, buildShape, traceRims } from '../script/proceduralGenerator.js';
 import { gridKey } from '../script/shorthands.js';
-import { ALONG_STEP, codeHeader, codeRegion, CURVE_FLAGS, GRIDS, HEIGHT_STEP, LOOK_EXTRAS, MAGIC, openTerrain, REGION_SIZE, SHAPE_COLUMNS } from '../script/terrainDecompresser.js';
+import { ALONG_STEP, codeHeader, codeRegion, CURVE_FLAGS, CURVE_HEIGHT_STEP, GRIDS, HEIGHT_STEP, LOOK_EXTRAS, MAGIC, openTerrain, REGION_SIZE, SHAPE_COLUMNS } from '../script/terrainDecompresser.js';
 
 /** @typedef {import('../script/terrainDecompresser.js').Look} Look */
 /** @typedef {import('../script/terrainDecompresser.js').ShapeStyle} ShapeStyle */
@@ -103,7 +103,7 @@ function packRegion({ x, z, curves, shapes }) {
       looks,
       xs: points.map((point) => (point.x - cornerX) / grid),
       zs: points.map((point) => (point.z - cornerZ) / grid),
-      ys: points.map((point) => point.y / HEIGHT_STEP),
+      ys: points.map((point) => point.y / CURVE_HEIGHT_STEP),
     })),
     shapes: shapes.map(({ id, order, style, closed, along, points, first, leadOut }) => ({
       info: [id, order, style, Number(closed) + first * 2 + leadOut * 8, along / ALONG_STEP],
@@ -137,7 +137,7 @@ export async function packTerrain({ curves, styles, shapes }) {
     if (points.length < (closed ? 3 : 1)) throw new Error('A curve needs more points');
     // Round first and cut second, so both halves of a cut curve hold exactly the same numbers.
     const rounded = points.map((point) => ({
-      ...point, x: roundTo(point.x, grid), z: roundTo(point.z, grid), y: roundTo(point.y, HEIGHT_STEP),
+      ...point, x: roundTo(point.x, grid), z: roundTo(point.z, grid), y: roundTo(point.y, CURVE_HEIGHT_STEP),
     }));
     for (const piece of cutLine(rounded, closed, 1)) {
       const numbers = piece.points.map((point) => shareLook(looks, point));
@@ -218,10 +218,16 @@ function numberOf(list, name) {
  * A chain is a named run of points; each point touches the one before and the one after. Its points are
  * [x, z, height], or [x, z, height, look name] where one point looks different.
  * A shape names its style. Its points are [x, z, height, width, depth]; width and depth may be left out.
+ * A file can have a "scale": everything in it (places, heights, styles) is made that many times bigger.
  * @param {any[]} sources @returns {SourceTerrain}
  */
 export function joinSources(sources) {
-  const styles = Object.assign({}, ...sources.map((source) => source.styles ?? {}));
+  const styles = Object.assign({}, ...sources.map(({ styles: own = {}, scale = 1 }) => Object.fromEntries(Object.entries(own).map(([name, style]) => [name, {
+    ...style,
+    edges: style.edges.map((/** @type {number[]} */ edge) => edge.map((value) => value * scale)),
+    shoulder: style.shoulder * scale,
+    blend: style.blend * scale,
+  }]))));
   const styleNames = Object.keys(styles);
   const looks = Object.assign({}, ...sources.map((source) => source.looks ?? {}));
   const readLook = (/** @type {any} */ { look, color, roughness = 0, profile = 0, rockiness = 0, strata = 0 }) => {
@@ -230,20 +236,20 @@ export function joinSources(sources) {
     return readLook(looks[look]);
   };
   return {
-    curves: sources.flatMap((source) => (source.chains ?? []).map((/** @type {any} */ chain) => ({
+    curves: sources.flatMap(({ chains = [], scale = 1 }) => chains.map((/** @type {any} */ chain) => ({
       closed: Boolean(chain.closed),
-      grid: chain.grid ?? 1,
-      points: chain.points.map((/** @type {[number, number, number, string?]} */ [x, z, y, look]) => ({ x, z, y, ...readLook(look ? { look } : chain) })),
+      grid: (chain.grid ?? 1) * scale,
+      points: chain.points.map((/** @type {[number, number, number, string?]} */ [x, z, y, look]) => ({ x: x * scale, z: z * scale, y: y * scale, ...readLook(look ? { look } : chain) })),
     }))),
     styles: Object.values(styles).map((style) => ({
       ...style,
       ...readLook(style),
       textures: style.textures.map((/** @type {string} */ name) => numberOf(TEXTURE_NAMES, name)),
     })),
-    shapes: sources.flatMap((source) => (source.shapes ?? []).map((/** @type {any} */ shape) => ({
+    shapes: sources.flatMap(({ shapes = [], scale = 1 }) => shapes.map((/** @type {any} */ shape) => ({
       style: numberOf(styleNames, shape.style),
       closed: Boolean(shape.closed),
-      points: shape.points.map((/** @type {number[]} */ [x, z, y, width = 1, depth = 1]) => ({ x, z, y, width, depth })),
+      points: shape.points.map((/** @type {number[]} */ [x, z, y, width = 1, depth = 1]) => ({ x: x * scale, z: z * scale, y: y * scale, width, depth })),
     }))),
   };
 }

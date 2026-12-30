@@ -27,17 +27,17 @@ export const DETAIL_MARGIN = 32; // extra distance before detail drops, stops fl
 export const FACETS = { shift: 2.8, relief: 2.6, reliefScale: 30, fullFrom: 0.12 };
 
 export const TERRAIN = {
-  curveStep: 48, // length of the straight pieces a curve is cut into
-  fieldSpacing: 16, // grid used to spread the ground between curves
-  fieldBlock: 1024, // spacing of the solved blocks
-  baseDistance: 3000, // ground returns to open land about this far from any curve
-  maxRoughHeight: 70, // bump height in metres at roughness = 1
-  roughScale: 640, // width of the largest bumps
+  curveStep: 96, // length of the straight pieces a curve is cut into
+  fieldSpacing: 32, // grid used to spread the ground between curves
+  fieldBlock: 2048, // spacing of the solved blocks
+  baseDistance: 6000, // ground returns to open land about this far from any curve
+  maxRoughHeight: 140, // bump height in metres at roughness = 1
+  roughScale: 1280, // width of the largest bumps
   roughOctaves: 4,
   // Patches of lighter and darker ground, so flat land is not one single colour.
-  patches: [{ scale: 420, amount: 0.1 }, { scale: 70, amount: 0.09 }],
+  patches: [{ scale: 840, amount: 0.05 }, { scale: 140, amount: 0.04 }],
   // Ground used far from every curve.
-  base: { height: 90, color: [184, 158, 108], roughness: 0.2 },
+  base: { height: 180, color: [255, 200, 116], roughness: 0.2 },
 };
 
 // How a curve and the land beside it run. The order is the number stored in terrain files: only ever add to the end.
@@ -47,16 +47,16 @@ export const TERRAIN = {
 export const PROFILES = [
   { name: 'smooth' },
   { name: 'straight', straight: true },
-  { name: 'stepped', stepHeight: 8, flatness: 0.95 },
-  { name: 'cliffs', stepHeight: 32, flatness: 0.8 },
+  { name: 'stepped', stepHeight: 16, flatness: 0.95 },
+  { name: 'cliffs', stepHeight: 64, flatness: 0.8 },
 ];
 export const STEP_RISER = 0.3; // how much of a step's width its steep part takes
 
 // Rockiness: sharp crags, and bare rock where the ground is steep.
 export const ROCK = {
-  maxHeight: 14, // metres, at rockiness = 1
-  scale: 110, // width of the largest crags
-  color: [150, 128, 98],
+  maxHeight: 28, // metres, at rockiness = 1
+  scale: 220, // width of the largest crags
+  color: [240, 160, 92],
   bareFrom: 0.03, // steepness where rock starts to show: 0 = level, 1 = a wall
   bareTo: 0.16,
 };
@@ -65,16 +65,16 @@ export const ROCK = {
 // shade makes a layer lighter or darker.
 export const STRATA = {
   layers: [
-    { thickness: 7, hardness: 0.2, shade: 0.86 },
-    { thickness: 5, hardness: 0.8, shade: 1.22 },
-    { thickness: 4, hardness: 0.1, shade: 0.74 },
-    { thickness: 9, hardness: 0.75, shade: 1.1 },
-    { thickness: 6, hardness: 0.15, shade: 0.9 },
-    { thickness: 3, hardness: 0.7, shade: 1.3 },
-    { thickness: 6, hardness: 0.25, shade: 0.8 },
+    { thickness: 14, hardness: 0.2, shade: 0.92 },
+    { thickness: 10, hardness: 0.8, shade: 1.08 },
+    { thickness: 8, hardness: 0.1, shade: 0.82 },
+    { thickness: 18, hardness: 0.75, shade: 1.05 },
+    { thickness: 12, hardness: 0.15, shade: 0.94 },
+    { thickness: 6, hardness: 0.7, shade: 1.12 },
+    { thickness: 12, hardness: 0.25, shade: 0.87 },
   ],
-  drift: 12, // metres the layers rise and sink across the land
-  driftScale: 1500,
+  drift: 24, // metres the layers rise and sink across the land
+  driftScale: 3000,
 };
 
 export const SHAPE = {
@@ -95,19 +95,34 @@ export const TEXTURE_SIZE = { pixels: 64, metres: 16 };
 /** @typedef {{ name: string, x: number, z: number, y: number, yaw: number, pitch: number }} Place */
 /** @type {Place[]} */
 export const PLACES = [
-  { name: 'Saqqara, from the fields', x: -2300, z: -2000, y: 60, yaw: 1.1, pitch: -0.06 },
-  { name: 'Memphis', x: 0, z: 0, y: 40, yaw: 1.1, pitch: -0.05 },
-  { name: 'Nile', x: 750, z: 1100, y: 110, yaw: -0.2, pitch: -0.3 },
-  { name: 'Western branch of the Nile', x: -700, z: -1000, y: 80, yaw: 0.2, pitch: -0.25 },
-  { name: 'Giza', x: -10300, z: -14800, y: 90, yaw: 1.4, pitch: -0.08 },
-  { name: 'Muqattam cliffs', x: 5900, z: -8500, y: 320, yaw: -0.8, pitch: -0.12 },
-  { name: '4,000 km away', x: 4e6, z: -4e6, y: 200, yaw: 0, pitch: -0.12 },
+  { name: 'Saqqara, from the fields', x: -4600, z: -4000, y: 95, yaw: 1.1, pitch: -0.06 },
+  { name: 'Memphis', x: 0, z: 0, y: 60, yaw: 1.1, pitch: -0.05 },
+  { name: 'Nile', x: 1500, z: 2200, y: 150, yaw: -0.2, pitch: -0.3 },
+  { name: 'Western branch of the Nile', x: -1400, z: -2000, y: 110, yaw: 0.2, pitch: -0.25 },
+  { name: 'Giza', x: -20600, z: -29600, y: 130, yaw: 1.4, pitch: -0.08 },
+  { name: 'Muqattam cliffs', x: 11800, z: -17000, y: 640, yaw: -0.8, pitch: -0.12 },
+  { name: '4,000 km away', x: 4e6, z: -4e6, y: 330, yaw: 0, pitch: -0.12 },
 ];
+
+// Flat colours with square blots on them, like the pixel art in cairostreets.png.
+// Each layer has its own pixel size in metres, so there are blots to see from close by and from far away.
+// Every 8 x 8 pixels hold at most one blot, 1 to 3 pixels wide. amount: how many of them do, 0-1.
+export const BLOTS = [
+  { pixel: 0.125, amount: 0.75 },
+  { pixel: 1, amount: 0.6 },
+  { pixel: 8, amount: 0.5 },
+];
+
+export const LIGHT = {
+  sun: { color: 0xfff1d6, strength: 3.1, direction: [-0.7, 0.85, 0.3] },
+  // Light from all around: from the sky, and thrown back by the bright ground.
+  sky: { color: 0xe4f4ff, ground: 0xffd9a0, strength: 1.75 },
+};
 
 export const VIEW = {
   fov: 62,
   near: 0.5,
   far: 2000, // must stay below chunk size minus swapMargin, or the edge shows
   fogNear: 1100,
-  skyColor: 0xb9c4cc,
+  skyColor: 0x9fdcf2,
 };
