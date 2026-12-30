@@ -26,6 +26,7 @@ export const TERRAIN = {
   maxRoughHeight: 36, // bump height in metres at roughness = 1
   roughScale: 180, // width of the largest bumps
   roughOctaves: 4,
+  colorPatches: 0.28, // how strongly the ground colour varies
   // Ground used far from every curve (open desert).
   base: { height: 12, color: [0.76, 0.62, 0.4], roughness: 0.3 },
 };
@@ -34,6 +35,6 @@ export const VIEW = {
   fov: 62,
   near: 0.5,
   far: 500, // must stay below chunk size minus swapMargin, or the edge shows
-  fogNear: 180,
+  fogNear: 240,
   skyColor: 0xc9b48a,
 };

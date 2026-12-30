@@ -26,7 +26,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
   color *= 1.0 - scanStrength * mod(pixel.y, 2.0);
 
   vec2 block = (floor(pixel / VIGNETTE_BLOCK) + 0.5) * VIGNETTE_BLOCK / resolution;
-  float edge = smoothstep(0.45, 0.95, length((block - 0.5) * vec2(1.25, 1.1)) * 1.2);
+  float edge = smoothstep(0.62, 1.05, length((block - 0.5) * vec2(1.25, 1.1)) * 1.2);
   color *= 1.0 - vignetteStrength * floor(edge * 6.0) / 6.0;
 
   outputColor = vec4(pow(color, vec3(2.2)), inputColor.a);

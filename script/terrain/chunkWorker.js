@@ -16,6 +16,6 @@ self.onmessage = async ({ data }) => {
   const shape = buildChunkShape(await samplerReady, chunkX, chunkZ, spacing);
   self.postMessage(
     { chunkX, chunkZ, level, shape },
-    { transfer: [shape.positions.buffer, shape.normals.buffer, shape.colors.buffer] },
+    { transfer: [shape.positions.buffer, shape.colors.buffer] },
   );
 };

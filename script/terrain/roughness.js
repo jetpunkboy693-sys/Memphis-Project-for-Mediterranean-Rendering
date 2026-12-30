@@ -38,3 +38,7 @@ export function roughenHeight(x, z, roughness) {
   }
   return height * roughness * TERRAIN.maxRoughHeight;
 }
+
+/** Small patches of lighter and darker ground: a multiplier around 1. @param {number} x @param {number} z */
+export const patchColor = (x, z) =>
+  1 + (valueNoise(x / 46, z / 46) + valueNoise(x / 13 + 71, z / 13)) * 0.5 * TERRAIN.colorPatches;

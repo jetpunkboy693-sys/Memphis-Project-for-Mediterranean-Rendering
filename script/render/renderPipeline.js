@@ -4,12 +4,19 @@ import { BloomEffect, Effect, EffectComposer, EffectPass, RenderPass } from 'pos
 import crtShader from '../../assets/shaders/crt.frag?raw';
 import { SCREEN } from '../config.js';
 
+// Measure fog by true distance. The default only measures straight ahead,
+// which lets the edge of the loaded area show in the corners of the screen.
+THREE.ShaderChunk.fog_vertex = `
+#ifdef USE_FOG
+  vFogDepth = length(mvPosition.xyz);
+#endif`;
+
 class CrtEffect extends Effect {
   constructor() {
     super('CrtEffect', crtShader, {
       uniforms: new Map([
         ['scanStrength', new THREE.Uniform(0.16)],
-        ['vignetteStrength', new THREE.Uniform(0.55)],
+        ['vignetteStrength', new THREE.Uniform(0.45)],
       ]),
     });
   }

@@ -25,7 +25,8 @@ export function pickDetail(distance, current) {
 export function createChunkManager(scene, origin, terrainFile) {
   /** @type {Map<string, Chunk>} */
   const chunks = new Map();
-  const materials = DETAIL_LEVELS.map(() => new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.FrontSide }));
+  // flatShading gives the low-poly look; FrontSide skips triangles that face away.
+  const materials = DETAIL_LEVELS.map(() => new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.FrontSide }));
   // Chunks of one detail level share one triangle list.
   const sharedIndexes = DETAIL_LEVELS.map(({ spacing }) => new THREE.BufferAttribute(getChunkIndex(spacing).index, 1));
 
@@ -47,13 +48,11 @@ export function createChunkManager(scene, origin, terrainFile) {
   /** @param {Chunk} chunk @param {number} level @param {ChunkShape} shape */
   function fillChunk(chunk, level, shape) {
     const position = new THREE.BufferAttribute(shape.positions, 3);
-    const normal = new THREE.BufferAttribute(shape.normals, 3);
     const color = new THREE.BufferAttribute(shape.colors, 3);
     // One mesh per tile: three.js skips tiles outside the view. They all share the same vertices.
     for (const tile of shape.tiles) {
       const geometry = new THREE.BufferGeometry();
       geometry.setAttribute('position', position);
-      geometry.setAttribute('normal', normal);
       geometry.setAttribute('color', color);
       geometry.setIndex(sharedIndexes[level]);
       geometry.setDrawRange(tile.start, tile.count);

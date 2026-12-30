@@ -3,7 +3,7 @@
 import { TERRAIN } from '../config.js';
 import { gridKey, smooth } from '../shorthands.js';
 import { FIELD_CHANNELS, solveField } from './groundField.js';
-import { roughenHeight } from './roughness.js';
+import { patchColor, roughenHeight } from './roughness.js';
 
 /** @typedef {import('./curveNetwork.js').CurvePiece} CurvePiece */
 /** @typedef {{ height: number, roughness: number, r: number, g: number, b: number }} GroundSample */
@@ -71,7 +71,11 @@ export function createTerrainSampler(pieces) {
           (values[below + c] * (1 - u) + values[below + FIELD_CHANNELS + c] * u) * v);
       }
     }
-    [, out.roughness, out.r, out.g, out.b] = mix;
+    const patch = patchColor(x, z);
+    out.roughness = mix[1];
+    out.r = mix[2] * patch;
+    out.g = mix[3] * patch;
+    out.b = mix[4] * patch;
     out.height = mix[0] + roughenHeight(x, z, out.roughness);
     return out;
   }

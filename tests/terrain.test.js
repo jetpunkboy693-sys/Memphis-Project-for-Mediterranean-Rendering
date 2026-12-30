@@ -64,7 +64,7 @@ test('neighbouring chunks meet exactly', () => {
     const east = buildChunkShape(sampler, 2, 0, spacing);
     const side = CHUNK.size / spacing + 1;
     for (let row = 0; row < side; row++) {
-      for (const list of /** @type {const} */ (['positions', 'normals', 'colors'])) {
+      for (const list of /** @type {const} */ (['positions', 'colors'])) {
         const first = list === 'positions' ? 1 : 0; // local x differs, height must not
         for (let axis = first; axis < 3; axis++) {
           assert.equal(west[list][(row * side + side - 1) * 3 + axis], east[list][row * side * 3 + axis]);
