@@ -2,9 +2,12 @@
 // Run with: npm run trace, then: npm run points. It writes assets/terrain/source/memphisGiza.json and
 // replaces it completely, so put hand-made terrain in another file in that folder.
 //
-// Order of work: read the picture -> clean out modern things -> trace the Nile -> trace height lines
+// Order of work: read the picture -> find today's Nile, fill it in and lay out the ancient one -> clean out other
+// modern things -> trace height lines
 // -> build the land with the real engine, compare, and add curves where it is wrong.
 import { readFile, writeFile } from 'node:fs/promises';
+import { availableParallelism } from 'node:os';
+import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
 import { inflateSync } from 'node:zlib';
 import { PROFILES } from '../script/config.js';
 import { loadTerrain } from '../script/proceduralGenerator.js';
@@ -34,6 +37,34 @@ const LARGEST_ERROR = 3.5; // metres; anything worse gets an extra curve
 const FIX_ROUNDS = 2; // more rounds hardly help
 
 const NILE = { lowest: 13, highest: 15.7, halfWidth: 200, bankHeight: 3.5, spacing: 480, clearance: 70 };
+
+/**
+ * The Nile in the New Kingdom, about 1500-1100 BC, from south to north. Memphis stood between two branches.
+ * Positions are world metres, read off two published maps that were fitted to known places (errors about 100-300 m):
+ * - J. Bunbury 2013, Studia Quaternaria 30(2), figure 5F, from about 140 boreholes: both branches near Memphis, z from -5900 to 1600.
+ * - E. Ghoneim and others 2024, the "Ahramat Branch": the western branch all the way to Giza. 200-700 m wide in its prime.
+ * Everything marked "guess" is on neither map; it only joins the known parts smoothly.
+ */
+const ANCIENT = {
+  joinToday: -12800, // north of this z the main branch follows today's river (guess)
+  main: {
+    halfWidth: 280,
+    points: [
+      [560, 4825], [330, 4000], [210, 3200], [230, 2400], // guess
+      [391, 1623], [750, 873], [1157, 123], [1430, -627], [1493, -1377], [1282, -2127], [922, -2877], [610, -3627], [500, -4377], [586, -5127], [797, -5877],
+      [1060, -6600], [1260, -7400], [1330, -8200], [1250, -9000], [1040, -9800], [720, -10550], [330, -11250], [-150, -11900], [-640, -12450], // guess
+    ],
+  },
+  west: {
+    halfWidth: 120, // it was already shrinking by then
+    points: [
+      [-1640, 4825], [-1590, 4100], [-1520, 3400], [-1490, 2700], [-1480, 2100], [-1450, 1550], [-1330, 873], [-1150, 123], [-980, -627], [-830, -1377], [-640, -2127],
+      [-490, -2877], [-580, -3627], [-945, -4377], [-1500, -5000], [-2300, -5450], [-3000, -5950], [-3650, -6450], [-4300, -7050], [-4950, -7650], [-5471, -8235],
+      [-5950, -8863], [-6373, -9490], [-6700, -10200], [-7050, -10900], [-7500, -11500], [-7961, -12000], [-8400, -12600], [-8700, -13255], [-8880, -14000],
+      [-8900, -14800], [-8920, -15600], [-8950, -16400], [-9000, -17100], // guess
+    ],
+  },
+};
 
 const SOURCE_STYLES = {
   nile: {
@@ -193,7 +224,7 @@ function cleanLand(raw) {
 // The survey levels open water, so the river is wherever the picture is perfectly flat at river height.
 // ============================================================================
 
-/** @param {Sheet} raw */
+/** Today's river. @param {Sheet} raw @returns {River} */
 function traceNile(raw) {
   const { width, height } = raw;
   const low = slide(raw, 1, lowest);
@@ -266,8 +297,52 @@ function traceNile(raw) {
   return points;
 }
 
-/** Metres from a spot to the river's bank; below 0 in the water. @param {ReturnType<typeof traceNile>} nile @param {Spot} spot */
-function distToNile(nile, spot) {
+/** From south to north. halfWidth is in metres, level is the height of the water. @typedef {{ x: number, z: number, halfWidth: number, level: number }[]} River */
+
+/** Turns today's river back into land, down to where the ancient one takes over. The gap is filled like a sheet stretched from bank to bank.
+ * @param {Sheet} raw @param {River} today @returns {Sheet} */
+function fillToday(raw, today) {
+  const { width, height, values } = raw;
+  const low = slide(raw, 1, lowest);
+  const high = slide(raw, 1, highest);
+  const water = mapSheet(raw, (value, spot) =>
+    Number(value < NILE.lowest || (high.values[spot] - low.values[spot] < 0.05 && value < NILE.highest)));
+  const wide = slide(water, 4, highest).values; // also the sloping banks and the islands' edges
+  const spots = [];
+  const filled = Float32Array.from(values);
+  for (let row = 1; row < height - 1; row++) for (let column = 1; column < width - 1; column++) {
+    const place = toWorld(column, row);
+    if (place.z < ANCIENT.joinToday) continue;
+    const away = distToRiver(today, place);
+    if (away > 60 && !(wide[row * width + column] && away < 1500)) continue;
+    spots.push(row * width + column);
+    filled[row * width + column] = 20; // a fair first guess, so it settles sooner
+  }
+  for (let pass = 0; pass < 400; pass++) for (const spot of spots) {
+    const around = (filled[spot - 1] + filled[spot + 1] + filled[spot - width] + filled[spot + width]) / 4;
+    filled[spot] += (around - filled[spot]) * 1.8;
+  }
+  return { width, height, values: filled };
+}
+
+/** Gives an ancient branch its water level: just under the lowest land nearby, and never uphill on its way north.
+ * @param {{ halfWidth: number, points: number[][] }} branch @param {Sheet} land @returns {River} */
+function layRiver({ halfWidth, points }, land) {
+  let level = Infinity;
+  return points.map(([x, z]) => {
+    const { column, row } = toPixel(x, z);
+    for (let stepZ = -12; stepZ <= 12; stepZ += 3) for (let stepX = -12; stepX <= 12; stepX += 3) {
+      level = Math.min(level, readSheet(land, column + stepX, row + stepZ) - NILE.bankHeight);
+    }
+    return { x, z, halfWidth, level };
+  });
+}
+
+/** Metres to the nearest bank of any river; below 0 in the water. @param {River[]} rivers @param {Spot} spot */
+const distToWater = (rivers, spot) => Math.min(...rivers.map((river) => distToRiver(river, spot)));
+
+/** @param {River} nile @param {Spot} spot */
+function distToRiver(nile, spot) {
   let best = Infinity;
   for (let i = 1; i < nile.length; i++) {
     const [a, b] = [nile[i - 1], nile[i]];
@@ -418,35 +493,57 @@ function createPainter(land) {
 
 /** @typedef {{ grid: number, closed?: boolean, look: string, points: (number | string)[][] }} Chain */
 
-/** Height of the built land minus height of the picture, on a 64 m grid. The looks are made plain first, so only the curves count.
- * @param {any} source @param {Sheet} land @param {ReturnType<typeof traceNile>} nile */
-async function measureErrors(source, land, nile) {
+const CHECK = { spacing: 64, side: 32 }; // the land is compared on a 64 m grid, in squares of 32 x 32 spots
+
+/** Builds some squares of land and returns their heights. Runs in several threads at once. @param {Uint8Array} file @param {Spot[]} squares */
+async function buildSquares(file, squares) {
+  const terrain = await loadTerrain(file);
+  const half = (CHECK.side * CHECK.spacing) / 2;
+  const built = [];
+  for (const { x, z } of squares) {
+    await terrain.prepare(x + half, z + half, half);
+    built.push(terrain.sampler.sampleGrid({ ...CHECK, startX: x, startZ: z }).heights);
+  }
+  return built;
+}
+
+/** Height of the built land minus height of the picture. The looks are made plain first, so only the curves count.
+ * @param {any} source @param {Sheet} land @param {River[]} rivers */
+async function measureErrors(source, land, rivers) {
   const looks = Object.fromEntries(Object.keys(SOURCE_LOOKS).map((name) => [name, { color: '#808080' }]));
-  const terrain = await loadTerrain(await packTerrain(joinSources([{ ...source, looks }])));
-  const spacing = 64;
-  const side = 32;
+  const file = await packTerrain(joinSources([{ ...source, looks }]));
+  const { spacing, side } = CHECK;
   const far = toWorld(land.width - 1, land.height - 1);
+  /** @type {Spot[]} */
+  const squares = [];
+  for (let z = CORNER.z; z < far.z; z += side * spacing) for (let x = CORNER.x; x < far.x; x += side * spacing) squares.push({ x, z });
+
+  // Neighbouring squares share work, so each thread gets a band of them.
+  const threads = clamp(availableParallelism() - 2, 1, 4);
+  const perThread = Math.ceil(squares.length / threads);
+  const bands = Array.from({ length: threads }, (_, i) => squares.slice(i * perThread, (i + 1) * perThread));
+  const built = (await Promise.all(bands.map((band) => new Promise((resolve, reject) => {
+    const worker = new Worker(new URL(import.meta.url), { workerData: { file, squares: band } });
+    worker.once('message', resolve);
+    worker.once('error', reject);
+  })))).flat();
+
   /** @type {(Spot & { error: number })[]} */
   const errors = [];
-  for (let startZ = CORNER.z; startZ < far.z; startZ += side * spacing) for (let startX = CORNER.x; startX < far.x; startX += side * spacing) {
-    const half = (side * spacing) / 2;
-    await terrain.prepare(startX + half, startZ + half, half);
-    const { heights } = terrain.sampler.sampleGrid({ side, spacing, startX, startZ });
-    heights.forEach((height, i) => {
-      const spot = { x: startX + (i % side) * spacing, z: startZ + Math.floor(i / side) * spacing };
-      if (spot.x > far.x || spot.z > far.z || distToNile(nile, spot) < NILE.clearance) return;
-      const { column, row } = toPixel(spot.x, spot.z);
-      errors.push({ ...spot, error: height - readSheet(land, column, row) });
-    });
-  }
+  built.forEach((heights, n) => heights.forEach((/** @type {number} */ height, /** @type {number} */ i) => {
+    const spot = { x: squares[n].x + (i % side) * spacing, z: squares[n].z + Math.floor(i / side) * spacing };
+    if (spot.x > far.x || spot.z > far.z || distToWater(rivers, spot) < NILE.clearance) return;
+    const { column, row } = toPixel(spot.x, spot.z);
+    errors.push({ ...spot, error: height - readSheet(land, column, row) });
+  }));
   return errors;
 }
 
 /** Short extra curves where the land is most wrong. Each follows the direction in which the land changes least,
  * so it runs along a ridge or a valley instead of across it.
  * @param {Awaited<ReturnType<typeof measureErrors>>} errors @param {Sheet} land @param {(spot: Spot) => string} paint
- * @param {ReturnType<typeof traceNile>} nile @returns {Chain[]} */
-function fixErrors(errors, land, paint, nile) {
+ * @param {River[]} rivers @returns {Chain[]} */
+function fixErrors(errors, land, paint, rivers) {
   /** @type {Chain[]} */
   const fixes = [];
   /** @type {Spot[]} */
@@ -465,7 +562,7 @@ function fixErrors(errors, land, paint, nile) {
     for (let turn = 0; turn < 12; turn++) {
       const angle = (turn / 12) * Math.PI;
       const spots = [-1, 0, 1].map((n) => ({ x: spot.x + Math.cos(angle) * n * POINT_SPACING, z: spot.z + Math.sin(angle) * n * POINT_SPACING }));
-      if (!spots.every((near) => isInside(near) && distToNile(nile, near) > NILE.clearance)) continue;
+      if (!spots.every((near) => isInside(near) && distToWater(rivers, near) > NILE.clearance)) continue;
       const change = Math.max(...spots.map((near) => Math.abs(heightAt(near) - middle)));
       if (change < best.change) best = { change, spots };
     }
@@ -492,57 +589,66 @@ function toChain({ spots, closed }, heightAt, paint) {
 // RUNNING
 // ============================================================================
 
-const picture = readPng(await readFile(PICTURE.file));
-const height = picture.height - PICTURE.emptyRows;
-/** @type {Sheet} */
-const raw = {
-  width: picture.width,
-  height,
-  values: Float32Array.from({ length: picture.width * height }, (_, i) => (picture.read(i + PICTURE.emptyRows * picture.width) / 65535) * PICTURE.maxHeight),
-};
-const land = cleanLand(raw);
-const nile = traceNile(raw);
-const paint = createPainter(land);
+async function run() {
+  const picture = readPng(await readFile(PICTURE.file));
+  const height = picture.height - PICTURE.emptyRows;
+  /** @type {Sheet} */
+  const raw = {
+    width: picture.width,
+    height,
+    values: Float32Array.from({ length: picture.width * height }, (_, i) => (picture.read(i + PICTURE.emptyRows * picture.width) / 65535) * PICTURE.maxHeight),
+  };
+  const today = traceNile(raw);
+  const land = cleanLand(fillToday(raw, today));
+  const main = layRiver(ANCIENT.main, land);
+  const north = today.filter(({ z }) => z < ANCIENT.joinToday);
+  main.forEach((point) => (point.level = Math.max(point.level, north[0].level))); // water never has to climb into today's bed
+  const rivers = [[...main, ...north], layRiver(ANCIENT.west, land)];
+  const paint = createPainter(land);
 
-const lines = LEVELS.flatMap((level) => traceLevel(land, level)
-  .flatMap((line) => keepParts(line, (spot) => distToNile(nile, spot) > NILE.clearance))
-  .flatMap(spacePoints)
-  .map((line) => toChain(line, () => level, paint)));
+  const lines = LEVELS.flatMap((level) => traceLevel(land, level)
+    .flatMap((line) => keepParts(line, (spot) => distToWater(rivers, spot) > NILE.clearance))
+    .flatMap(spacePoints)
+    .map((line) => toChain(line, () => level, paint)));
 
-const source = {
-  note: 'Made by tools/traceHeightmap.js from Memphis_Giza_Heightmap_16bit.png. Tracing again replaces this file: put hand-made terrain in another one. World (0, 0) is Memphis.',
-  looks: SOURCE_LOOKS,
-  styles: SOURCE_STYLES,
-  chains: lines,
-  shapes: [{
-    name: 'nile',
-    style: 'nile',
-    points: nile.map(({ x, z, halfWidth, level }, i) => [
-      Math.round(x), Math.round(z), Math.round((level + NILE.bankHeight) * 4) / 4,
-      Math.round((halfWidth / NILE.halfWidth) * 20) / 20, i === 0 || i === nile.length - 1 ? 0 : 1,
-    ]),
-  }],
-};
+  const source = {
+    note: 'Made by tools/traceHeightmap.js from Memphis_Giza_Heightmap_16bit.png. Tracing again replaces this file: put hand-made terrain in another one. World (0, 0) is Memphis. The Nile runs as it did in the New Kingdom; sources are in the tool.',
+    looks: SOURCE_LOOKS,
+    styles: SOURCE_STYLES,
+    chains: lines,
+    shapes: rivers.map((river, n) => ({
+      name: ['nile', 'westernBranch'][n],
+      style: 'nile',
+      points: river.map(({ x, z, halfWidth, level }, i) => [
+        Math.round(x), Math.round(z), Math.round((level + NILE.bankHeight) * 4) / 4,
+        Math.round((halfWidth / NILE.halfWidth) * 20) / 20, i === 0 || i === river.length - 1 ? 0 : 1,
+      ]),
+    })),
+  };
 
-for (let round = 0; ; round++) {
-  const errors = await measureErrors(source, land, nile);
-  const sizes = errors.map(({ error }) => Math.abs(error)).sort((a, b) => a - b);
-  const typical = Math.sqrt(sizes.reduce((sum, size) => sum + size * size, 0) / sizes.length);
-  const points = source.chains.reduce((sum, chain) => sum + chain.points.length, 0);
-  console.log(`${source.chains.length} curves, ${points} points: typical error ${typical.toFixed(2)} m, 99% within ${sizes[Math.floor(sizes.length * 0.99)].toFixed(1)} m, worst ${sizes.at(-1)?.toFixed(1)} m`);
-  if (round === FIX_ROUNDS) break;
-  source.chains.push(...fixErrors(errors, land, paint, nile));
+  for (let round = 0; ; round++) {
+    const errors = await measureErrors(source, land, rivers);
+    const sizes = errors.map(({ error }) => Math.abs(error)).sort((a, b) => a - b);
+    const typical = Math.sqrt(sizes.reduce((sum, size) => sum + size * size, 0) / sizes.length);
+    const points = source.chains.reduce((sum, chain) => sum + chain.points.length, 0);
+    console.log(`${source.chains.length} curves, ${points} points: typical error ${typical.toFixed(2)} m, 99% within ${sizes[Math.floor(sizes.length * 0.99)].toFixed(1)} m, worst ${sizes.at(-1)?.toFixed(1)} m`);
+    if (round === FIX_ROUNDS) break;
+    source.chains.push(...fixErrors(errors, land, paint, rivers));
+  }
+
+  // One curve per line keeps the file readable and its Git history small.
+  const list = (/** @type {object[]} */ entries) => `[\n${entries.map((entry) => `    ${JSON.stringify(entry)}`).join(',\n')}\n  ]`;
+  const text = `{
+    "note": ${JSON.stringify(source.note)},
+    "looks": ${JSON.stringify(source.looks)},
+    "styles": ${JSON.stringify(source.styles)},
+    "chains": ${list(source.chains)},
+    "shapes": ${list(source.shapes)}
+  }
+  `;
+  await writeFile(new URL('../assets/terrain/source/memphisGiza.json', import.meta.url), text);
+  console.log(`memphisGiza.json written: ${text.length} bytes. Now run: npm run points`);
 }
 
-// One curve per line keeps the file readable and its Git history small.
-const list = (/** @type {object[]} */ entries) => `[\n${entries.map((entry) => `    ${JSON.stringify(entry)}`).join(',\n')}\n  ]`;
-const text = `{
-  "note": ${JSON.stringify(source.note)},
-  "looks": ${JSON.stringify(source.looks)},
-  "styles": ${JSON.stringify(source.styles)},
-  "chains": ${list(source.chains)},
-  "shapes": ${list(source.shapes)}
-}
-`;
-await writeFile(new URL('../assets/terrain/source/memphisGiza.json', import.meta.url), text);
-console.log(`memphisGiza.json written: ${text.length} bytes. Now run: npm run points`);
+if (isMainThread) await run();
+else parentPort?.postMessage(await buildSquares(workerData.file, workerData.squares));

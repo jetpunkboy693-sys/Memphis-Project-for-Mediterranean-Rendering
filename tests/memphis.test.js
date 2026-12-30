@@ -31,27 +31,42 @@ test('known places have their real heights', async () => {
   }
 });
 
-test('the Nile runs through the whole area in one piece', async () => {
+test('both branches of the Nile run through the whole area in one piece', async () => {
   await terrain.prepare(0, -6000, 12000);
   const shapes = terrain.findShapes(0, -6000, 12000);
-  assert.equal(shapes.length, 1);
-  const { parts } = shapes[0];
-  assert.ok(parts.length > 150);
-  assert.ok(parts[0].isStart && parts.at(-1)?.isEnd);
-  parts.slice(1).forEach((part, i) => {
-    const [end, start] = [/** @type {any} */ (parts[i].stations.at(-1)), part.stations[0]];
-    for (const name of /** @type {const} */ (['x', 'z', 'y', 'width', 'rightX', 'rightZ'])) assert.ok(Math.abs(end[name] - start[name]) < 1e-9, name);
-    // The texture may shift by less than a texture pixel where a new region starts.
-    const shift = Math.abs(end.along - start.along) % 16;
-    assert.ok(Math.min(shift, 16 - shift) < 0.05, `texture jumps by ${shift} m`);
-  });
+  assert.equal(shapes.length, 2);
+  for (const { parts } of shapes) {
+    assert.ok(parts.length > 150);
+    assert.ok(parts[0].isStart && parts.at(-1)?.isEnd);
+    parts.slice(1).forEach((part, i) => {
+      const [end, start] = [/** @type {any} */ (parts[i].stations.at(-1)), part.stations[0]];
+      for (const name of /** @type {const} */ (['x', 'z', 'y', 'width', 'rightX', 'rightZ'])) assert.ok(Math.abs(end[name] - start[name]) < 1e-9, name);
+      // The texture may shift by less than a texture pixel where a new region starts.
+      const shift = Math.abs(end.along - start.along) % 16;
+      assert.ok(Math.min(shift, 16 - shift) < 0.05, `texture jumps by ${shift} m`);
+    });
+  }
+});
+
+test('Memphis lies between the two branches, and today\'s river bed is dry land', async () => {
+  await terrain.prepare(0, 0, 6000);
+  const crossings = terrain.findShapes(0, 0, 6000).map(({ parts }) => {
+    const stations = parts.flatMap((part) => part.stations);
+    return stations.reduce((best, station) => (Math.abs(station.z) < Math.abs(best.z) ? station : best)).x;
+  }).sort((a, b) => a - b);
+  assert.ok(crossings[0] < -800 && crossings[1] > 800, `the branches pass Memphis at x = ${crossings.map(Math.round)}`);
+  // The middle of today's river, where the survey has water at 14 to 14.5 m.
+  for (const [x, z] of [[4114, 0], [3397, -3000], [3041, -5500]]) {
+    const found = terrain.sampler.sampleHeight(x, z);
+    assert.ok(found > 17, `today's river still leaves a hole at ${x}, ${z}: ${found.toFixed(1)} m`);
+  }
 });
 
 test('two workers that load different places agree on their shared border', async () => {
   const other = await loadTerrain(file);
   await buildChunkShape(other, 3, -4); // give it a different history
   const side = TILE_QUADS + 1;
-  for (const [x, z] of [[1, 0], [-3, -2]]) { // beside the Nile, and on the plateau edge
+  for (const [x, z] of [[-2, -3], [-3, -2]]) { // where the western branch crosses, and on the plateau edge
     const west = (await buildChunkShape(terrain, x, z)).tiles;
     const east = (await buildChunkShape(other, x + 1, z)).tiles;
     for (let row = 0; row < CHUNK.tilesPerSide; row++) for (let step = 0; step < side; step++) {

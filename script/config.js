@@ -90,7 +90,8 @@ export const TEXTURE_SIZE = { pixels: 64, metres: 16 };
 export const PLACES = [
   { name: 'Saqqara, from the fields', x: -2300, z: -2000, y: 60, yaw: 1.1, pitch: -0.06 },
   { name: 'Memphis', x: 0, z: 0, y: 40, yaw: 1.1, pitch: -0.05 },
-  { name: 'Nile', x: 3700, z: 900, y: 110, yaw: 0.05, pitch: -0.3 },
+  { name: 'Nile', x: 750, z: 1100, y: 110, yaw: -0.2, pitch: -0.3 },
+  { name: 'Western branch of the Nile', x: -700, z: -1000, y: 80, yaw: 0.2, pitch: -0.25 },
   { name: 'Giza', x: -10300, z: -14800, y: 90, yaw: 1.4, pitch: -0.08 },
   { name: 'Muqattam cliffs', x: 5900, z: -8500, y: 190, yaw: -0.8, pitch: -0.12 },
   { name: '4,000 km away', x: 4e6, z: -4e6, y: 200, yaw: 0, pitch: -0.12 },
