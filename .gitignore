@@ -4,3 +4,4 @@ dist/
 .directory
 *.log
 *.bundle
+Claude outputs/

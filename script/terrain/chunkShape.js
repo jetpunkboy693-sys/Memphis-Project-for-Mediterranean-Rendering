@@ -118,7 +118,7 @@ const slideTo = (step, stride) =>
 
 /**
  * Height of the full-detail triangle at a spot, so the camera never dips under the ground it sees.
- * @param {Float32Array} positions @param {number} x @param {number} z metres from the tile's north-west corner
+ * @param {ArrayLike<number>} positions @param {number} x @param {number} z metres from the tile's north-west corner
  */
 export function readTileHeight(positions, x, z) {
   const gridX = clamp(x / CHUNK.vertexSpacing, 0, TILE_QUADS);
