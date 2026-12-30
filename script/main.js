@@ -1,7 +1,7 @@
 // Main: loads the terrain, connects the parts and runs the game loop.
 import * as THREE from 'three';
 import terrainUrl from '../assets/terrain/terrain.bin?url';
-import { SCREEN, VIEW } from './config.js';
+import { PLACES, SCREEN, VIEW } from './config.js';
 import { createPlayer } from './player.js';
 import { createRenderer, loadSurfaceTextures } from './renderer.js';
 import { createChunkManager } from './chunkManager.js';
@@ -24,14 +24,14 @@ async function startGame() {
   sun.position.set(-0.8, 0.5, 0.35); // direction only, so it needs no origin tracking
   scene.add(sun, new THREE.HemisphereLight(0xbfd0e8, 0x7a5a3a, 0.8));
   const camera = new THREE.PerspectiveCamera(VIEW.fov, SCREEN.width / SCREEN.height, VIEW.near, VIEW.far);
-  camera.position.set(0, 280, 900);
 
   // --- Systems ---
   const canvas = /** @type {HTMLCanvasElement} */ (document.querySelector('#game'));
   const renderer = createRenderer(canvas);
   const origin = createWorldOrigin();
-  const chunkManager = createChunkManager(scene, origin, terrainFile, textures);
+  const chunkManager = createChunkManager(scene, origin, terrainFile, textures, showError);
   const player = createPlayer(camera, canvas, origin, chunkManager.getGroundHeight);
+  player.goTo(PLACES[0]);
   const debugPanel = import.meta.env.DEV ? await startDebugging() : null; // left out of the finished build
 
   // --- Loop: move, re-centre the world, stream chunks, draw ---
@@ -53,8 +53,14 @@ async function startGame() {
   }
 }
 
+/** @param {string} text */
+function showError(text) {
+  console.error(text);
+  const message = document.querySelector('#message');
+  if (message) message.textContent = text;
+}
+
 startGame().catch((error) => {
   console.error(error);
-  const message = document.querySelector('#message');
-  if (message) message.textContent = `The game could not start: ${error.message}`;
+  showError(`The game could not start: ${error.message}`);
 });

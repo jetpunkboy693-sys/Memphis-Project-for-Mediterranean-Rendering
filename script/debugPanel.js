@@ -1,7 +1,7 @@
 // Debug panel: live numbers and switches for testing the engine.
 import * as THREE from 'three';
 import GUI from 'lil-gui';
-import { CHUNK, DETAIL_LEVELS } from './config.js';
+import { CHUNK, DETAIL_LEVELS, PLACES } from './config.js';
 import { loadTerrain } from './proceduralGenerator.js';
 
 const DETAIL_TINTS = [0x66ff66, 0xffdd55, 0xff6666];
@@ -9,7 +9,7 @@ const DETAIL_TINTS = [0x66ff66, 0xffdd55, 0xff6666];
 /** @param {{ scene: THREE.Scene, renderer: THREE.WebGLRenderer, chunkManager: any, origin: any, player: any, terrainFile: Uint8Array }} game */
 export async function createDebugPanel({ scene, renderer, chunkManager, origin, player, terrainFile }) {
   const gui = new GUI({ title: 'Engine debug' });
-  const stats = { fps: '', position: '', chunk: '', triangles: '', 'high / mid / low': '' };
+  const stats = { fps: '', position: '', chunk: '', triangles: '', 'high / mid / low': '', 'last chunk built in': '' };
   for (const name of Object.keys(stats)) gui.add(stats, /** @type {any} */ (name)).disable().listen();
 
   // --- Curves and points overlay ---
@@ -32,6 +32,8 @@ export async function createDebugPanel({ scene, renderer, chunkManager, origin, 
     const centre = origin.toWorld({ x: 0, z: 0 });
     const reach = CHUNK.size * (CHUNK.loadRadius + 0.5);
     await terrain.prepare(centre.x, centre.z, reach);
+    const now = origin.toWorld({ x: 0, z: 0 });
+    if (now.x !== centre.x || now.z !== centre.z) return; // the world moved meanwhile, and a newer call is on its way
     const fill = (/** @type {THREE.LineSegments | THREE.Points} */ layer, /** @type {number[]} */ spots) => {
       layer.geometry.dispose();
       layer.geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(spots, 3));
@@ -48,8 +50,7 @@ export async function createDebugPanel({ scene, renderer, chunkManager, origin, 
     curves: false,
     wireframe: false,
     detailColors: false,
-    jumpFarAway: () => player.teleport(1950, -1950), // about 4,000 km out on both axes
-    jumpHome: () => player.teleport(0, 0),
+    place: '',
   };
   gui.add(player, 'walking').name('walk (F)').listen();
   gui.add(switches, 'curves').name('show curves + points').onChange((/** @type {boolean} */ on) => {
@@ -60,8 +61,8 @@ export async function createDebugPanel({ scene, renderer, chunkManager, origin, 
   gui.add(switches, 'detailColors').name('colour by detail').onChange((/** @type {boolean} */ on) =>
     chunkManager.materials.forEach((/** @type {THREE.MeshLambertMaterial[]} */ pair, /** @type {number} */ level) =>
       pair.forEach((material) => material.color.set(on ? DETAIL_TINTS[level] : 0xffffff))));
-  gui.add(switches, 'jumpFarAway').name('jump 4,000 km away');
-  gui.add(switches, 'jumpHome').name('jump home');
+  gui.add(switches, 'place', PLACES.map(({ name }) => name)).name('jump to').onChange((/** @type {string} */ name) =>
+    player.goTo(PLACES.find((place) => place.name === name)));
 
   // --- Live numbers, refreshed twice a second ---
   let frames = 0;
@@ -79,6 +80,7 @@ export async function createDebugPanel({ scene, renderer, chunkManager, origin, 
       stats.triangles = renderer.info.render.triangles.toLocaleString('en-US');
       const levels = [...chunkManager.tiles.values()].map((tile) => tile.level);
       stats['high / mid / low'] = DETAIL_LEVELS.map((_, i) => levels.filter((level) => level === i).length).join(' / ');
+      stats['last chunk built in'] = `${chunkManager.getBuildTime().toFixed(0)} ms`;
       frames = 0;
       elapsed = 0;
     },

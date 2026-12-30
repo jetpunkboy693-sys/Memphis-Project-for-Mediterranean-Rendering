@@ -145,12 +145,14 @@ export async function loadSurfaceTextures() {
   const images = await Promise.all(TEXTURE_NAMES.map(async (name) => {
     const response = await fetch(textureUrls[`../assets/textures/${name}.png`]);
     if (!response.ok) throw new Error(`Texture ${name}.png did not load`);
-    return createImageBitmap(await response.blob());
+    // Take the colours exactly as painted: no colour profiles, and nothing darkened by see-through pixels.
+    return createImageBitmap(await response.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
   }));
   images.forEach((image, i) => {
     if (image.width !== pixels || image.height !== pixels) {
       throw new Error(`${TEXTURE_NAMES[i]}.png must be ${pixels} x ${pixels} pixels`);
     }
+    context.clearRect(0, 0, pixels, pixels); // or see-through pixels would show the previous texture
     context.drawImage(image, 0, 0);
     stack.set(context.getImageData(0, 0, pixels, pixels).data, i * pixels * pixels * 4);
   });

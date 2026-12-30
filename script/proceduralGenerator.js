@@ -883,8 +883,8 @@ export function createTerrainSampler(findPieces) {
 // detail levels simply skip grid lines, so changing detail never rebuilds the ground.
 // ============================================================================
 
-/** inside: metres within a shape's rim, where the shape covers the ground. Below 0 is outside. keepDetail: never simplify this tile.
- * @typedef {{ positions: Float32Array, normals: Float32Array, colors: Float32Array, inside: Float32Array, keepDetail: boolean,
+/** inside: metres within a shape's rim, where the shape covers the ground; below 0 is outside, null means no shape here. keepDetail: never simplify this tile.
+ * @typedef {{ positions: Float32Array, normals: Float32Array, colors: Float32Array, inside: Float32Array | null, keepDetail: boolean,
  *   lowest: number, highest: number }} TileShape */
 /** @typedef {{ tiles: TileShape[], parts: PartShape[] }} ChunkShape */
 
@@ -957,7 +957,7 @@ function buildTiles(sampler, shapes, chunkX, chunkZ) {
       lowest = Math.min(lowest, height);
       highest = Math.max(highest, height);
     }
-    return { positions, normals, colors, inside, keepDetail, lowest, highest };
+    return { positions, normals, colors, inside: inside.some((metres) => metres > 0) ? inside : null, keepDetail, lowest, highest };
   });
 }
 

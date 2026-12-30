@@ -73,7 +73,7 @@ function shareTriangles(build) {
 // ============================================================================
 
 /** Tile x and z count across the whole world, not within the chunk.
- * @typedef {{ x: number, z: number, level: number, keepDetail: boolean, mesh: ReturnType<typeof createLandMesh> }} Tile */
+ * @typedef {{ x: number, z: number, level: number, keepDetail: boolean, lowest: number, highest: number, mesh: ReturnType<typeof createLandMesh> }} Tile */
 
 const NEIGHBOURS = [[0, -1], [0, 1], [-1, 0], [1, 0]]; // north, south, west, east
 const getTileTriangles = shareTriangles(buildTileIndex);
@@ -108,11 +108,12 @@ function createGroundTiles(materials) {
         const column = i % CHUNK.tilesPerSide;
         const row = Math.floor(i / CHUNK.tilesPerSide);
         const mesh = createLandMesh(
-          { position: [positions, 3], normal: [normals, 3], color: [colors, 3], inside: [inside, 1] },
+          // Without `inside` the graphics card reads 0, which means "not under a shape".
+          { position: [positions, 3], normal: [normals, 3], color: [colors, 3], ...(inside && { inside: [inside, 1] }) },
           [tileCentre(column), (lowest + highest) / 2, tileCentre(row)],
           Math.hypot(TILE_SIZE, TILE_SIZE, highest - lowest) / 2,
         );
-        const tile = { x: chunk.x * CHUNK.tilesPerSide + column, z: chunk.z * CHUNK.tilesPerSide + row, level: -1, keepDetail, mesh };
+        const tile = { x: chunk.x * CHUNK.tilesPerSide + column, z: chunk.z * CHUNK.tilesPerSide + row, level: -1, keepDetail, lowest, highest, mesh };
         tiles.set(gridKey(tile.x, tile.z), tile);
         group.add(mesh);
         return tile;
@@ -128,10 +129,13 @@ function createGroundTiles(materials) {
       }
     },
 
-    /** @param {{ x: number, z: number }} player world position */
-    updateDetail(player) {
+    /** @param {{ x: number, z: number }} player world position @param {number} height the player's own */
+    updateDetail(player, height) {
       for (const tile of tiles.values()) {
-        const distance = distToSquare(player.x, player.z, tileCentre(tile.x), tileCentre(tile.z), TILE_SIZE / 2);
+        const distance = Math.hypot(
+          distToSquare(player.x, player.z, tileCentre(tile.x), tileCentre(tile.z), TILE_SIZE / 2),
+          Math.max(0, height - tile.highest, tile.lowest - height), // from high up, everything is far away
+        );
         const level = tile.keepDetail ? 0 : pickDetail(distance, tile.level);
         if (level === tile.level) continue;
         tile.level = level;
@@ -205,10 +209,11 @@ function createShapeParts(materials) {
       }
     },
 
-    /** @param {{ x: number, z: number }} player local position */
+    /** @param {{ x: number, y: number, z: number }} player local position */
     updateDetail(player) {
       for (const part of parts) {
-        part.level = pickDetail(Math.max(0, seeFrom(part, player).distance - part.radius), part.level);
+        const distance = Math.hypot(seeFrom(part, player).distance, player.y - part.centre[1]);
+        part.level = pickDetail(Math.max(0, distance - part.radius), part.level);
         setTriangles(part.mesh, getPartTriangles(part.strips, DETAIL_LEVELS[part.level].stride), materials[part.level]);
       }
     },
@@ -234,15 +239,17 @@ function createShapeParts(materials) {
 // Keeps a 3 x 3 area of chunks loaded around the player.
 // ============================================================================
 
-/** @typedef {{ x: number, z: number, group: THREE.Group, tiles: Tile[],
- *   parts: Part[] }} Chunk */
+/** state: waiting for the worker, being built, ready, or failed.
+ * @typedef {{ x: number, z: number, group: THREE.Group, state: 'waiting' | 'building' | 'ready' | 'failed',
+ *   tiles: Tile[], parts: Part[] }} Chunk */
 
 /**
  * @param {THREE.Scene} scene
  * @param {ReturnType<typeof import('./worldOrigin.js').createWorldOrigin>} origin
  * @param {Uint8Array} terrainFile @param {THREE.DataArrayTexture} textures
+ * @param {(message: string) => void} onError called when land cannot be built
  */
-export function createChunkManager(scene, origin, terrainFile, textures) {
+export function createChunkManager(scene, origin, terrainFile, textures, onError) {
   /** @type {Map<string, Chunk>} */
   const chunks = new Map();
   // One material per detail level, so the debug panel can colour them.
@@ -251,16 +258,49 @@ export function createChunkManager(scene, origin, terrainFile, textures) {
   const groundTiles = createGroundTiles(groundMaterials);
   const shapeParts = createShapeParts(shapeMaterials);
 
-  // --- Background worker: builds the chunks ---
+  // --- Background worker: builds one chunk at a time ---
+  // It only ever holds one job, so after a jump it starts on the new place at once instead of
+  // finishing a list of chunks that nobody will see.
+  let working = false;
+  let buildTime = 0;
+  let player = { x: 0, y: 0, z: 0 }; // local position, as of the last frame
   const worker = new Worker(new URL('./chunkWorker.js', import.meta.url), { type: 'module' });
   worker.postMessage({ type: 'load', file: terrainFile });
-  worker.onerror = (event) => console.error('Chunk worker failed:', event.message);
+  worker.onerror = (event) => onError(`The chunk worker stopped: ${event.message}`);
   worker.onmessage = ({ data }) => {
+    working = false;
+    buildNext(); // straight away: waiting for the next frame would leave the worker idle
     const chunk = chunks.get(gridKey(data.chunkX, data.chunkZ));
-    if (!chunk || chunk.tiles.length) return; // the player has moved on
+    if (!chunk || chunk.state === 'ready') return; // the player has moved on
+    if (data.error) {
+      chunk.state = 'failed';
+      onError(`Chunk ${data.chunkX}, ${data.chunkZ} could not be built: ${data.error}`);
+      return;
+    }
+    buildTime = data.milliseconds;
+    chunk.state = 'ready';
     chunk.tiles = groundTiles.add(data.tiles, chunk, chunk.group);
     chunk.parts = shapeParts.add(data.parts, chunk.group);
   };
+
+  /** Hands the worker the waiting chunk nearest to the player. */
+  function buildNext() {
+    if (working) return;
+    let next = null;
+    let nearest = Infinity;
+    for (const chunk of chunks.values()) {
+      if (chunk.state !== 'waiting') continue;
+      const { x, z } = chunk.group.position;
+      const distance = distToSquare(player.x, player.z, x, z, CHUNK.size / 2);
+      if (distance >= nearest) continue;
+      nearest = distance;
+      next = chunk;
+    }
+    if (!next) return;
+    working = true;
+    next.state = 'building';
+    worker.postMessage({ chunkX: next.x, chunkZ: next.z });
+  }
 
   // --- Loading and unloading ---
   // Positions come from chunk numbers, not from adding shifts, so errors never build up.
@@ -270,11 +310,11 @@ export function createChunkManager(scene, origin, terrainFile, textures) {
 
   /** @param {number} x @param {number} z */
   function loadChunk(x, z) {
-    const chunk = { x, z, group: new THREE.Group(), tiles: [], parts: [] };
+    /** @type {Chunk} */
+    const chunk = { x, z, group: new THREE.Group(), state: 'waiting', tiles: [], parts: [] };
     chunks.set(gridKey(x, z), chunk);
     placeChunk(chunk);
     scene.add(chunk.group);
-    worker.postMessage({ chunkX: x, chunkZ: z });
   }
 
   /** @param {Chunk} chunk */
@@ -285,21 +325,29 @@ export function createChunkManager(scene, origin, terrainFile, textures) {
     chunks.delete(gridKey(chunk.x, chunk.z));
   }
 
-  /** @param {{ x: number, z: number }} player local position */
-  function update(player) {
+  let [lastX, lastZ] = [NaN, NaN];
+
+  /** Loads and unloads chunks when the player enters another one. */
+  function followPlayer() {
     const { chunkX, chunkZ } = origin;
+    if (chunkX === lastX && chunkZ === lastZ) return;
+    [lastX, lastZ] = [chunkX, chunkZ];
     for (const chunk of chunks.values()) {
       if (Math.max(Math.abs(chunk.x - chunkX), Math.abs(chunk.z - chunkZ)) > CHUNK.loadRadius) unloadChunk(chunk);
     }
-    const missing = [];
-    for (let z = -CHUNK.loadRadius; z <= CHUNK.loadRadius; z++) {
-      for (let x = -CHUNK.loadRadius; x <= CHUNK.loadRadius; x++) {
-        if (chunks.has(gridKey(chunkX + x, chunkZ + z))) continue;
-        missing.push({ x, z, distance: distToSquare(player.x, player.z, x * CHUNK.size, z * CHUNK.size, CHUNK.size / 2) });
+    for (let z = chunkZ - CHUNK.loadRadius; z <= chunkZ + CHUNK.loadRadius; z++) {
+      for (let x = chunkX - CHUNK.loadRadius; x <= chunkX + CHUNK.loadRadius; x++) {
+        if (!chunks.has(gridKey(x, z))) loadChunk(x, z);
       }
     }
-    missing.sort((a, b) => a.distance - b.distance).forEach(({ x, z }) => loadChunk(chunkX + x, chunkZ + z)); // nearest first
-    groundTiles.updateDetail(origin.toWorld(player));
+  }
+
+  /** @param {{ x: number, y: number, z: number }} position the player's, local */
+  function update(position) {
+    player = position;
+    followPlayer();
+    buildNext();
+    groundTiles.updateDetail(origin.toWorld(player), player.y);
     shapeParts.updateDetail(player);
   }
 
@@ -308,6 +356,8 @@ export function createChunkManager(scene, origin, terrainFile, textures) {
     chunks,
     tiles: groundTiles.tiles,
     parts: shapeParts.parts,
+    /** Milliseconds the worker spent on the last chunk. */
+    getBuildTime: () => buildTime,
 
     /** Height of whatever is underfoot, or null while that chunk loads. @param {number} x @param {number} z local position */
     getGroundHeight: (x, z) => shapeParts.getHeight({ x, z }) ?? groundTiles.getHeight(origin.toWorld({ x, z })),

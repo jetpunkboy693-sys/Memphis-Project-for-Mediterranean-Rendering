@@ -1,5 +1,6 @@
 // Player: a free camera for now. Fly around, or walk on the ground.
 import * as THREE from 'three';
+import { CHUNK } from './config.js';
 import { clamp, lerp } from './shorthands.js';
 
 const EYE_HEIGHT = 1.7;
@@ -15,7 +16,7 @@ const LOOK_SPEED = 0.0022;
  */
 export function createPlayer(camera, canvas, origin, getGroundHeight) {
   const keys = new Set();
-  const player = { position: camera.position, yaw: 0, pitch: -0.12, walking: false, update, teleport };
+  const player = { position: camera.position, yaw: 0, pitch: -0.12, walking: false, update, goTo };
   camera.rotation.order = 'YXZ';
   origin.trackObject(camera);
 
@@ -53,11 +54,12 @@ export function createPlayer(camera, canvas, origin, getGroundHeight) {
     camera.position.y = Math.max(camera.position.y, floor);
   }
 
-  /** Jump to a chunk's centre. @param {number} chunkX @param {number} chunkZ */
-  function teleport(chunkX, chunkZ) {
+  /** Jumps to any place in the world. @param {import('./config.js').Place} place */
+  function goTo({ x, z, y, yaw, pitch }) {
+    const [chunkX, chunkZ] = [Math.round(x / CHUNK.size), Math.round(z / CHUNK.size)];
     origin.moveTo(chunkX, chunkZ);
-    camera.position.x = 0;
-    camera.position.z = 0;
+    camera.position.set(x - chunkX * CHUNK.size, y, z - chunkZ * CHUNK.size);
+    Object.assign(player, { yaw, pitch });
   }
   return player;
 }

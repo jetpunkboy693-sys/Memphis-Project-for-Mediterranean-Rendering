@@ -113,11 +113,11 @@ test('shapes leave the ground beyond their reach alone', async () => {
     const built = await buildChunkShape(await loadTerrain(await packTerrain({ curves: [flat], styles: [style], shapes })), 0, 0);
     const nearX = [0, 1]; // tile columns the shape can touch
     built.tiles.forEach(({ inside }, i) => {
-      if (!nearX.includes(i % CHUNK.tilesPerSide)) assert.ok(inside.every((value) => value < 0), `tile ${i} at width ${width}`);
+      if (!nearX.includes(i % CHUNK.tilesPerSide)) assert.equal(inside, null, `tile ${i} at width ${width}`);
     });
-    assert.ok(built.tiles.some(({ inside }) => inside.some((value) => value > 0)));
+    assert.ok(built.tiles.some(({ inside }) => inside));
   }
-  assert.ok(plain.tiles.every(({ inside }) => inside.every((value) => value < 0)));
+  assert.ok(plain.tiles.every(({ inside }) => inside === null));
 });
 
 test('standing on a shape gives its own height', () => {

@@ -8,12 +8,23 @@ let terrainReady;
 self.onmessage = async ({ data }) => {
   if (data.type === 'load') {
     terrainReady = loadTerrain(data.file);
+    terrainReady.catch(() => {}); // reported by the first chunk that needs it
     return;
   }
   const { chunkX, chunkZ } = data;
-  const { tiles, parts } = await buildChunkShape(await terrainReady, chunkX, chunkZ);
+  /** @type {Awaited<ReturnType<typeof buildChunkShape>>} */
+  let shape;
+  const start = performance.now();
+  try {
+    shape = await buildChunkShape(await terrainReady, chunkX, chunkZ);
+  } catch (error) {
+    // Errors in async code never reach the game's onerror, so send them over ourselves.
+    self.postMessage({ chunkX, chunkZ, error: String(error) });
+    return;
+  }
+  const { tiles, parts } = shape;
   // Hand the arrays over instead of copying them.
   const transfer = [...tiles, ...parts].flatMap((shape) =>
     Object.values(shape).flatMap((value) => (value instanceof Float32Array ? [value.buffer] : [])));
-  self.postMessage({ chunkX, chunkZ, tiles, parts }, { transfer });
+  self.postMessage({ chunkX, chunkZ, tiles, parts, milliseconds: performance.now() - start }, { transfer });
 };
