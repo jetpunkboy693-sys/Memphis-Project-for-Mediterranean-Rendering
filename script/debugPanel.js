@@ -38,12 +38,9 @@ export function createDebugPanel({ scene, pipeline, chunkManager, origin, player
     curves: false,
     wireframe: false,
     detailColors: false,
-    crt: true,
     jumpFarAway: () => player.teleport(7800, -7800), // about 4,000 km out on both axes
     jumpHome: () => player.teleport(0, 0),
   };
-  const [scan, vignette] = ['scanStrength', 'vignetteStrength'].map((name) => pipeline.crt.uniforms.get(name));
-  const crtDefaults = [scan.value, vignette.value];
   gui.add(player, 'walking').name('walk (F)').listen();
   gui.add(switches, 'curves').name('show curves + points').onChange((/** @type {boolean} */ on) => (overlay.visible = on));
   gui.add(switches, 'wireframe').onChange((/** @type {boolean} */ on) =>
@@ -51,10 +48,6 @@ export function createDebugPanel({ scene, pipeline, chunkManager, origin, player
   gui.add(switches, 'detailColors').name('colour by detail').onChange((/** @type {boolean} */ on) =>
     chunkManager.materials.forEach((/** @type {THREE.MeshLambertMaterial} */ material, /** @type {number} */ level) =>
       material.color.set(on ? DETAIL_TINTS[level] : 0xffffff)));
-  gui.add(switches, 'crt').name('scan lines + vignette').onChange((/** @type {boolean} */ on) => {
-    scan.value = on ? crtDefaults[0] : 0;
-    vignette.value = on ? crtDefaults[1] : 0;
-  });
   gui.add(switches, 'jumpFarAway').name('jump 4,000 km away');
   gui.add(switches, 'jumpHome').name('jump home');
 

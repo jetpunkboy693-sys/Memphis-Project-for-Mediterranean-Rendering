@@ -1,7 +1,6 @@
-// Render pipeline: draws at 428 x 240, adds bloom and the CRT filter, then scales up in whole pixels.
+// Render pipeline: draws at 428 x 240, adds light bloom, then scales up in whole pixels.
 import * as THREE from 'three';
-import { BloomEffect, Effect, EffectComposer, EffectPass, RenderPass } from 'postprocessing';
-import crtShader from '../../assets/shaders/crt.frag?raw';
+import { BloomEffect, EffectComposer, EffectPass, RenderPass } from 'postprocessing';
 import { SCREEN } from '../config.js';
 
 // Measure fog by true distance. The default only measures straight ahead,
@@ -10,17 +9,6 @@ THREE.ShaderChunk.fog_vertex = `
 #ifdef USE_FOG
   vFogDepth = length(mvPosition.xyz);
 #endif`;
-
-class CrtEffect extends Effect {
-  constructor() {
-    super('CrtEffect', crtShader, {
-      uniforms: new Map([
-        ['scanStrength', new THREE.Uniform(0.16)],
-        ['vignetteStrength', new THREE.Uniform(0.45)],
-      ]),
-    });
-  }
-}
 
 /** @param {HTMLCanvasElement} canvas @param {THREE.Scene} scene @param {THREE.Camera} camera */
 export function createRenderPipeline(canvas, scene, camera) {
@@ -31,9 +19,8 @@ export function createRenderPipeline(canvas, scene, camera) {
   const composer = new EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType });
   composer.setSize(SCREEN.width, SCREEN.height, false);
   composer.addPass(new RenderPass(scene, camera));
-  const crt = new CrtEffect();
   const bloom = new BloomEffect({ intensity: 0.35, luminanceThreshold: 0.6, luminanceSmoothing: 0.2, mipmapBlur: true, levels: 4 });
-  composer.addPass(new EffectPass(camera, bloom, crt));
+  composer.addPass(new EffectPass(camera, bloom));
 
   // Only whole-number scaling, so every game pixel is the same size on screen.
   function fitWindow() {
@@ -48,7 +35,6 @@ export function createRenderPipeline(canvas, scene, camera) {
 
   return {
     renderer,
-    crt,
     /** @param {number} seconds */
     render(seconds) {
       renderer.info.reset();

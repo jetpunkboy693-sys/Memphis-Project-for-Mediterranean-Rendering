@@ -3,3 +3,4 @@ dist/
 *.kate-swp
 .directory
 *.log
+*.bundle
