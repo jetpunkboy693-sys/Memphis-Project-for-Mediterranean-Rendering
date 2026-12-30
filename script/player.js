@@ -11,7 +11,7 @@ const LOOK_SPEED = 0.0022;
 /**
  * @param {THREE.PerspectiveCamera} camera @param {HTMLElement} canvas
  * @param {ReturnType<typeof import('./worldOrigin.js').createWorldOrigin>} origin
- * @param {(x: number, z: number) => number | null} getGroundHeight local position in, height out
+ * @param {(x: number, z: number, reach: number) => number | null} getGroundHeight local position in, height out
  */
 export function createPlayer(camera, canvas, origin, getGroundHeight) {
   const keys = new Set();
@@ -46,7 +46,7 @@ export function createPlayer(camera, canvas, origin, getGroundHeight) {
     if (step.lengthSq() > 1) step.normalize();
     camera.position.addScaledVector(step, speed * seconds);
 
-    const ground = getGroundHeight(camera.position.x, camera.position.z);
+    const ground = getGroundHeight(camera.position.x, camera.position.z, camera.position.y);
     if (ground === null) return; // that chunk is still loading
     const floor = ground + EYE_HEIGHT;
     if (player.walking) camera.position.y = lerp(camera.position.y, floor, 1 - Math.exp(-14 * seconds));
