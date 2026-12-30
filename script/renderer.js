@@ -1,6 +1,6 @@
 // Renderer: the 320 x 240 screen, the land materials and the textures.
 import * as THREE from 'three';
-import { BLOTS, SCREEN, SHAPE, TEXTURE_NAMES, TEXTURE_SIZE } from './config.js';
+import { BLOTS, SCREEN, SHAPE, TEXTURE_NAMES, TEXTURE_SIZE, VIEW } from './config.js';
 
 // ============================================================================
 // SCREEN
@@ -14,6 +14,12 @@ THREE.ShaderChunk.fog_vertex = `
 #ifdef USE_FOG
   vFogDepth = length(mvPosition.xyz);
 #endif`;
+
+// The haze gets thicker in clear steps, not in a smooth fade.
+THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace(
+  /(smoothstep\([^;]*\));/,
+  `floor($1 * ${VIEW.fogSteps.toFixed(1)} + 0.5) / ${VIEW.fogSteps.toFixed(1)};`,
+);
 
 // Place vertices in the world first, then in the view. Chunk offsets are whole metres, so two
 // chunks that share a border get exactly the same numbers and no pixel can slip between them.

@@ -595,21 +595,49 @@ function addDetail(x, z, height, traits, at) {
   return height;
 }
 
+/** Every colour the land may have: those of the looks, and a few mixes of each two. @param {Look[]} looks @returns {number[][]} */
+function mixPalette(looks) {
+  /** @type {number[][]} */
+  const colors = [];
+  // Colours that hardly differ would only blur the steps.
+  const isNew = (/** @type {number[]} */ color) => colors.every((other) => Math.hypot(...color.map((value, c) => value - other[c])) > 0.08);
+  for (const { color } of [...looks, TERRAIN.base]) if (isNew(toLinear(color))) colors.push(toLinear(color));
+  const mixes = colors.flatMap((a, i) => colors.slice(i + 1).flatMap((b) =>
+    Array.from({ length: TERRAIN.colorSteps - 1 }, (_, step) => a.map((value, c) => lerp(value, b[c], (step + 1) / TERRAIN.colorSteps)))));
+  for (const mix of mixes) if (isNew(mix)) colors.push(mix);
+  return colors;
+}
+
+/** @param {number[][]} palette @param {Float32Array} traits @param {number} at where the wanted colour starts */
+function findNearestColor(palette, traits, at) {
+  let nearest = palette[0];
+  let least = Infinity;
+  for (const color of palette) {
+    const off = (color[0] - traits[at]) ** 2 + (color[1] - traits[at + 1]) ** 2 + (color[2] - traits[at + 2]) ** 2;
+    if (off >= least) continue;
+    least = off;
+    nearest = color;
+  }
+  return nearest;
+}
+
 /** Final colour of a spot. Bare rock and its layers only show where the ground is steep.
  * @param {number} x @param {number} z @param {number} height @param {number} upward slope: 1 = level ground, 0 = a wall
- * @param {Float32Array} traits @param {number} at where this spot's traits start @param {Uint16Array} colors 65535 = full brightness @param {number} to */
-function paintGround(x, z, height, upward, traits, at, colors, to) {
+ * @param {Float32Array} traits @param {number} at where this spot's traits start @param {number[][]} palette @param {Uint16Array} colors 65535 = full brightness @param {number} to */
+function paintGround(x, z, height, upward, traits, at, palette, colors, to) {
   const rockiness = traits[at + TRAIT.rockiness];
   const strata = traits[at + TRAIT.strata];
   let bare = 0;
   let shade = 1;
-  for (const { scale, amount } of TERRAIN.patches) shade += valueNoise(x / scale, z / scale) * amount;
+  for (const { scale, amount } of TERRAIN.patches) shade += Math.round(valueNoise(x / scale, z / scale) * 1.5) * amount * 0.7;
   if (rockiness > 0.01 || strata > 0.01) {
     const steep = smooth(clamp((1 - upward - ROCK.bareFrom) / (ROCK.bareTo - ROCK.bareFrom), 0, 1));
     bare = steep * Math.max(rockiness, strata);
     if (strata > 0.01) shade *= lerp(1, shadeLayer(height - layerDrift(x, z)), strata * steep);
   }
-  for (let c = 0; c < 3; c++) colors[to + c] = clamp(lerp(traits[at + TRAIT.color + c], ROCK_COLOR[c], bare) * shade, 0, 1) * 65535;
+  bare = Math.round(bare * TERRAIN.colorSteps) / TERRAIN.colorSteps;
+  const color = findNearestColor(palette, traits, at + TRAIT.color);
+  for (let c = 0; c < 3; c++) colors[to + c] = clamp(lerp(color[c], ROCK_COLOR[c], bare) * shade, 0, 1) * 65535;
 }
 
 // ============================================================================
@@ -934,7 +962,7 @@ export async function buildChunkShape(terrain, chunkX, chunkZ) {
         return owner.chunkX === chunkX && owner.chunkZ === chunkZ;
       })
       .map((part) => buildPartShape(shape, part, chunkX, chunkZ)));
-  return { tiles: buildTiles(terrain.sampler, shapes, chunkX, chunkZ), parts };
+  return { tiles: buildTiles(terrain, shapes, chunkX, chunkZ), parts };
 }
 
 /** Nudges facet corners off the grid, the same way for everyone. Corners on a tile's border only move along it, so each
@@ -970,9 +998,9 @@ function fillBetween(values, side, size, wanted) {
   }
 }
 
-/** @param {ReturnType<typeof createTerrainSampler>} sampler
+/** @param {Terrain} terrain
  * @param {Shape[]} shapes @param {number} chunkX @param {number} chunkZ @returns {TileShape[]} */
-function buildTiles(sampler, shapes, chunkX, chunkZ) {
+function buildTiles({ sampler, palette }, shapes, chunkX, chunkZ) {
   const spacing = CHUNK.vertexSpacing;
   const startX = chunkX * CHUNK.size - CHUNK.size / 2;
   const startZ = chunkZ * CHUNK.size - CHUNK.size / 2;
@@ -1052,7 +1080,7 @@ function buildTiles(sampler, shapes, chunkX, chunkZ) {
         const at = row * FACET_SIDE + column;
         const x = startX + column * spacing * 2 + corners[at * 2];
         const z = startZ + row * spacing * 2 + corners[at * 2 + 1];
-        paintGround(x, z, cornerHeights[at], upward, traits, at * TRAIT_COUNT, shape.colors, to);
+        paintGround(x, z, cornerHeights[at], upward, traits, at * TRAIT_COUNT, palette, shape.colors, to);
       });
     }
     return shape;
@@ -1225,6 +1253,7 @@ export async function loadTerrain(file) {
 
   return {
     source,
+    palette: mixPalette(source.looks),
     sampler: createTerrainSampler(findPieces),
     findPieces,
 

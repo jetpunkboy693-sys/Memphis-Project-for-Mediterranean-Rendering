@@ -76,16 +76,16 @@ const SOURCE_STYLES = {
   nile: {
     edges: [[-200, 0], [-188, -0.6], [-176, -2.6], [-164, -3.8], [-82, -3.8], [0, -3.8], [82, -3.8], [164, -3.8], [176, -2.6], [188, -0.6], [200, 0]],
     textures: ['sand', 'mud', 'mud', 'water', 'water', 'water', 'water', 'mud', 'mud', 'sand'],
-    color: '#93c04c', roughness: 0.02, shoulder: 16, blend: 70,
+    color: '#839a56', roughness: 0.02, shoulder: 16, blend: 70,
   },
 };
 const profile = (/** @type {string} */ name) => PROFILES.findIndex((entry) => entry.name === name);
 const SOURCE_LOOKS = {
-  floodplain: { color: '#8fbf4a', roughness: 0.015 },
-  desertEdge: { color: '#ffcb78', roughness: 0.12 },
-  plateau: { color: '#ffbd6c', roughness: 0.2, rockiness: 0.2 },
-  scarp: { color: '#fab062', roughness: 0.12, rockiness: 0.65, strata: 0.7 },
-  cliff: { color: '#f0a05c', roughness: 0.05, rockiness: 0.8, strata: 0.9, profile: profile('cliffs') },
+  floodplain: { color: '#7f9653', roughness: 0.015 },
+  desertEdge: { color: '#dbc090', roughness: 0.12 },
+  plateau: { color: '#cfae7c', roughness: 0.2, rockiness: 0.2 },
+  scarp: { color: '#c49d6e', roughness: 0.12, rockiness: 0.65, strata: 0.7 },
+  cliff: { color: '#b58c62', roughness: 0.05, rockiness: 0.8, strata: 0.9, profile: profile('cliffs') },
 };
 
 // ============================================================================

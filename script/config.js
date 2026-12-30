@@ -36,8 +36,10 @@ export const TERRAIN = {
   roughOctaves: 4,
   // Patches of lighter and darker ground, so flat land is not one single colour.
   patches: [{ scale: 840, amount: 0.05 }, { scale: 140, amount: 0.04 }],
+  // Where two kinds of land meet, their colours change in this many clear steps, not in a smooth fade.
+  colorSteps: 2,
   // Ground used far from every curve.
-  base: { height: 180, color: [255, 200, 116], roughness: 0.2 },
+  base: { height: 180, color: [214, 184, 136], roughness: 0.2 },
 };
 
 // How a curve and the land beside it run. The order is the number stored in terrain files: only ever add to the end.
@@ -56,7 +58,7 @@ export const STEP_RISER = 0.3; // how much of a step's width its steep part take
 export const ROCK = {
   maxHeight: 28, // metres, at rockiness = 1
   scale: 220, // width of the largest crags
-  color: [240, 160, 92],
+  color: [188, 148, 108],
   bareFrom: 0.03, // steepness where rock starts to show: 0 = level, 1 = a wall
   bareTo: 0.16,
 };
@@ -114,9 +116,9 @@ export const BLOTS = [
 ];
 
 export const LIGHT = {
-  sun: { color: 0xfff1d6, strength: 3.1, direction: [-0.7, 0.85, 0.3] },
+  sun: { color: 0xfff1d6, strength: 2.9, direction: [-0.7, 0.85, 0.3] },
   // Light from all around: from the sky, and thrown back by the bright ground.
-  sky: { color: 0xe4f4ff, ground: 0xffd9a0, strength: 1.75 },
+  sky: { color: 0xe4f4ff, ground: 0xf0dcc0, strength: 1.5 },
 };
 
 export const VIEW = {
@@ -124,5 +126,6 @@ export const VIEW = {
   near: 0.5,
   far: 2000, // must stay below chunk size minus swapMargin, or the edge shows
   fogNear: 1100,
-  skyColor: 0x9fdcf2,
+  fogSteps: 5, // the haze thickens in this many clear steps
+  skyColor: 0xa9cad8,
 };
