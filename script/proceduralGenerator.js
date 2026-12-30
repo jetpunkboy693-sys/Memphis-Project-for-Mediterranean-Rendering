@@ -599,10 +599,11 @@ function paintGround(x, z, height, upward, traits, at, colors, to) {
   const strata = traits[at + TRAIT.strata];
   let bare = 0;
   let shade = 1;
+  for (const { scale, amount } of TERRAIN.patches) shade += valueNoise(x / scale, z / scale) * amount;
   if (rockiness > 0.01 || strata > 0.01) {
     const steep = smooth(clamp((1 - upward - ROCK.bareFrom) / (ROCK.bareTo - ROCK.bareFrom), 0, 1));
     bare = steep * Math.max(rockiness, strata);
-    if (strata > 0.01) shade = lerp(1, shadeLayer(height - layerDrift(x, z)), strata * steep);
+    if (strata > 0.01) shade *= lerp(1, shadeLayer(height - layerDrift(x, z)), strata * steep);
   }
   for (let c = 0; c < 3; c++) colors[to + c] = lerp(traits[at + TRAIT.color + c], ROCK_COLOR[c], bare) * shade;
 }

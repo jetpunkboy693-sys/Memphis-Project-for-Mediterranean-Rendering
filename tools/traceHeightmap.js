@@ -1,0 +1,548 @@
+// Heightmap tracer: turns a measured height picture into curves the engine can use.
+// Run with: npm run trace, then: npm run points. It writes assets/terrain/source/memphisGiza.json and
+// replaces it completely, so put hand-made terrain in another file in that folder.
+//
+// Order of work: read the picture -> clean out modern things -> trace the Nile -> trace height lines
+// -> build the land with the real engine, compare, and add curves where it is wrong.
+import { readFile, writeFile } from 'node:fs/promises';
+import { inflateSync } from 'node:zlib';
+import { PROFILES } from '../script/config.js';
+import { loadTerrain } from '../script/proceduralGenerator.js';
+import { clamp, lerp, smooth } from '../script/shorthands.js';
+import { joinSources, packTerrain } from './compilePoints.js';
+
+// ============================================================================
+// SETTINGS
+// ============================================================================
+
+const PICTURE = {
+  file: new URL('../References/Terrain_Data/Memphis_Giza_Heightmap_16bit.png', import.meta.url),
+  maxHeight: 200, // metres at full white
+  emptyRows: 72, // the survey tile stops at 30 degrees north; the rows above it are blank
+  west: 31.0798611, // degrees, from the .aux.xml file beside the picture
+  north: 30.0201389,
+  step: 1 / 3600,
+};
+const ORIGIN = { latitude: 29.8445, longitude: 31.2508 }; // Memphis (Mit Rahina) becomes world (0, 0)
+const METRES_PER_DEGREE = { latitude: 110850, longitude: 96560 }; // at this latitude
+
+const LEVELS = [16, 18, 20, 22, 24, 27, 30, 35, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 170, 180, 190];
+const POINT_SPACING = 160; // metres between points along a height line. Even spacing keeps the curves calm
+const POINT_GRID = 8; // metres; must be one of GRIDS in terrainDecompresser.js
+const SHORTEST_LINE = 700; // metres; smaller rings are dropped
+const LARGEST_ERROR = 3.5; // metres; anything worse gets an extra curve
+const FIX_ROUNDS = 2; // more rounds hardly help
+
+const NILE = { lowest: 13, highest: 15.7, halfWidth: 200, bankHeight: 3.5, spacing: 480, clearance: 70 };
+
+const SOURCE_STYLES = {
+  nile: {
+    edges: [[-200, 0], [-188, -0.6], [-176, -2.6], [-164, -3.8], [-82, -3.8], [0, -3.8], [82, -3.8], [164, -3.8], [176, -2.6], [188, -0.6], [200, 0]],
+    textures: ['sand', 'mud', 'mud', 'water', 'water', 'water', 'water', 'mud', 'mud', 'sand'],
+    color: '#6f7440', roughness: 0.02, shoulder: 16, blend: 70,
+  },
+};
+const profile = (/** @type {string} */ name) => PROFILES.findIndex((entry) => entry.name === name);
+const SOURCE_LOOKS = {
+  floodplain: { color: '#6a7340', roughness: 0.015 },
+  desertEdge: { color: '#bfa672', roughness: 0.06 },
+  plateau: { color: '#b49a66', roughness: 0.12, rockiness: 0.12 },
+  scarp: { color: '#b19668', roughness: 0.08, rockiness: 0.5, strata: 0.7 },
+  cliff: { color: '#a98d60', roughness: 0.05, rockiness: 0.8, strata: 0.9, profile: profile('cliffs') },
+};
+
+// ============================================================================
+// PICTURE
+// ============================================================================
+
+/** One height per picture pixel. @typedef {{ width: number, height: number, values: Float32Array }} Sheet */
+
+/** Reads a 16-bit grey PNG; browsers and most libraries would cut it down to 8 bits. @param {Buffer} file */
+function readPng(file) {
+  const width = file.readUInt32BE(16);
+  const height = file.readUInt32BE(20);
+  if (file[24] !== 16 || file[25] !== 0 || file[28] !== 0) throw new Error('The heightmap must be a 16-bit grey PNG without interlacing');
+  const parts = [];
+  for (let at = 8; at < file.length; at += file.readUInt32BE(at) + 12) {
+    if (file.toString('latin1', at + 4, at + 8) === 'IDAT') parts.push(file.subarray(at + 8, at + 8 + file.readUInt32BE(at)));
+  }
+  const raw = inflateSync(Buffer.concat(parts));
+  const rowSize = width * 2;
+  const pixels = Buffer.alloc(rowSize * height);
+  for (let row = 0; row < height; row++) {
+    const filter = raw[row * (rowSize + 1)];
+    for (let i = 0; i < rowSize; i++) {
+      const left = i >= 2 ? pixels[row * rowSize + i - 2] : 0;
+      const up = row ? pixels[(row - 1) * rowSize + i] : 0;
+      const corner = row && i >= 2 ? pixels[(row - 1) * rowSize + i - 2] : 0;
+      const guess = left + up - corner;
+      const [dLeft, dUp, dCorner] = [Math.abs(guess - left), Math.abs(guess - up), Math.abs(guess - corner)];
+      const paeth = dLeft <= dUp && dLeft <= dCorner ? left : dUp <= dCorner ? up : corner;
+      pixels[row * rowSize + i] = raw[row * (rowSize + 1) + 1 + i] + [0, left, up, (left + up) >> 1, paeth][filter];
+    }
+  }
+  return { width, height, read: (/** @type {number} */ spot) => pixels.readUInt16BE(spot * 2) };
+}
+
+// ============================================================================
+// SHEETS
+// Small picture tools.
+// ============================================================================
+
+/** @param {Sheet} sheet @param {(value: number, spot: number) => number} change @returns {Sheet} */
+const mapSheet = (sheet, change) => ({ ...sheet, values: sheet.values.map(change) });
+
+/** Runs `pick` over a sliding window, first along the rows and then along the columns.
+ * @param {Sheet} sheet @param {number} reach @param {(values: Float32Array, from: number, to: number, step: number, middle: number) => number} pick */
+function slide({ width, height, values }, reach, pick) {
+  const rows = new Float32Array(values.length);
+  const out = new Float32Array(values.length);
+  for (let row = 0; row < height; row++) for (let column = 0; column < width; column++) {
+    const start = row * width;
+    rows[start + column] = pick(values, start + Math.max(0, column - reach), start + Math.min(width - 1, column + reach), 1, start + column);
+  }
+  for (let row = 0; row < height; row++) for (let column = 0; column < width; column++) {
+    const spot = row * width + column;
+    out[spot] = pick(rows, Math.max(0, row - reach) * width + column, Math.min(height - 1, row + reach) * width + column, width, spot);
+  }
+  return { width, height, values: out };
+}
+
+const lowest = (/** @type {Float32Array} */ values, /** @type {number} */ from, /** @type {number} */ to, /** @type {number} */ step) => {
+  let result = Infinity;
+  for (let at = from; at <= to; at += step) if (values[at] < result) result = values[at];
+  return result;
+};
+const highest = (/** @type {Float32Array} */ values, /** @type {number} */ from, /** @type {number} */ to, /** @type {number} */ step) => {
+  let result = -Infinity;
+  for (let at = from; at <= to; at += step) if (values[at] > result) result = values[at];
+  return result;
+};
+/** Removes bumps narrower than the window and leaves the rest. @param {Sheet} sheet @param {number} reach */
+const removeBumps = (sheet, reach) => slide(slide(sheet, reach, lowest), reach, highest);
+/** Removes pits instead. @param {Sheet} sheet @param {number} reach */
+const removePits = (sheet, reach) => slide(slide(sheet, reach, highest), reach, lowest);
+
+/** @param {Sheet} sheet @param {number} spread pixels */
+function blur(sheet, spread) {
+  return slide(sheet, Math.ceil(spread * 2.5), (values, from, to, step, middle) => {
+    let total = 0;
+    let weights = 0;
+    for (let at = from; at <= to; at += step) {
+      const weight = Math.exp(-(((at - middle) / step / spread) ** 2) / 2);
+      total += values[at] * weight;
+      weights += weight;
+    }
+    return total / weights;
+  });
+}
+
+/** Value between pixels. @param {Sheet} sheet @param {number} column @param {number} row */
+function readSheet({ width, height, values }, column, row) {
+  const left = clamp(Math.floor(column), 0, width - 2);
+  const top = clamp(Math.floor(row), 0, height - 2);
+  const u = clamp(column - left, 0, 1);
+  const v = clamp(row - top, 0, 1);
+  const at = top * width + left;
+  return lerp(lerp(values[at], values[at + 1], u), lerp(values[at + width], values[at + width + 1], u), v);
+}
+
+// ============================================================================
+// PLACES
+// Picture pixels to world metres and back.
+// ============================================================================
+
+const PIXEL = { x: METRES_PER_DEGREE.longitude * PICTURE.step, z: METRES_PER_DEGREE.latitude * PICTURE.step };
+const CORNER = {
+  x: (PICTURE.west + PICTURE.step / 2 - ORIGIN.longitude) * METRES_PER_DEGREE.longitude,
+  z: (ORIGIN.latitude - PICTURE.north + PICTURE.step * (PICTURE.emptyRows + 0.5)) * METRES_PER_DEGREE.latitude,
+};
+/** @param {number} column @param {number} row */
+const toWorld = (column, row) => ({ x: CORNER.x + column * PIXEL.x, z: CORNER.z + row * PIXEL.z });
+/** @param {number} x @param {number} z */
+const toPixel = (x, z) => ({ column: (x - CORNER.x) / PIXEL.x, row: (z - CORNER.z) / PIXEL.z });
+
+/** @typedef {{ x: number, z: number }} Spot */
+const gap = (/** @type {Spot} */ a, /** @type {Spot} */ b) => Math.hypot(a.x - b.x, a.z - b.z);
+
+// ============================================================================
+// CLEANING
+// The survey measured rooftops, bridges and quarries. The game needs the land under them.
+// ============================================================================
+
+/** @param {Sheet} raw */
+function cleanLand(raw) {
+  // Two quarries go below the river; nothing natural here does.
+  const filled = removePits(mapSheet(raw, (value) => (value < NILE.lowest ? 0 : value)), 14);
+  const whole = mapSheet(raw, (value, spot) => (value < NILE.lowest ? filled.values[spot] : value));
+  const open = blur(removeBumps(whole, 1), 1.3); // desert: keep the real shapes
+  const town = blur(removeBumps(whole, 5), 3.5); // built-up land: keep only the broad ground
+  const broad = blur(removeBumps(whole, 8), 6);
+  // Towns and fields fill the low valley. On the east bank they climb to about 80 m.
+  return mapSheet(open, (value, spot) => {
+    const column = spot % raw.width;
+    const row = Math.floor(spot / raw.width);
+    const isEast = column > lerp(560, 800, clamp(row / 330, 0, 1));
+    const edge = isEast ? 75 : 32;
+    return lerp(town.values[spot], value, smooth(clamp((broad.values[spot] - edge) / 15, 0, 1)));
+  });
+}
+
+// ============================================================================
+// NILE
+// The survey levels open water, so the river is wherever the picture is perfectly flat at river height.
+// ============================================================================
+
+/** @param {Sheet} raw */
+function traceNile(raw) {
+  const { width, height } = raw;
+  const low = slide(raw, 1, lowest);
+  const high = slide(raw, 1, highest);
+  const water = mapSheet(raw, (value, spot) =>
+    Number(high.values[spot] - low.values[spot] < 0.05 && value > NILE.lowest && value < NILE.highest));
+  const joined = removePits(water, 3).values; // bridges cut the river in two; close those gaps
+
+  // How far each water pixel is from land, in pixels. The two passes of a classic distance map.
+  const room = new Float32Array(joined.length);
+  const reach = (/** @type {number} */ spot, /** @type {number[][]} */ steps) => {
+    if (!joined[spot]) return 0;
+    const column = spot % width;
+    const row = Math.floor(spot / width);
+    return Math.min(room[spot], ...steps.map(([stepX, stepZ]) => {
+      const inside = column + stepX >= 0 && column + stepX < width && row + stepZ >= 0 && row + stepZ < height;
+      return inside ? room[spot + stepX + stepZ * width] + Math.hypot(stepX, stepZ) : Infinity; // the picture's edge is no bank
+    }));
+  };
+  room.fill(1e6);
+  for (let spot = 0; spot < room.length; spot++) room[spot] = reach(spot, [[-1, 0], [-1, -1], [0, -1], [1, -1]]);
+  for (let spot = room.length - 1; spot >= 0; spot--) room[spot] = reach(spot, [[1, 0], [1, 1], [0, 1], [-1, 1]]);
+
+  // Cheapest way from the north edge to the south edge, where wide water is cheap. It follows the main channel.
+  const cost = new Float64Array(room.length).fill(Infinity);
+  const cameFrom = new Int32Array(room.length).fill(-1);
+  /** Spots to visit, sorted into buckets by cost. @type {number[][]} */
+  const buckets = [];
+  const visit = (/** @type {number} */ spot, /** @type {number} */ total, /** @type {number} */ from) => {
+    if (total >= cost[spot]) return;
+    cost[spot] = total;
+    cameFrom[spot] = from;
+    (buckets[Math.floor(total * 50)] ??= []).push(spot);
+  };
+  for (let column = 0; column < width; column++) if (room[column] > 0) visit(column, 1 / room[column] ** 2, -1);
+  for (let bucket = 0; bucket < buckets.length; bucket++) {
+    for (const spot of buckets[bucket] ?? []) {
+      for (const stepZ of [-1, 0, 1]) for (const stepX of [-1, 0, 1]) {
+        const column = (spot % width) + stepX;
+        const next = spot + stepX + stepZ * width;
+        if ((!stepX && !stepZ) || column < 0 || column >= width || next < 0 || next >= room.length || !room[next]) continue;
+        visit(next, cost[spot] + Math.hypot(stepX, stepZ) / room[next] ** 2, spot);
+      }
+    }
+  }
+  let spot = (height - 1) * width;
+  for (let next = spot; next < room.length; next++) if (cost[next] < cost[spot]) spot = next;
+  if (cost[spot] === Infinity) throw new Error('The river does not run from the top to the bottom of the picture');
+  /** @type {{ x: number, z: number, halfWidth: number, level: number }[]} */
+  const path = [];
+  for (; spot >= 0; spot = cameFrom[spot]) {
+    path.push({ ...toWorld(spot % width, Math.floor(spot / width)), halfWidth: room[spot] * ((PIXEL.x + PIXEL.z) / 2), level: raw.values[spot] });
+  }
+
+  // One point every so often, each the average of the path around it. Only ever downhill to the north.
+  const points = [];
+  let walked = NILE.spacing;
+  let level = Infinity;
+  for (let i = 0; i < path.length; i++) {
+    if (i) walked += gap(path[i], path[i - 1]);
+    if (walked < NILE.spacing && i < path.length - 1) continue;
+    walked = 0;
+    const around = path.slice(Math.max(0, i - 7), i + 8);
+    const average = (/** @type {'x' | 'z' | 'halfWidth'} */ name) => around.reduce((sum, point) => sum + point[name], 0) / around.length;
+    level = Math.min(level, ...around.map((point) => point.level));
+    points.push({ x: average('x'), z: average('z'), halfWidth: Math.max(average('halfWidth'), 90), level });
+  }
+  // The last piece can come out very short, which would kink the curve.
+  if (gap(points[points.length - 1], points[points.length - 2]) < NILE.spacing / 2) points.splice(-2, 1);
+  return points;
+}
+
+/** Metres from a spot to the river's bank; below 0 in the water. @param {ReturnType<typeof traceNile>} nile @param {Spot} spot */
+function distToNile(nile, spot) {
+  let best = Infinity;
+  for (let i = 1; i < nile.length; i++) {
+    const [a, b] = [nile[i - 1], nile[i]];
+    const t = clamp(((spot.x - a.x) * (b.x - a.x) + (spot.z - a.z) * (b.z - a.z)) / gap(a, b) ** 2, 0, 1);
+    best = Math.min(best, gap(spot, { x: lerp(a.x, b.x, t), z: lerp(a.z, b.z, t) }) - lerp(a.halfWidth, b.halfWidth, t));
+  }
+  return best;
+}
+
+// ============================================================================
+// HEIGHT LINES
+// ============================================================================
+
+/** A run of world positions. @typedef {{ spots: Spot[], closed: boolean }} Line */
+
+/** Follows one height through the whole picture. @param {Sheet} sheet @param {number} level @returns {Line[]} */
+function traceLevel({ width, height, values }, level) {
+  // Every pixel square the line crosses gives a short piece between two of its sides. A side is named
+  // by its pixel: even numbers for the side to the right, odd for the side below.
+  /** @type {Map<number, number[]>} */
+  const joins = new Map();
+  const join = (/** @type {number} */ a, /** @type {number} */ b) => {
+    for (const [from, to] of [[a, b], [b, a]]) {
+      const list = joins.get(from);
+      if (list) list.push(to);
+      else joins.set(from, [to]);
+    }
+  };
+  for (let row = 0; row < height - 1; row++) for (let column = 0; column < width - 1; column++) {
+    const at = row * width + column;
+    const corners = [values[at], values[at + 1], values[at + width + 1], values[at + width]];
+    const above = corners.map((value) => value >= level);
+    const sides = [at * 2, (at + 1) * 2 + 1, (at + width) * 2, at * 2 + 1]; // top, right, bottom, left
+    const crossed = sides.filter((_, i) => above[i] !== above[(i + 1) % 4]);
+    if (crossed.length === 2) join(crossed[0], crossed[1]);
+    if (crossed.length === 4) {
+      // A saddle: the middle decides which two corners belong together.
+      const middle = corners.reduce((sum, value) => sum + value, 0) / 4 >= level;
+      const [first, second] = middle === above[0] ? [[0, 1], [2, 3]] : [[3, 0], [1, 2]];
+      join(sides[first[0]], sides[first[1]]);
+      join(sides[second[0]], sides[second[1]]);
+    }
+  }
+  const place = (/** @type {number} */ side) => {
+    const at = side >> 1;
+    const next = at + (side % 2 ? width : 1);
+    const t = (level - values[at]) / (values[next] - values[at]);
+    return toWorld((at % width) + (side % 2 ? 0 : t), Math.floor(at / width) + (side % 2 ? t : 0));
+  };
+
+  const lines = [];
+  const used = new Set();
+  const follow = (/** @type {number} */ start) => {
+    const spots = [];
+    /** @type {number | undefined} */
+    let side = start;
+    while (side !== undefined) {
+      used.add(side);
+      spots.push(place(side));
+      side = joins.get(side)?.find((next) => !used.has(next));
+    }
+    return spots;
+  };
+  // Open lines first, from an end; what is left are rings.
+  for (const [side, next] of joins) if (next.length === 1 && !used.has(side)) lines.push({ spots: follow(side), closed: false });
+  for (const side of joins.keys()) if (!used.has(side)) lines.push({ spots: follow(side), closed: true });
+  return lines;
+}
+
+/** Keeps the parts of a line that pass the test. @param {Line} line @param {(spot: Spot) => boolean} test @returns {Line[]} */
+function keepParts({ spots, closed }, test) {
+  const keep = spots.map(test);
+  if (keep.every(Boolean)) return [{ spots, closed }];
+  // Start a ring just after a gap, so no part is split at the seam.
+  const shift = closed ? keep.indexOf(false) : 0;
+  /** @type {Line[]} */
+  const parts = [];
+  let open = false;
+  spots.forEach((_, i) => {
+    const at = (i + shift) % spots.length;
+    if (keep[at] && !open) parts.push({ spots: [], closed: false });
+    if (keep[at]) parts[parts.length - 1].spots.push(spots[at]);
+    open = keep[at];
+  });
+  return parts;
+}
+
+/** Calms a line, then places points at even distances. Lines that are too short vanish. @param {Line} line @returns {Line[]} */
+function spacePoints({ spots, closed }) {
+  const reach = 3;
+  const count = spots.length;
+  const calm = spots.map((spot, i) => {
+    const size = closed ? reach : Math.min(reach, i, count - 1 - i); // the ends of an open line stay put
+    let [x, z] = [0, 0];
+    for (let n = -size; n <= size; n++) {
+      const near = spots[(i + n + count) % count];
+      x += near.x / (size * 2 + 1);
+      z += near.z / (size * 2 + 1);
+    }
+    return { x, z };
+  });
+  if (closed) calm.push(calm[0]);
+  const length = calm.slice(1).reduce((sum, spot, i) => sum + gap(spot, calm[i]), 0);
+  if (length < SHORTEST_LINE) return [];
+  const steps = Math.max(closed ? 5 : 2, Math.round(length / POINT_SPACING));
+  const out = [calm[0]];
+  let walked = 0;
+  for (let i = 1; i < calm.length; i++) {
+    const piece = gap(calm[i], calm[i - 1]);
+    while (out.length <= steps && walked + piece >= (out.length * length) / steps - 1e-6) {
+      const t = piece ? ((out.length * length) / steps - walked) / piece : 0;
+      out.push({ x: lerp(calm[i - 1].x, calm[i].x, t), z: lerp(calm[i - 1].z, calm[i].z, t) });
+    }
+    walked += piece;
+  }
+  if (closed) out.pop(); // the same place as the first
+  return [{ spots: out, closed }];
+}
+
+// ============================================================================
+// LOOKS
+// Chooses what the land looks like from its height and steepness.
+// ============================================================================
+
+/** @param {Sheet} land */
+function createPainter(land) {
+  const calm = blur(land, 2);
+  const slope = mapSheet(calm, (_, spot) => {
+    const column = clamp(spot % land.width, 1, land.width - 2);
+    const row = clamp(Math.floor(spot / land.width), 1, land.height - 2);
+    const at = row * land.width + column;
+    return Math.hypot((calm.values[at + 1] - calm.values[at - 1]) / (2 * PIXEL.x), (calm.values[at + land.width] - calm.values[at - land.width]) / (2 * PIXEL.z));
+  });
+  return (/** @type {Spot} */ { x, z }) => {
+    const { column, row } = toPixel(x, z);
+    const height = readSheet(land, column, row);
+    const steep = readSheet(slope, column, row);
+    if (steep > 0.2) return 'cliff';
+    if (steep > 0.085 && height > 27) return 'scarp';
+    if (height < 25) return 'floodplain';
+    return height < 55 ? 'desertEdge' : 'plateau';
+  };
+}
+
+// ============================================================================
+// CHECKING
+// ============================================================================
+
+/** @typedef {{ grid: number, closed?: boolean, look: string, points: (number | string)[][] }} Chain */
+
+/** Height of the built land minus height of the picture, on a 64 m grid. The looks are made plain first, so only the curves count.
+ * @param {any} source @param {Sheet} land @param {ReturnType<typeof traceNile>} nile */
+async function measureErrors(source, land, nile) {
+  const looks = Object.fromEntries(Object.keys(SOURCE_LOOKS).map((name) => [name, { color: '#808080' }]));
+  const terrain = await loadTerrain(await packTerrain(joinSources([{ ...source, looks }])));
+  const spacing = 64;
+  const side = 32;
+  const far = toWorld(land.width - 1, land.height - 1);
+  /** @type {(Spot & { error: number })[]} */
+  const errors = [];
+  for (let startZ = CORNER.z; startZ < far.z; startZ += side * spacing) for (let startX = CORNER.x; startX < far.x; startX += side * spacing) {
+    const half = (side * spacing) / 2;
+    await terrain.prepare(startX + half, startZ + half, half);
+    const { heights } = terrain.sampler.sampleGrid({ side, spacing, startX, startZ });
+    heights.forEach((height, i) => {
+      const spot = { x: startX + (i % side) * spacing, z: startZ + Math.floor(i / side) * spacing };
+      if (spot.x > far.x || spot.z > far.z || distToNile(nile, spot) < NILE.clearance) return;
+      const { column, row } = toPixel(spot.x, spot.z);
+      errors.push({ ...spot, error: height - readSheet(land, column, row) });
+    });
+  }
+  return errors;
+}
+
+/** Short extra curves where the land is most wrong. Each follows the direction in which the land changes least,
+ * so it runs along a ridge or a valley instead of across it.
+ * @param {Awaited<ReturnType<typeof measureErrors>>} errors @param {Sheet} land @param {(spot: Spot) => string} paint
+ * @param {ReturnType<typeof traceNile>} nile @returns {Chain[]} */
+function fixErrors(errors, land, paint, nile) {
+  /** @type {Chain[]} */
+  const fixes = [];
+  /** @type {Spot[]} */
+  const done = [];
+  const heightAt = (/** @type {Spot} */ spot) => {
+    const { column, row } = toPixel(spot.x, spot.z);
+    return readSheet(land, column, row);
+  };
+  const far = toWorld(land.width - 1, land.height - 1);
+  const isInside = (/** @type {Spot} */ { x, z }) => x >= CORNER.x && z >= CORNER.z && x <= far.x && z <= far.z;
+  for (const spot of errors.filter(({ error }) => Math.abs(error) > LARGEST_ERROR).sort((a, b) => Math.abs(b.error) - Math.abs(a.error))) {
+    if (done.some((other) => gap(spot, other) < POINT_SPACING * 2)) continue;
+    done.push(spot);
+    const middle = heightAt(spot);
+    let best = { change: Infinity, spots: /** @type {Spot[]} */ ([]) };
+    for (let turn = 0; turn < 12; turn++) {
+      const angle = (turn / 12) * Math.PI;
+      const spots = [-1, 0, 1].map((n) => ({ x: spot.x + Math.cos(angle) * n * POINT_SPACING, z: spot.z + Math.sin(angle) * n * POINT_SPACING }));
+      if (!spots.every((near) => isInside(near) && distToNile(nile, near) > NILE.clearance)) continue;
+      const change = Math.max(...spots.map((near) => Math.abs(heightAt(near) - middle)));
+      if (change < best.change) best = { change, spots };
+    }
+    if (best.spots.length) fixes.push(toChain({ spots: best.spots, closed: false }, heightAt, paint));
+  }
+  return fixes;
+}
+
+/** @param {Line} line @param {(spot: Spot) => number} heightAt @param {(spot: Spot) => string} paint @returns {Chain} */
+function toChain({ spots, closed }, heightAt, paint) {
+  const round = (/** @type {number} */ value) => Math.round(value / POINT_GRID) * POINT_GRID;
+  const looks = spots.map(paint);
+  // The most common look goes on the chain; only points that differ carry their own.
+  const look = [...new Set(looks)].sort((a, b) => looks.filter((name) => name === b).length - looks.filter((name) => name === a).length)[0];
+  return {
+    look,
+    grid: POINT_GRID,
+    ...(closed ? { closed } : {}),
+    points: spots.map((spot, i) => [round(spot.x), round(spot.z), Math.round(heightAt(spot) * 4) / 4, ...(looks[i] === look ? [] : [looks[i]])]),
+  };
+}
+
+// ============================================================================
+// RUNNING
+// ============================================================================
+
+const picture = readPng(await readFile(PICTURE.file));
+const height = picture.height - PICTURE.emptyRows;
+/** @type {Sheet} */
+const raw = {
+  width: picture.width,
+  height,
+  values: Float32Array.from({ length: picture.width * height }, (_, i) => (picture.read(i + PICTURE.emptyRows * picture.width) / 65535) * PICTURE.maxHeight),
+};
+const land = cleanLand(raw);
+const nile = traceNile(raw);
+const paint = createPainter(land);
+
+const lines = LEVELS.flatMap((level) => traceLevel(land, level)
+  .flatMap((line) => keepParts(line, (spot) => distToNile(nile, spot) > NILE.clearance))
+  .flatMap(spacePoints)
+  .map((line) => toChain(line, () => level, paint)));
+
+const source = {
+  note: 'Made by tools/traceHeightmap.js from Memphis_Giza_Heightmap_16bit.png. Tracing again replaces this file: put hand-made terrain in another one. World (0, 0) is Memphis.',
+  looks: SOURCE_LOOKS,
+  styles: SOURCE_STYLES,
+  chains: lines,
+  shapes: [{
+    name: 'nile',
+    style: 'nile',
+    points: nile.map(({ x, z, halfWidth, level }, i) => [
+      Math.round(x), Math.round(z), Math.round((level + NILE.bankHeight) * 4) / 4,
+      Math.round((halfWidth / NILE.halfWidth) * 20) / 20, i === 0 || i === nile.length - 1 ? 0 : 1,
+    ]),
+  }],
+};
+
+for (let round = 0; ; round++) {
+  const errors = await measureErrors(source, land, nile);
+  const sizes = errors.map(({ error }) => Math.abs(error)).sort((a, b) => a - b);
+  const typical = Math.sqrt(sizes.reduce((sum, size) => sum + size * size, 0) / sizes.length);
+  const points = source.chains.reduce((sum, chain) => sum + chain.points.length, 0);
+  console.log(`${source.chains.length} curves, ${points} points: typical error ${typical.toFixed(2)} m, 99% within ${sizes[Math.floor(sizes.length * 0.99)].toFixed(1)} m, worst ${sizes.at(-1)?.toFixed(1)} m`);
+  if (round === FIX_ROUNDS) break;
+  source.chains.push(...fixErrors(errors, land, paint, nile));
+}
+
+// One curve per line keeps the file readable and its Git history small.
+const list = (/** @type {object[]} */ entries) => `[\n${entries.map((entry) => `    ${JSON.stringify(entry)}`).join(',\n')}\n  ]`;
+const text = `{
+  "note": ${JSON.stringify(source.note)},
+  "looks": ${JSON.stringify(source.looks)},
+  "styles": ${JSON.stringify(source.styles)},
+  "chains": ${list(source.chains)},
+  "shapes": ${list(source.shapes)}
+}
+`;
+await writeFile(new URL('../assets/terrain/source/memphisGiza.json', import.meta.url), text);
+console.log(`memphisGiza.json written: ${text.length} bytes. Now run: npm run points`);

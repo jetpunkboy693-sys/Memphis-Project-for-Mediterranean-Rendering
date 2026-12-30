@@ -27,8 +27,10 @@ export const TERRAIN = {
   maxRoughHeight: 70, // bump height in metres at roughness = 1
   roughScale: 640, // width of the largest bumps
   roughOctaves: 4,
+  // Patches of lighter and darker ground, so flat land is not one single colour.
+  patches: [{ scale: 420, amount: 0.1 }, { scale: 70, amount: 0.09 }],
   // Ground used far from every curve.
-  base: { height: 160, color: [176, 154, 123], roughness: 0.5 },
+  base: { height: 90, color: [184, 158, 108], roughness: 0.2 },
 };
 
 // How a curve and the land beside it run. The order is the number stored in terrain files: only ever add to the end.
