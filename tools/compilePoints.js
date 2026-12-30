@@ -3,11 +3,11 @@
 // script/terrainDecompresser.js reads the result. Always change the two together.
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { deflateRawSync } from 'node:zlib';
-import { TEXTURE_NAMES, TEXTURE_SIZE } from '../script/config.js';
+import { PROFILES, TEXTURE_NAMES, TEXTURE_SIZE } from '../script/config.js';
 import { buildCurves, buildShape, traceRims } from '../script/proceduralGenerator.js';
 import { gridKey } from '../script/shorthands.js';
 import {
-  ACROSS_STEP, ALONG_STEP, CURVE_FLAGS, EDGE_HEIGHT_STEP, GRIDS, HEIGHT_STEP, MAGIC, openTerrain, REGION_SIZE, SHAPE_COLUMNS,
+  ACROSS_STEP, ALONG_STEP, CURVE_FLAGS, EDGE_HEIGHT_STEP, GRIDS, HEIGHT_STEP, LOOK_EXTRAS, MAGIC, openTerrain, REGION_SIZE, SHAPE_COLUMNS,
 } from '../script/terrainDecompresser.js';
 
 /** @typedef {import('../script/terrainDecompresser.js').Look} Look */
@@ -63,19 +63,29 @@ const SHARE_TOLERANCE = 0.03;
 
 /** Points that look nearly the same share one look. Returns its number. @param {Look[]} looks @param {Look} point */
 function shareLook(looks, point) {
+  const isClose = (/** @type {number} */ a = 0, /** @type {number} */ b = 0) => Math.abs(a - b) <= SHARE_TOLERANCE;
   const found = looks.findIndex((look) =>
-    Math.abs(look.roughness - point.roughness) <= SHARE_TOLERANCE &&
+    isClose(look.roughness, point.roughness) && LOOK_EXTRAS.every(({ name }) => isClose(look[name], point[name])) &&
     look.color.every((channel, i) => Math.abs(channel - point.color[i]) <= COLOR_TOLERANCE));
   if (found >= 0) return found;
-  looks.push({ color: point.color, roughness: point.roughness });
+  const { color, roughness, profile, rockiness, strata } = point;
+  looks.push({ color, roughness, profile, rockiness, strata });
   return looks.length - 1;
 }
 
 /** @param {number[]} bytes @param {Look} look */
-function writeLook(bytes, { color, roughness }) {
+function writeLook(bytes, look) {
+  const { color, roughness, profile = 0 } = look;
+  if (!PROFILES[profile]) throw new Error(`There is no profile ${profile}`);
   if (color.length !== 3 || color.some((channel) => !(channel >= 0 && channel <= 255))) throw new Error(`Bad colour: ${color}`);
-  bytes.push(0, ...color.map(Math.round));
+  const extras = LOOK_EXTRAS.filter(({ name }) => look[name]); // 0 is the default, so it is not stored
+  bytes.push(extras.reduce((sum, extra) => sum + 2 ** LOOK_EXTRAS.indexOf(extra), 0), ...color.map(Math.round));
   writeShare(bytes, roughness);
+  for (const { name, scale } of extras) {
+    const value = look[name] ?? 0;
+    if (scale === 1) bytes.push(value);
+    else writeShare(bytes, value);
+  }
 }
 
 /** @param {number[]} bytes @param {ShapeStyle} style */
@@ -287,22 +297,31 @@ function numberOf(list, name) {
 
 /**
  * Joins source files into one terrain.
- * A chain is a named run of points; each point touches the one before and the one after. Its points are [x, z, height].
+ * A look is { color, roughness, profile, rockiness, strata }; only color is required. A file can name its looks under
+ * "looks" and use them by name. A chain can also carry the same values itself.
+ * A chain is a named run of points; each point touches the one before and the one after. Its points are
+ * [x, z, height], or [x, z, height, look name] where one point looks different.
  * A shape names its style. Its points are [x, z, height, width, depth]; width and depth may be left out.
  * @param {any[]} sources @returns {SourceTerrain}
  */
 export function joinSources(sources) {
   const styles = Object.assign({}, ...sources.map((source) => source.styles ?? {}));
   const styleNames = Object.keys(styles);
+  const looks = Object.assign({}, ...sources.map((source) => source.looks ?? {}));
+  const readLook = (/** @type {any} */ { look, color, roughness = 0, profile = 0, rockiness = 0, strata = 0 }) => {
+    if (!look) return { color: readColor(color), roughness, profile, rockiness, strata };
+    if (!looks[look]) throw new Error(`Unknown look: ${look}`);
+    return readLook(looks[look]);
+  };
   return {
     curves: sources.flatMap((source) => (source.chains ?? []).map((/** @type {any} */ chain) => ({
       closed: Boolean(chain.closed),
       grid: chain.grid ?? 1,
-      points: chain.points.map((/** @type {number[]} */ [x, z, y]) => ({ x, z, y, color: readColor(chain.color), roughness: chain.roughness })),
+      points: chain.points.map((/** @type {[number, number, number, string?]} */ [x, z, y, look]) => ({ x, z, y, ...readLook(look ? { look } : chain) })),
     }))),
     styles: Object.values(styles).map((style) => ({
       ...style,
-      color: readColor(style.color),
+      ...readLook(style),
       textures: style.textures.map((/** @type {string} */ name) => numberOf(TEXTURE_NAMES, name)),
     })),
     shapes: sources.flatMap((source) => (source.shapes ?? []).map((/** @type {any} */ shape) => ({

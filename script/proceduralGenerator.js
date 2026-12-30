@@ -1,7 +1,7 @@
 // Procedural generator: turns terrain info into everything a chunk draws.
 // Order of work: curves -> shapes -> ground -> chunks. terrainDecompresser.js reads the file.
 // There is no three.js here, so it also runs in a background worker and in tests.
-import { CHUNK, SHAPE, TERRAIN, TEXTURE_SIZE } from './config.js';
+import { CHUNK, PROFILES, ROCK, SHAPE, STEP_RISER, STRATA, TERRAIN, TEXTURE_SIZE } from './config.js';
 import { clamp, gridKey, lerp, smooth, toLinear } from './shorthands.js';
 import { linkTo, openTerrain, REGION_SIZE } from './terrainDecompresser.js';
 
@@ -9,6 +9,25 @@ import { linkTo, openTerrain, REGION_SIZE } from './terrainDecompresser.js';
 /** @typedef {import('./terrainDecompresser.js').Curve} Curve */
 /** @typedef {import('./terrainDecompresser.js').ShapeStyle} ShapeStyle */
 /** @typedef {import('./terrainDecompresser.js').ShapeLine} ShapeLine */
+/** @typedef {import('./terrainDecompresser.js').Look} Look */
+
+// ============================================================================
+// TRAITS
+// Everything about the ground except its height, as one row of numbers. Each number spreads from the
+// curves over the land in the same way. TRAIT says where in the row each one sits.
+// ============================================================================
+
+/** Profiles that cut the land into steps. Each has its own trait, saying how strongly it applies. */
+const STEP_PROFILES = PROFILES.flatMap(({ stepHeight = 0, flatness = 0 }, number) => (stepHeight ? [{ number, stepHeight, flatness }] : []));
+const TRAIT = { roughness: 0, color: 1, rockiness: 4, strata: 5, steps: 6 };
+const TRAIT_COUNT = TRAIT.steps + STEP_PROFILES.length;
+
+/** @param {Look} look @returns {number[]} */
+const toTraits = ({ color, roughness, profile = 0, rockiness = 0, strata = 0 }) =>
+  [roughness, ...toLinear(color), rockiness, strata, ...STEP_PROFILES.map(({ number }) => Number(number === profile))];
+
+const BASE_TRAITS = toTraits(TERRAIN.base);
+const ROCK_COLOR = toLinear(ROCK.color);
 
 // ============================================================================
 // CURVES
@@ -17,7 +36,7 @@ import { linkTo, openTerrain, REGION_SIZE } from './terrainDecompresser.js';
 
 /**
  * @typedef {{ ax: number, az: number, ay: number, bx: number, bz: number, by: number,
- *   length: number, color: number[], roughness: number }} CurvePiece
+ *   traits: number[] }} CurvePiece
  */
 
 /**
@@ -30,17 +49,17 @@ function bezierThrough(a, p, b, t) {
   return (1 - t) * (1 - t) * a + 2 * t * (1 - t) * handle + t * t * b;
 }
 
-/** Only the parts of a point that a curve needs. @typedef {{ x: number, z: number, y: number, links: number[] }} LinkedSpot */
+/** Only the parts of a point that a curve needs. @typedef {{ x: number, z: number, y: number, links: number[], profile?: number }} LinkedSpot */
 
 /**
  * Where does the curve owned by `owner` say the link towards `other` runs?
  * @param {LinkedSpot[]} points @param {number} owner @param {number} other
  * @param {number} t 0 at owner, 1 at other
- * @returns {number[] | null} x, z, y; or null when the owner has no curve on this link
+ * @returns {number[] | null} x, z, y; or null when the owner has no curve on this link, or a straight profile
  */
 function estimateLink(points, owner, other, t) {
   const point = points[owner];
-  if (point.links.length !== 2 || !point.links.includes(other)) return null;
+  if (point.links.length !== 2 || !point.links.includes(other) || PROFILES[point.profile ?? 0].straight) return null;
   const far = points[point.links[0] === other ? point.links[1] : point.links[0]];
   const near = points[other];
   return /** @type {const} */ (['x', 'z', 'y']).map((axis) =>
@@ -58,7 +77,7 @@ export function sampleLink(points, a, b, t) {
   const fromB = estimateLink(points, b, a, 1 - t);
   if (fromA && fromB) return fromA.map((value, i) => lerp(value, fromB[i], t));
   if (fromA || fromB) return /** @type {number[]} */ (fromA ?? fromB);
-  // Neither end has two links, so this is a lone pair: a straight line.
+  // Neither end bends this link: a straight line.
   const start = points[a];
   const end = points[b];
   return [lerp(start.x, end.x, t), lerp(start.z, end.z, t), lerp(start.y, end.y, t)];
@@ -76,13 +95,13 @@ export function buildCurves(curves) {
 }
 
 /** A lone point: a curve with no length. @param {TerrainPoint} point @returns {CurvePiece} */
-const holdSpot = ({ x, z, y, color, roughness }) =>
-  ({ ax: x, az: z, ay: y, bx: x, bz: z, by: y, length: 0, color: toLinear(color), roughness });
+const holdSpot = ({ x, z, y, ...look }) => ({ ax: x, az: z, ay: y, bx: x, bz: z, by: y, traits: toTraits(look) });
 
 /** @param {TerrainPoint[]} points @param {number} start @param {number} end */
 function cutLink(points, start, end) {
   const a = points[start];
   const b = points[end];
+  const [fromA, toB] = [toTraits(a), toTraits(b)];
   const count = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / TERRAIN.curveStep));
   /** @type {CurvePiece[]} */
   const pieces = [];
@@ -93,9 +112,7 @@ function cutLink(points, start, end) {
     pieces.push({
       ax: last[0], az: last[1], ay: last[2],
       bx: next[0], bz: next[1], by: next[2],
-      length: Math.hypot(next[0] - last[0], next[1] - last[1]),
-      color: toLinear(a.color.map((channel, c) => lerp(channel, b.color[c], middle))),
-      roughness: lerp(a.roughness, b.roughness, middle),
+      traits: fromA.map((value, i) => lerp(value, toB[i], middle)),
     });
     last = next;
   }
@@ -121,7 +138,7 @@ function cutLink(points, start, end) {
 /** @param {ShapeLine} line @param {ShapeStyle[]} styles @returns {Shape} */
 export function buildShape(line, styles) {
   const style = styles[line.style];
-  const stations = placeStations(line);
+  const stations = placeStations(line, style.profile);
   const parts = [];
   for (let first = 0; first < stations.length - 1; first += SHAPE.partSteps) {
     parts.push(makePart(stations.slice(first, first + SHAPE.partSteps + 1), {
@@ -147,10 +164,10 @@ function joinShapes(pieces) {
   return shapes;
 }
 
-/** @param {ShapeLine} line @returns {Station[]} */
-function placeStations({ points, closed, first, last, along }) {
+/** @param {ShapeLine} line @param {number} [profile] whether the line bends or runs straight @returns {Station[]} */
+function placeStations({ points, closed, first, last, along }, profile = 0) {
   const count = points.length;
-  const linked = points.map((point, i) => ({ ...point, links: linkTo(i, count, closed) }));
+  const linked = points.map((point, i) => ({ ...point, profile, links: linkTo(i, count, closed) }));
 
   /** Every link gets a whole number of parts, so part borders always fall on a station. @param {number} from @returns {Station[]} */
   const cutIntoStations = (from) => {
@@ -217,8 +234,7 @@ function makePart(stations, ends) {
 export function traceRims(shapes) {
   const stride = 4;
   return shapes.flatMap(({ style, parts }) => {
-    const color = toLinear(style.color);
-    const { roughness } = style;
+    const traits = toTraits(style);
     return [style.edges[0], style.edges[style.edges.length - 1]].flatMap(([across, height]) =>
       parts.flatMap(({ stations }) => {
         const rim = stations.filter((_, i) => i % stride === 0).map((station) => ({
@@ -229,9 +245,7 @@ export function traceRims(shapes) {
         return rim.slice(1).map((end, i) => ({
           ax: rim[i].x, az: rim[i].z, ay: rim[i].y,
           bx: end.x, bz: end.z, by: end.y,
-          length: Math.hypot(end.x - rim[i].x, end.z - rim[i].z),
-          color,
-          roughness,
+          traits,
         }));
       }));
   });
@@ -354,8 +368,9 @@ export function readPartHeight(positions, index, x, z) {
 // ============================================================================
 
 /** @typedef {{ side: number, spacing: number, startX: number, startZ: number }} Grid */
-/** Where a grid spot sits next to a shape. across: metres right of the middle line. beyond: metres past an open end.
- * @typedef {{ distSq: number, across: number, beyond: number, y: number, width: number, depth: number }} NearestSpot */
+/** Where each grid spot sits next to a shape, one list per value. distSq starts at the shape's reach, squared: anything
+ * further is not near it. across: metres right of the middle line. beyond: metres past an open end.
+ * @typedef {Record<'distSq' | 'across' | 'beyond' | 'y' | 'width' | 'depth', Float32Array>} NearestSpots */
 
 const FAR_OUTSIDE = -64; // metres; anything further is simply "not near a shape"
 
@@ -371,20 +386,26 @@ function fitGround(shapes, heights, grid) {
   // neighbours share the land between them but each one always wins at its own rim.
   const pulls = new Float32Array(heights.length).fill(1);
   for (const { style, parts, reach } of shapes) {
-    /** @type {Map<number, NearestSpot>} */
-    const nearest = new Map();
+    const list = () => new Float32Array(heights.length);
+    const limit = Math.fround(reach * reach); // rounded as the lists round it, so the two can be compared
+    /** @type {NearestSpots} */
+    const nearest = { distSq: list().fill(limit), across: list(), beyond: list(), y: list(), width: list(), depth: list() };
     for (const part of parts) findNearest(part, reach, grid, nearest);
 
     const [leftAcross, leftHeight] = style.edges[0];
     const [rightAcross, rightHeight] = style.edges[style.edges.length - 1];
-    for (const [spot, { across, beyond, y, width, depth }] of nearest) {
+    for (let spot = 0; spot < heights.length; spot++) {
+      if (nearest.distSq[spot] >= limit) continue;
+      const across = nearest.across[spot];
+      const width = nearest.width[spot];
+      const depth = nearest.depth[spot];
       const left = leftAcross * width;
       const right = rightAcross * width;
-      const within = Math.min(across - left, right - across, -beyond);
+      const within = Math.min(across - left, right - across, -nearest.beyond[spot]);
       inside[spot] = Math.max(inside[spot], within);
       if (within > 0 && Math.abs(rightHeight - leftHeight) * depth > SHAPE.steepRims) steep[spot] = 1;
       // Level with the nearest rim first, also a little way under the shape, then ease back to the natural ground.
-      const rim = y + depth * (across - left < right - across ? leftHeight : rightHeight) - SHAPE.rimDrop;
+      const rim = nearest.y[spot] + depth * (across - left < right - across ? leftHeight : rightHeight) - SHAPE.rimDrop;
       const ease = smooth(clamp((-within - style.shoulder) / style.blend, 0, 1));
       const pull = (1 - ease) / (ease + 1e-4);
       heights[spot] = (heights[spot] * pulls[spot] + rim * pull) / (pulls[spot] + pull);
@@ -395,24 +416,40 @@ function fitGround(shapes, heights, grid) {
 }
 
 /** Checks one part against the grid spots around it, keeping the closest match for each.
- * @param {ShapePart} part @param {number} reach @param {Grid} grid @param {Map<number, NearestSpot>} nearest */
-function findNearest(part, reach, { side, spacing, startX, startZ }, nearest) {
+ * @param {ShapePart} part @param {number} reach @param {Grid} grid @param {NearestSpots} nearest */
+function findNearest({ stations, isStart, isEnd, ...part }, reach, { side, spacing, startX, startZ }, nearest) {
   const range = part.radius + reach;
   const toStep = (/** @type {number} */ value) => clamp(Math.floor(value / spacing), -1, side - 1);
   const [firstColumn, lastColumn] = [toStep(part.x - range - startX) + 1, toStep(part.x + range - startX)];
   const [firstRow, lastRow] = [toStep(part.z - range - startZ) + 1, toStep(part.z + range - startZ)];
-  const { stations } = part;
+  if (firstColumn > lastColumn || firstRow > lastRow) return;
+  const last = stations.length - 2;
+  // Plain number lists: a wide river checks millions of pairs, and reading objects would double the time.
+  const fromX = Float64Array.from(stations, ({ x }) => x);
+  const fromZ = Float64Array.from(stations, ({ z }) => z);
+  const alongX = fromX.map((x, i) => fromX[Math.min(i + 1, last + 1)] - x);
+  const alongZ = fromZ.map((z, i) => fromZ[Math.min(i + 1, last + 1)] - z);
+  const lengthSq = alongX.map((x, i) => x * x + alongZ[i] * alongZ[i]);
 
   for (let row = firstRow; row <= lastRow; row++) {
+    const z = startZ + row * spacing;
     for (let column = firstColumn; column <= lastColumn; column++) {
       const x = startX + column * spacing;
-      const z = startZ + row * spacing;
-      if (Math.hypot(x - part.x, z - part.z) > range) continue;
-      const known = nearest.get(row * side + column);
-      let bestSq = known?.distSq ?? reach * reach;
+      const spot = row * side + column;
+      const middleX = x - part.x;
+      const middleZ = z - part.z;
+      const middleSq = middleX * middleX + middleZ * middleZ;
+      if (middleSq > range * range) continue;
+      let bestSq = nearest.distSq[spot];
+      // Even the closest end of this part may be further than a match we already have.
+      if (middleSq > (Math.sqrt(bestSq) + part.radius) ** 2) continue;
       let best = -1;
-      for (let i = 0; i < stations.length - 1; i++) {
-        const { distSq } = projectOnto(stations[i], stations[i + 1], x, z);
+      for (let i = 0; i <= last; i++) {
+        const offX = x - fromX[i];
+        const offZ = z - fromZ[i];
+        const freeT = (offX * alongX[i] + offZ * alongZ[i]) / lengthSq[i];
+        const t = freeT < 0 ? 0 : freeT > 1 ? 1 : freeT;
+        const distSq = (alongX[i] * t - offX) ** 2 + (alongZ[i] * t - offZ) ** 2;
         if (distSq >= bestSq) continue;
         bestSq = distSq;
         best = i;
@@ -421,39 +458,30 @@ function findNearest(part, reach, { side, spacing, startX, startZ }, nearest) {
 
       const from = stations[best];
       const to = stations[best + 1];
-      const { t, freeT, length } = projectOnto(from, to, x, z);
+      const length = Math.sqrt(lengthSq[best]);
+      const offX = x - from.x;
+      const offZ = z - from.z;
+      const freeT = (offX * alongX[best] + offZ * alongZ[best]) / lengthSq[best];
+      const t = clamp(freeT, 0, 1);
       let beyond = -Infinity;
-      if (part.isStart && best === 0) beyond = -freeT * length;
-      if (part.isEnd && best === stations.length - 2) beyond = Math.max(beyond, (freeT - 1) * length);
-      const sideways = ((x - from.x) * (from.z - to.z) + (z - from.z) * (to.x - from.x)) / length;
-      nearest.set(row * side + column, {
-        distSq: bestSq,
-        across: beyond > 0 ? sideways : Math.sign(sideways) * Math.sqrt(bestSq),
-        beyond,
-        y: lerp(from.y, to.y, t),
-        width: lerp(from.width, to.width, t),
-        depth: lerp(from.depth, to.depth, t),
-      });
+      if (isStart && best === 0) beyond = -freeT * length;
+      if (isEnd && best === last) beyond = Math.max(beyond, (freeT - 1) * length);
+      const sideways = (offZ * alongX[best] - offX * alongZ[best]) / length;
+      nearest.distSq[spot] = bestSq;
+      nearest.across[spot] = beyond > 0 ? sideways : Math.sign(sideways) * Math.sqrt(bestSq);
+      nearest.beyond[spot] = beyond;
+      nearest.y[spot] = lerp(from.y, to.y, t);
+      nearest.width[spot] = lerp(from.width, to.width, t);
+      nearest.depth[spot] = lerp(from.depth, to.depth, t);
     }
   }
 }
 
-/** Closest place to (x, z) on the line between two stations.
- * @param {{ x: number, z: number }} from @param {{ x: number, z: number }} to @param {number} x @param {number} z */
-function projectOnto(from, to, x, z) {
-  const alongX = to.x - from.x;
-  const alongZ = to.z - from.z;
-  const lengthSq = alongX * alongX + alongZ * alongZ;
-  const freeT = ((x - from.x) * alongX + (z - from.z) * alongZ) / lengthSq;
-  const t = clamp(freeT, 0, 1);
-  const distSq = (from.x + alongX * t - x) ** 2 + (from.z + alongZ * t - z) ** 2;
-  return { t, freeT, distSq, length: Math.sqrt(lengthSq) };
-}
-
 // ============================================================================
-// GROUND: ROUGHNESS
-// Layered noise that depends only on world position,
-// so every chunk and every detail level agrees on the same bumps.
+// GROUND: DETAIL
+// Adds everything smaller than the curves: steps, rock layers, crags and bumps.
+// It depends only on world position and the numbers spread from the curves,
+// so every chunk and every detail level agrees on the same ground.
 // ============================================================================
 
 /** Repeatable random value from -1 to 1 for a whole-number grid corner. @param {number} x @param {number} z */
@@ -477,9 +505,8 @@ function valueNoise(x, z) {
   );
 }
 
-/** Bump height in metres. @param {number} x @param {number} z @param {number} roughness 0-1 */
+/** Soft bumps, in metres. @param {number} x @param {number} z @param {number} roughness 0-1 */
 function roughenHeight(x, z, roughness) {
-  if (roughness <= 0) return 0;
   let height = 0;
   let strength = 0.5;
   let scale = 1 / TERRAIN.roughScale;
@@ -492,83 +519,190 @@ function roughenHeight(x, z, roughness) {
   return height * roughness * TERRAIN.maxRoughHeight;
 }
 
+/** Sharp crests with hollows between them, in metres. @param {number} x @param {number} z @param {number} rockiness 0-1 */
+function cragHeight(x, z, rockiness) {
+  const scale = 1 / ROCK.scale;
+  const large = 1 - Math.abs(valueNoise(x * scale + 11.3, z * scale - 57.1)) * 2;
+  const small = 1 - Math.abs(valueNoise(x * scale * 2.7 - 83.9, z * scale * 2.7 + 23.5)) * 2;
+  return (large * 0.7 + small * 0.3) * rockiness * ROCK.maxHeight;
+}
+
+/** Turns an even slope into flat treads and steep risers.
+ * @param {number} height @param {{ stepHeight: number, flatness: number }} profile */
+function stepHeightAt(height, { stepHeight, flatness }) {
+  const steps = height / stepHeight;
+  const whole = Math.floor(steps);
+  const part = steps - whole;
+  const riser = smooth(clamp((part - 0.5) / STEP_RISER + 0.5, 0, 1));
+  return (whole + lerp(part, riser, flatness)) * stepHeight;
+}
+
+/** Rock layers, bottom to top, repeating forever. A hard layer wears back slowly, so it stands as a small cliff;
+ * the soft ones between them become gentle ledges. `from` and `size` are the layer's share of an even slope,
+ * `bottom` and `thickness` are where it really ends up. Both columns add up to the same total. */
+const LAYERS = (() => {
+  const total = STRATA.layers.reduce((sum, layer) => sum + layer.thickness, 0);
+  const worn = STRATA.layers.map((layer) => layer.thickness * (1 - layer.hardness));
+  const wornTotal = worn.reduce((sum, size) => sum + size, 0);
+  let from = 0;
+  let bottom = 0;
+  return STRATA.layers.map(({ thickness, shade }, i) => {
+    const layer = { from, size: (worn[i] / wornTotal) * total, bottom, thickness, shade };
+    from += layer.size;
+    bottom += thickness;
+    return layer;
+  });
+})();
+const LAYERS_TOTAL = LAYERS.reduce((sum, layer) => sum + layer.thickness, 0);
+
+/** Layers are not perfectly level: they rise and sink slowly across the land. @param {number} x @param {number} z */
+const layerDrift = (x, z) => valueNoise(x / STRATA.driftScale + 5.5, z / STRATA.driftScale - 8.2) * STRATA.drift;
+
+/** How far wear moves a height up or down, at full strength. @param {number} height above the drifting layers */
+function wearLayers(height) {
+  const inside = height - Math.floor(height / LAYERS_TOTAL) * LAYERS_TOTAL;
+  let i = LAYERS.length - 1;
+  while (i > 0 && inside < LAYERS[i].from) i--;
+  const { from, size, bottom, thickness } = LAYERS[i];
+  return bottom + ((inside - from) / size) * thickness - inside;
+}
+
+/** Brightness of the layer that shows at a height. @param {number} height above the drifting layers */
+function shadeLayer(height) {
+  const inside = height - Math.floor(height / LAYERS_TOTAL) * LAYERS_TOTAL;
+  let i = LAYERS.length - 1;
+  while (i > 0 && inside < LAYERS[i].bottom) i--;
+  return LAYERS[i].shade;
+}
+
+/** Final height of a spot. @param {number} x @param {number} z @param {number} height from the curves
+ * @param {Float32Array} traits @param {number} at where this spot's traits start */
+function addDetail(x, z, height, traits, at) {
+  STEP_PROFILES.forEach((profile, i) => {
+    const share = traits[at + TRAIT.steps + i];
+    if (share > 0.01) height += (stepHeightAt(height, profile) - height) * share;
+  });
+  const rockiness = traits[at + TRAIT.rockiness];
+  if (rockiness > 0.01) height += cragHeight(x, z, rockiness);
+  const strata = traits[at + TRAIT.strata];
+  if (strata > 0.01) height += wearLayers(height - layerDrift(x, z)) * strata;
+  const roughness = traits[at + TRAIT.roughness];
+  if (roughness > 0) height += roughenHeight(x, z, roughness);
+  return height;
+}
+
+/** Final colour of a spot. Bare rock and its layers only show where the ground is steep.
+ * @param {number} x @param {number} z @param {number} height @param {number} upward slope: 1 = level ground, 0 = a wall
+ * @param {Float32Array} traits @param {number} at where this spot's traits start @param {Float32Array} colors @param {number} to */
+function paintGround(x, z, height, upward, traits, at, colors, to) {
+  const rockiness = traits[at + TRAIT.rockiness];
+  const strata = traits[at + TRAIT.strata];
+  let bare = 0;
+  let shade = 1;
+  if (rockiness > 0.01 || strata > 0.01) {
+    const steep = smooth(clamp((1 - upward - ROCK.bareFrom) / (ROCK.bareTo - ROCK.bareFrom), 0, 1));
+    bare = steep * Math.max(rockiness, strata);
+    if (strata > 0.01) shade = lerp(1, shadeLayer(height - layerDrift(x, z)), strata * steep);
+  }
+  for (let c = 0; c < 3; c++) colors[to + c] = lerp(traits[at + TRAIT.color + c], ROCK_COLOR[c], bare) * shade;
+}
+
 // ============================================================================
 // GROUND: BETWEEN CURVES
 // Fills the space between curves for one block of land.
 // Each curve holds the ground at its own height, and the values spread out from it like heat.
 // The result slopes evenly between curves and never rises above or dips below them.
+// Heights use the finest grid. Everything else changes slowly, so it stops one grid earlier.
 // ============================================================================
 
-const FIELD_CHANNELS = 5; // height, roughness, red, green, blue
 // Big shapes settle on small coarse grids, where passes are cheap. Finer grids only polish.
 const SOLVE_STEPS = [
-  { coarseness: 8, passes: 120 },
-  { coarseness: 4, passes: 60 },
-  { coarseness: 2, passes: 24 },
-  { coarseness: 1, passes: 6 },
+  { coarseness: 8, passes: 120, traitPasses: 50 },
+  { coarseness: 4, passes: 60, traitPasses: 16 },
+  { coarseness: 2, passes: 24, traitPasses: 6 },
+  { coarseness: 1, passes: 6, traitPasses: 0 },
 ];
+const TRAIT_COARSENESS = 2; // the last grid used for traits. They need fewer passes too: nobody sees a colour that is 1% off
 const OVER_RELAX = 1.75; // pushes each step a bit further, so it settles sooner
 const HOLD_STRENGTH = 24; // how firmly a curve pins the ground
+
+/** One number for every grid spot. @typedef {Float32Array} Plane */
+/** heights has one plane; traits has one per trait, on a coarser grid. A single number means "the same everywhere".
+ * @typedef {{ heights: Plane, traits: Plane[] }} Field */
+
+const HEIGHT_SIDE = (TERRAIN.fieldBlock * 2) / TERRAIN.fieldSpacing + 1;
+const TRAIT_SPACING = TERRAIN.fieldSpacing * TRAIT_COARSENESS;
+const TRAIT_SIDE = (TERRAIN.fieldBlock * 2) / TRAIT_SPACING + 1;
+
+/** Open land, used where no curve is near. @type {Field} */
+const OPEN_FIELD = {
+  heights: new Float32Array(HEIGHT_SIDE ** 2).fill(TERRAIN.base.height),
+  traits: BASE_TRAITS.map((value) => new Float32Array(TRAIT_SIDE ** 2).fill(value)),
+};
 
 /**
  * @param {CurvePiece[]} pieces curves near this block
  * @param {number} centreX @param {number} centreZ @param {number} halfSize metres
+ * @returns {Field}
  */
 function solveField(pieces, centreX, centreZ, halfSize) {
-  /** @type {Float32Array | null} */
-  let values = null;
+  if (!pieces.length) return OPEN_FIELD;
+  const base = [TERRAIN.base.height, ...BASE_TRAITS];
+  // A trait that is the same on every curve and in open land needs no spreading. Most blocks have several.
+  const varies = base.map((value, c) => c === 0 || pieces.some((piece) => piece.traits[c - 1] !== value));
+  /** @type {Plane[]} */
+  let planes = [];
   let side = 0;
-  for (const { coarseness, passes } of SOLVE_STEPS) {
+  /** @type {Plane[]} */
+  let traits = [];
+  for (const { coarseness, passes, traitPasses } of SOLVE_STEPS) {
     const spacing = TERRAIN.fieldSpacing * coarseness;
     const nextSide = (halfSize * 2) / spacing + 1;
-    values = values ? refineGrid(values, side, nextSide) : fillWithBase(nextSide);
+    const channels = coarseness >= TRAIT_COARSENESS ? base.length : 1;
+    planes = Array.from({ length: channels }, (_, c) =>
+      side && varies[c] ? refinePlane(planes[c], side, nextSide) : new Float32Array(nextSide * nextSide).fill(base[c]));
     side = nextSide;
-    const holds = holdCurves(pieces, centreX - halfSize, centreZ - halfSize, spacing, side);
-    spreadValues(values, holds, side, passes, (spacing / TERRAIN.baseDistance) ** 2);
+    const holds = holdCurves(pieces, varies.slice(0, channels), centreX - halfSize, centreZ - halfSize, spacing, side);
+    const basePull = (spacing / TERRAIN.baseDistance) ** 2;
+    const share = holds.strength.map((hold) => OVER_RELAX / (4 + hold + basePull));
+    planes.forEach((plane, c) => {
+      if (varies[c]) spreadPlane(plane, share, holds.strength, holds.targets[c], basePull * base[c], side, c ? traitPasses : passes);
+    });
+    if (coarseness === TRAIT_COARSENESS) traits = planes.slice(1);
   }
-  return { values: /** @type {Float32Array} */ (values), side };
-}
-
-const baseValues = () => [TERRAIN.base.height, TERRAIN.base.roughness, ...TERRAIN.base.color];
-
-/** @param {number} side */
-function fillWithBase(side) {
-  const base = baseValues();
-  return new Float32Array(side * side * FIELD_CHANNELS).map((_, i) => base[i % FIELD_CHANNELS]);
+  return { heights: planes[0], traits };
 }
 
 /** Doubles the grid detail, averaging the new in-between spots.
- * @param {Float32Array} values @param {number} side @param {number} nextSide */
-function refineGrid(values, side, nextSide) {
-  const next = new Float32Array(nextSide * nextSide * FIELD_CHANNELS);
+ * @param {Plane} plane @param {number} side @param {number} nextSide */
+function refinePlane(plane, side, nextSide) {
+  const next = new Float32Array(nextSide * nextSide);
   for (let row = 0; row < nextSide; row++) {
+    const top = (row >> 1) * side;
+    const bottom = ((row + 1) >> 1) * side;
     for (let column = 0; column < nextSide; column++) {
-      const top = (row >> 1) * side;
-      const bottom = ((row + 1) >> 1) * side;
       const left = column >> 1;
       const right = (column + 1) >> 1;
-      for (let c = 0; c < FIELD_CHANNELS; c++) {
-        next[(row * nextSide + column) * FIELD_CHANNELS + c] =
-          (values[(top + left) * FIELD_CHANNELS + c] + values[(top + right) * FIELD_CHANNELS + c] +
-            values[(bottom + left) * FIELD_CHANNELS + c] + values[(bottom + right) * FIELD_CHANNELS + c]) / 4;
-      }
+      next[row * nextSide + column] = (plane[top + left] + plane[top + right] + plane[bottom + left] + plane[bottom + right]) / 4;
     }
   }
   return next;
 }
 
 /** Finds the grid spots beside a curve, and the value each is held at. Crossing curves are averaged.
- * @param {CurvePiece[]} pieces @param {number} startX @param {number} startZ @param {number} spacing @param {number} side */
-function holdCurves(pieces, startX, startZ, spacing, side) {
+ * @param {CurvePiece[]} pieces @param {boolean[]} varies which values to collect: height first, then the traits
+ * @param {number} startX @param {number} startZ @param {number} spacing @param {number} side */
+function holdCurves(pieces, varies, startX, startZ, spacing, side) {
   const strength = new Float32Array(side * side);
   const totals = new Float32Array(side * side);
-  const targets = new Float32Array(side * side * FIELD_CHANNELS);
+  const targets = varies.map((needed) => new Float32Array(needed ? side * side : 0));
+  const wanted = varies.flatMap((needed, c) => (needed && c > 0 ? [c] : []));
   const reach = spacing * 1.5;
-  for (const piece of pieces) {
-    const ax = piece.ax - startX;
-    const az = piece.az - startZ;
-    const alongX = piece.bx - piece.ax;
-    const alongZ = piece.bz - piece.az;
+  for (const { ax: worldX, az: worldZ, ay, bx, bz, by, traits } of pieces) {
+    const ax = worldX - startX;
+    const az = worldZ - startZ;
+    const alongX = bx - worldX;
+    const alongZ = bz - worldZ;
     const lengthSq = alongX * alongX + alongZ * alongZ || 1;
     const firstColumn = Math.max(0, Math.ceil((Math.min(ax, ax + alongX) - reach) / spacing));
     const lastColumn = Math.min(side - 1, Math.floor((Math.max(ax, ax + alongX) + reach) / spacing));
@@ -579,49 +713,46 @@ function holdCurves(pieces, startX, startZ, spacing, side) {
         const x = column * spacing - ax;
         const z = row * spacing - az;
         const t = Math.max(0, Math.min(1, (x * alongX + z * alongZ) / lengthSq));
-        const distance = Math.hypot(x - alongX * t, z - alongZ * t);
+        const distance = Math.sqrt((x - alongX * t) ** 2 + (z - alongZ * t) ** 2);
         if (distance >= reach) continue;
         const weight = (1 - distance / reach) ** 2;
         const spot = row * side + column;
-        strength[spot] = Math.max(strength[spot], weight);
+        if (weight > strength[spot]) strength[spot] = weight;
         totals[spot] += weight;
-        targets[spot * FIELD_CHANNELS] += (piece.ay + (piece.by - piece.ay) * t) * weight;
-        targets[spot * FIELD_CHANNELS + 1] += piece.roughness * weight;
-        for (let c = 0; c < 3; c++) targets[spot * FIELD_CHANNELS + 2 + c] += piece.color[c] * weight;
+        targets[0][spot] += (ay + (by - ay) * t) * weight;
+        for (const c of wanted) targets[c][spot] += traits[c - 1] * weight;
       }
     }
   }
   for (let spot = 0; spot < totals.length; spot++) {
     if (!totals[spot]) continue;
     strength[spot] *= HOLD_STRENGTH;
-    for (let c = 0; c < FIELD_CHANNELS; c++) targets[spot * FIELD_CHANNELS + c] /= totals[spot];
+    targets[0][spot] /= totals[spot];
+    for (const c of wanted) targets[c][spot] /= totals[spot];
   }
   return { strength, targets };
 }
 
-/** Repeatedly moves every spot towards the average of its 4 neighbours, its curve, and (very weakly) open desert.
- * @param {Float32Array} values @param {{ strength: Float32Array, targets: Float32Array }} holds
- * @param {number} side @param {number} passes @param {number} basePull */
-function spreadValues(values, { strength, targets }, side, passes, basePull) {
-  const base = baseValues();
+/** Repeatedly moves every spot towards the average of its 4 neighbours, its curve, and (very weakly) open land.
+ * This is the busiest loop of the whole generator, so it is written for speed.
+ * @param {Plane} plane @param {Float32Array} share @param {Float32Array} strength @param {Float32Array} targets
+ * @param {number} basePush pull towards open land, times its value @param {number} side @param {number} passes */
+function spreadPlane(plane, share, strength, targets, basePush, side, passes) {
   const last = side - 1;
+  const push = new Float32Array(plane.length);
+  for (let spot = 0; spot < push.length; spot++) push[spot] = strength[spot] * targets[spot] + basePush;
   for (let pass = 0; pass < passes; pass++) {
     for (let row = 0; row < side; row++) {
-      const above = (row > 0 ? -side : side) * FIELD_CHANNELS; // borders mirror inwards
-      const below = (row < last ? side : -side) * FIELD_CHANNELS;
-      for (let column = 0; column < side; column++) {
-        const left = (column > 0 ? -1 : 1) * FIELD_CHANNELS;
-        const right = (column < last ? 1 : -1) * FIELD_CHANNELS;
-        const spot = row * side + column;
-        const hold = strength[spot];
-        const share = OVER_RELAX / (4 + hold + basePull);
-        for (let c = 0; c < FIELD_CHANNELS; c++) {
-          const at = spot * FIELD_CHANNELS + c;
-          const pull = values[at + above] + values[at + below] + values[at + left] + values[at + right] +
-            hold * targets[at] + basePull * base[c];
-          values[at] += pull * share - values[at] * OVER_RELAX;
-        }
+      const start = row * side;
+      const above = row > 0 ? -side : side; // borders mirror inwards
+      const below = row < last ? side : -side;
+      let left = plane[start + 1];
+      for (let spot = start; spot < start + last; spot++) {
+        const pull = plane[spot + above] + plane[spot + below] + left + plane[spot + 1] + push[spot];
+        left = plane[spot] += pull * share[spot] - plane[spot] * OVER_RELAX;
       }
+      const end = start + last;
+      plane[end] += (plane[end + above] + plane[end + below] + left * 2 + push[end]) * share[end] - plane[end] * OVER_RELAX;
     }
   }
 }
@@ -632,10 +763,8 @@ function spreadValues(values, { strength, targets }, side, passes, basePull) {
 // Overlapping field blocks are cross-faded, so there is no visible border between them.
 // ============================================================================
 
-/** @typedef {{ height: number, roughness: number, r: number, g: number, b: number }} GroundSample */
-
 const BLOCK = TERRAIN.fieldBlock; // distance between block centres; each block reaches this far each way
-const MAX_BLOCKS = 72; // a 3 x 3 chunk area needs 49; finished blocks kept in memory, about 0.33 MB each
+const MAX_BLOCKS = 72; // a 3 x 3 chunk area needs 49; finished blocks kept in memory, about 0.2 MB each
 
 /** How far past a position the sampler may look for curves: two blocks, plus the reach of the coarsest grid. */
 export const FIELD_MARGIN = BLOCK * 2 + TERRAIN.fieldSpacing * SOLVE_STEPS[0].coarseness * 1.5;
@@ -643,59 +772,107 @@ export const FIELD_MARGIN = BLOCK * 2 + TERRAIN.fieldSpacing * SOLVE_STEPS[0].co
 /** @param {(centreX: number, centreZ: number, halfSize: number) => CurvePiece[]} findPieces curves that touch a square,
  * always in the same order, so every worker gets exactly the same ground */
 export function createTerrainSampler(findPieces) {
-  /** @type {Map<string, ReturnType<typeof solveField>>} */
+  /** @type {Map<string, Field>} */
   const blocks = new Map();
 
   /** @param {number} blockX @param {number} blockZ */
   function getBlock(blockX, blockZ) {
     const key = gridKey(blockX, blockZ);
     let block = blocks.get(key);
-    if (block) return block;
-    const [centreX, centreZ] = [blockX * BLOCK, blockZ * BLOCK];
-    block = solveField(findPieces(centreX, centreZ, FIELD_MARGIN - BLOCK), centreX, centreZ, BLOCK);
-    if (blocks.size >= MAX_BLOCKS) blocks.delete(/** @type {string} */ (blocks.keys().next().value)); // drop the oldest
+    if (block) blocks.delete(key); // moves it to the end of the line
+    else {
+      const [centreX, centreZ] = [blockX * BLOCK, blockZ * BLOCK];
+      block = solveField(findPieces(centreX, centreZ, FIELD_MARGIN - BLOCK), centreX, centreZ, BLOCK);
+      if (blocks.size >= MAX_BLOCKS) blocks.delete(/** @type {string} */ (blocks.keys().next().value)); // drop the one unused longest
+    }
     blocks.set(key, block);
     return block;
   }
 
-  const mix = new Float64Array(FIELD_CHANNELS);
-
-  /** @param {number} x @param {number} z @param {GroundSample} [out] @returns {GroundSample} */
-  function sampleGround(x, z, out = { height: 0, roughness: 0, r: 0, g: 0, b: 0 }) {
-    const blockX = Math.floor(x / BLOCK);
-    const blockZ = Math.floor(z / BLOCK);
-    const fadeX = smooth(x / BLOCK - blockX);
-    const fadeZ = smooth(z / BLOCK - blockZ);
-    mix.fill(0);
-    for (let corner = 0; corner < 4; corner++) {
-      const right = corner & 1;
-      const down = corner >> 1;
-      const share = (right ? fadeX : 1 - fadeX) * (down ? fadeZ : 1 - fadeZ);
-      if (share <= 0) continue;
-      const { values, side } = getBlock(blockX + right, blockZ + down);
-      const column = (x - (blockX + right - 1) * BLOCK) / TERRAIN.fieldSpacing;
-      const row = (z - (blockZ + down - 1) * BLOCK) / TERRAIN.fieldSpacing;
-      const left = Math.min(Math.floor(column), side - 2);
-      const top = Math.min(Math.floor(row), side - 2);
-      const u = column - left;
-      const v = row - top;
-      const at = (top * side + left) * FIELD_CHANNELS;
-      const below = at + side * FIELD_CHANNELS;
-      for (let c = 0; c < FIELD_CHANNELS; c++) {
-        mix[c] += share * (
-          (values[at + c] * (1 - u) + values[at + FIELD_CHANNELS + c] * u) * (1 - v) +
-          (values[below + c] * (1 - u) + values[below + FIELD_CHANNELS + c] * u) * v);
+  /**
+   * Fades the blocks into one sheet that covers a grid. The sheet's spots are the blocks' own spots,
+   * so nothing has to be interpolated here.
+   * @param {Grid} grid @param {number} spacing of the sheet: that of the planes
+   * @param {number} blockSide spots along one side of a block's planes @param {(field: Field) => Plane[]} getPlanes
+   */
+  function joinBlocks({ side, spacing: step, startX, startZ }, spacing, blockSide, getPlanes) {
+    const first = { column: Math.floor(startX / spacing), row: Math.floor(startZ / spacing) };
+    const width = Math.floor((startX + (side - 1) * step) / spacing) - first.column + 2;
+    const depth = Math.floor((startZ + (side - 1) * step) / spacing) - first.row + 2;
+    const perBlock = BLOCK / spacing;
+    /** @type {Plane[]} */
+    const sheet = [];
+    for (let blockZ = Math.floor(first.row / perBlock); blockZ * perBlock < first.row + depth + perBlock; blockZ++) {
+      for (let blockX = Math.floor(first.column / perBlock); blockX * perBlock < first.column + width + perBlock; blockX++) {
+        // Where the block starts on the sheet. It fades from 1 at its centre to 0 at the centres of its neighbours.
+        const left = (blockX - 1) * perBlock - first.column;
+        const top = (blockZ - 1) * perBlock - first.row;
+        const [firstColumn, lastColumn] = [Math.max(0, left + 1), Math.min(width, left + blockSide - 1) - 1];
+        const [firstRow, lastRow] = [Math.max(0, top + 1), Math.min(depth, top + blockSide - 1) - 1];
+        if (firstColumn > lastColumn || firstRow > lastRow) continue;
+        getPlanes(getBlock(blockX, blockZ)).forEach((plane, c) => {
+          const joined = (sheet[c] ??= new Float32Array(width * depth));
+          for (let row = firstRow; row <= lastRow; row++) {
+            const shareZ = smooth(1 - Math.abs((row - top) / perBlock - 1));
+            const from = (row - top) * blockSide - left;
+            for (let column = firstColumn; column <= lastColumn; column++) {
+              joined[row * width + column] += plane[from + column] * shareZ * smooth(1 - Math.abs((column - left) / perBlock - 1));
+            }
+          }
+        });
       }
     }
-    out.roughness = mix[1];
-    out.r = mix[2];
-    out.g = mix[3];
-    out.b = mix[4];
-    out.height = mix[0] + roughenHeight(x, z, out.roughness);
+    return { sheet, width, first };
+  }
+
+  /** Spreads one property of the joined blocks over a grid. @param {Grid} grid @param {number} spacing @param {number} blockSide
+   * @param {(field: Field) => Plane[]} getPlanes @param {number} count how many planes there are
+   * @returns {Float32Array} `count` numbers per grid spot */
+  function readField(grid, spacing, blockSide, getPlanes, count) {
+    const { side, spacing: step, startX, startZ } = grid;
+    const { sheet, width, first } = joinBlocks(grid, spacing, blockSide, getPlanes);
+    const out = new Float32Array(side * side * count);
+    for (let row = 0; row < side; row++) {
+      const placeZ = (startZ + row * step) / spacing - first.row;
+      const top = Math.floor(placeZ);
+      const v = placeZ - top;
+      for (let column = 0; column < side; column++) {
+        const placeX = (startX + column * step) / spacing - first.column;
+        const left = Math.floor(placeX);
+        const u = placeX - left;
+        const at = top * width + left;
+        const to = (row * side + column) * count;
+        for (let c = 0; c < count; c++) {
+          const plane = sheet[c];
+          out[to + c] = (plane[at] * (1 - u) + plane[at + 1] * u) * (1 - v) + (plane[at + width] * (1 - u) + plane[at + width + 1] * u) * v;
+        }
+      }
+    }
     return out;
   }
 
-  return { sampleGround };
+  /**
+   * Samples a whole square grid at once. This is much faster than asking spot by spot.
+   * @param {Grid} grid
+   * @returns {{ heights: Float32Array, traits: Float32Array }} traits: TRAIT_COUNT numbers per spot
+   */
+  function sampleGrid(grid) {
+    const { side, spacing, startX, startZ } = grid;
+    const heights = readField(grid, TERRAIN.fieldSpacing, HEIGHT_SIDE, (field) => [field.heights], 1);
+    const traits = readField(grid, TRAIT_SPACING, TRAIT_SIDE, (field) => field.traits, TRAIT_COUNT);
+    for (let spot = 0; spot < heights.length; spot++) {
+      const x = startX + (spot % side) * spacing;
+      const z = startZ + Math.floor(spot / side) * spacing;
+      heights[spot] = addDetail(x, z, heights[spot], traits, spot * TRAIT_COUNT);
+    }
+    return { heights, traits };
+  }
+
+  return {
+    sampleGrid,
+    /** Height of one spot. @param {number} x @param {number} z */
+    sampleHeight: (x, z) => sampleGrid({ side: 1, spacing: 1, startX: x, startZ: z }).heights[0],
+  };
 }
 
 // ============================================================================
@@ -744,10 +921,9 @@ function buildTiles(sampler, shapes, chunkX, chunkZ) {
   const side = CHUNK.size / spacing + 3;
   const startX = chunkX * CHUNK.size - half - spacing;
   const startZ = chunkZ * CHUNK.size - half - spacing;
-  const ground = Array.from({ length: side * side }, (_, spot) =>
-    sampler.sampleGround(startX + (spot % side) * spacing, startZ + Math.floor(spot / side) * spacing));
-  const heights = Float32Array.from(ground, (sample) => sample.height);
-  const fit = fitGround(shapes, heights, { side, spacing, startX, startZ });
+  const grid = { side, spacing, startX, startZ };
+  const { heights, traits } = sampler.sampleGrid(grid);
+  const fit = fitGround(shapes, heights, grid);
 
   return Array.from({ length: CHUNK.tilesPerSide ** 2 }, (_, tile) => {
     const firstColumn = (tile % CHUNK.tilesPerSide) * TILE_QUADS;
@@ -764,13 +940,17 @@ function buildTiles(sampler, shapes, chunkX, chunkZ) {
       const row = firstRow + Math.floor(vertex / TILE_SIDE);
       const spot = (row + 1) * side + column + 1;
       const height = heights[spot];
-      const { r, g, b } = ground[spot];
       const slopeX = heights[spot - 1] - heights[spot + 1];
       const slopeZ = heights[spot - side] - heights[spot + side];
       const length = Math.hypot(slopeX, 2 * spacing, slopeZ);
-      positions.set([column * spacing - half, height, row * spacing - half], vertex * 3);
-      normals.set([slopeX / length, (2 * spacing) / length, slopeZ / length], vertex * 3);
-      colors.set([r, g, b], vertex * 3);
+      const at = vertex * 3;
+      positions[at] = column * spacing - half;
+      positions[at + 1] = height;
+      positions[at + 2] = row * spacing - half;
+      normals[at] = slopeX / length;
+      normals[at + 1] = (2 * spacing) / length;
+      normals[at + 2] = slopeZ / length;
+      paintGround(startX + (column + 1) * spacing, startZ + (row + 1) * spacing, height, normals[at + 1], traits, spot * TRAIT_COUNT, colors, at);
       inside[vertex] = fit.inside[spot];
       if (fit.steep[spot]) keepDetail = true;
       lowest = Math.min(lowest, height);

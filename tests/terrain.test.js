@@ -1,7 +1,7 @@
 // Terrain tests: packing, curves, chunk borders. Run with: npm test
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DETAIL_LEVELS, TERRAIN } from '../script/config.js';
+import { DETAIL_LEVELS, PROFILES, TERRAIN } from '../script/config.js';
 import { buildChunkShape, buildCurves, buildTileIndex, createTerrainSampler, loadTerrain, readTileHeight, sampleLink, TILE_QUADS } from '../script/proceduralGenerator.js';
 import { linkTo, openTerrain, REGION_SIZE } from '../script/terrainDecompresser.js';
 import { joinSources, packTerrain, readSource } from '../tools/compilePoints.js';
@@ -38,6 +38,17 @@ test('packing keeps positions, order and shared looks', async () => {
   assert.deepEqual(curves.map((curve) => curve.points.map(place)), [points.map(place), [place(points[0])]]);
   assert.deepEqual(curves[0].points.map((point) => point.links), [[1], [0, 2], [1]]);
   assert.deepEqual(curves[0].points[1].color, [200, 0, 0]);
+});
+
+test('optional looks survive packing, and cost nothing when unused', async () => {
+  const pack = (/** @type {object} */ look) =>
+    packTerrain({ curves: [{ points: [{ ...makePoint(1, 2, 3, []), ...look }] }], styles: [], shapes: [] });
+  const [{ curves: [{ points: [point] }] }] = await readAll(await pack({ profile: 3, rockiness: 0.6, strata: 0.2 }));
+  assert.deepEqual([point.profile, point.rockiness, point.strata], [3, 0.6, 0.2]);
+  const [{ curves: [{ points: [bare] }] }] = await readAll(await pack({ profile: 0, rockiness: 0, strata: 0 }));
+  assert.ok(!('profile' in bare) && !('rockiness' in bare) && !('strata' in bare));
+  await assert.rejects(pack({ profile: 99 }), /no profile 99/);
+  await assert.rejects(pack({ strata: 2 }), /between 0 and 1/);
 });
 
 test('lines cut at region borders bend exactly like the whole line', async () => {
@@ -87,9 +98,9 @@ test('averaged curves pass through their points without kinks', () => {
 });
 
 test('ground has no sudden steps, even under a cliff', () => {
-  let previous = sampler.sampleGround(-4000, 77).height;
+  let previous = sampler.sampleHeight(-4000, 77);
   for (let x = -4000; x <= 4000; x += 0.5) {
-    const { height } = sampler.sampleGround(x, 77);
+    const height = sampler.sampleHeight(x, 77);
     assert.ok(Number.isFinite(height) && Math.abs(height - previous) < 1.5, `step at x=${x}`);
     previous = height;
   }
@@ -140,8 +151,8 @@ test('every mix of detail levels joins without gaps, overlaps or flipped triangl
 
 test('ground far outside the drawn area is plain desert', async () => {
   await terrain.prepare(4e6, -4e6, 10);
-  const far = sampler.sampleGround(4e6, -4e6);
-  assert.ok(Math.abs(far.height - TERRAIN.base.height) <= TERRAIN.maxRoughHeight);
+  const far = sampler.sampleHeight(4e6, -4e6);
+  assert.ok(Math.abs(far - TERRAIN.base.height) <= TERRAIN.maxRoughHeight);
 });
 
 test('ground between two curves slopes evenly, with no rims or dips', () => {
@@ -151,11 +162,47 @@ test('ground between two curves slopes evenly, with no rims or dips', () => {
   const slope = createTerrainSampler(() => pieces);
   let previous = -1;
   for (let x = -376; x <= 376; x += 16) {
-    const { height } = slope.sampleGround(x, 40);
+    const height = slope.sampleHeight(x, 40);
     assert.ok(height > previous, `dips at x=${x}`);
     assert.ok(Math.abs(height - (x + 400) * 0.1) < 4, `uneven at x=${x}: ${height}`);
     previous = height;
   }
+});
+
+/** Heights along a line that climbs evenly from 0 to 200 m between two curves with the same look. @param {object} look */
+function climbSlope(look) {
+  const line = (/** @type {number} */ x, /** @type {number} */ y) =>
+    ({ points: [-1500, 0, 1500].map((z, i) => ({ ...makePoint(x, z, y, linkTo(i, 3, false)), roughness: 0, ...look })), first: 0, last: 2 });
+  const pieces = buildCurves([line(-400, 0), line(400, 200)]);
+  const slope = createTerrainSampler(() => pieces);
+  return Array.from({ length: 95 }, (_, i) => slope.sampleHeight(-376 + i * 8, 40));
+}
+
+test('profiles, strata and rockiness change the land, and only where asked', () => {
+  const plain = climbSlope({});
+  const steepest = (/** @type {number[]} */ heights) => Math.max(...heights.slice(1).map((height, i) => height - heights[i]));
+  const flatShare = (/** @type {number[]} */ heights) => heights.slice(1).filter((height, i) => Math.abs(height - heights[i]) < 0.8).length / 94;
+  const profileOf = (/** @type {string} */ name) => PROFILES.findIndex((profile) => profile.name === name);
+  assert.ok(flatShare(plain) < 0.02 && steepest(plain) < 3);
+  const cliffs = climbSlope({ profile: profileOf('cliffs') });
+  assert.ok(flatShare(cliffs) > 0.35, `treads: ${flatShare(cliffs)}`);
+  assert.ok(steepest(cliffs) > steepest(plain) * 2.5);
+  assert.ok(flatShare(climbSlope({ profile: profileOf('stepped') })) > 0.35);
+  const layered = climbSlope({ strata: 1 });
+  assert.ok(steepest(layered) > steepest(plain) * 1.6);
+  const all = { cliffs, layered, crags: climbSlope({ rockiness: 1 }) };
+  for (const [name, heights] of Object.entries(all)) {
+    assert.notDeepEqual(heights, plain);
+    // Detail may never drag the land away from its curves.
+    assert.ok(heights.every((height, i) => Math.abs(height - plain[i]) < 20), `${name} drifts`);
+  }
+  assert.deepEqual(climbSlope({ profile: profileOf('straight') }), plain, 'a straight profile changes lines, not land');
+});
+
+test('a straight profile gives sharp corners', () => {
+  const corner = [[0, 0], [100, 0], [100, 100]].map(([x, z], i) => ({ ...makePoint(x, z, 0, linkTo(i, 3, false)), profile: 1 }));
+  assert.deepEqual(sampleLink(corner, 0, 1, 0.5), [50, 0, 0]);
+  assert.deepEqual(sampleLink(corner, 1, 2, 0.5), [100, 50, 0]);
 });
 
 test('camera ground height matches the drawn triangles', async () => {

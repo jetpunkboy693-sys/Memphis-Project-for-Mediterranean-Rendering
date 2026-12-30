@@ -102,6 +102,24 @@ test('ground meets every shape at its rim', async () => {
   assert.ok(worst < 1, `ground misses a rim by ${worst.toFixed(2)} m`);
 });
 
+test('shapes leave the ground beyond their reach alone', async () => {
+  // Reaches that a 32-bit number cannot hold exactly, once squared, must not matter.
+  const flat = { points: [{ x: 0, z: 0, y: 40, color: [100, 90, 70], roughness: 0.4 }] };
+  const shape = { style: 0, closed: false, points: [makePoint(-300, -500), makePoint(-310, 40), makePoint(-290, 600)] };
+  const widths = [1.05, 1.15, 1.3, 1.85];
+  const plain = await buildChunkShape(await loadTerrain(await packTerrain({ curves: [flat], styles: [], shapes: [] })), 0, 0);
+  for (const width of widths) {
+    const shapes = [{ ...shape, points: shape.points.map((point) => ({ ...point, width })) }];
+    const built = await buildChunkShape(await loadTerrain(await packTerrain({ curves: [flat], styles: [style], shapes })), 0, 0);
+    const nearX = [0, 1]; // tile columns the shape can touch
+    built.tiles.forEach(({ inside }, i) => {
+      if (!nearX.includes(i % CHUNK.tilesPerSide)) assert.ok(inside.every((value) => value < 0), `tile ${i} at width ${width}`);
+    });
+    assert.ok(built.tiles.some(({ inside }) => inside.some((value) => value > 0)));
+  }
+  assert.ok(plain.tiles.every(({ inside }) => inside.every((value) => value < 0)));
+});
+
 test('standing on a shape gives its own height', () => {
   const positions = [0, 5, 0, 10, 7, 0, 0, 5, -10, 10, 7, -10];
   assert.equal(readPartHeight(positions, [0, 1, 3, 3, 2, 0], 5, -5), 6);

@@ -28,7 +28,44 @@ export const TERRAIN = {
   roughScale: 640, // width of the largest bumps
   roughOctaves: 4,
   // Ground used far from every curve.
-  base: { height: 160, color: [0.44, 0.33, 0.2], roughness: 0.5 },
+  base: { height: 160, color: [176, 154, 123], roughness: 0.5 },
+};
+
+// How a curve and the land beside it run. The order is the number stored in terrain files: only ever add to the end.
+// straight: lines run straight from point to point. stepHeight: the land is cut into steps this high.
+// flatness: 0 = the steps don't show, 1 = perfectly flat treads.
+/** @type {{ name: string, straight?: boolean, stepHeight?: number, flatness?: number }[]} */
+export const PROFILES = [
+  { name: 'smooth' },
+  { name: 'straight', straight: true },
+  { name: 'stepped', stepHeight: 8, flatness: 0.95 },
+  { name: 'cliffs', stepHeight: 32, flatness: 0.8 },
+];
+export const STEP_RISER = 0.3; // how much of a step's width its steep part takes
+
+// Rockiness: sharp crags, and bare rock where the ground is steep.
+export const ROCK = {
+  maxHeight: 14, // metres, at rockiness = 1
+  scale: 110, // width of the largest crags
+  color: [150, 128, 98],
+  bareFrom: 0.03, // steepness where rock starts to show: 0 = level, 1 = a wall
+  bareTo: 0.16,
+};
+
+// Strata: rock layers, bottom to top, then repeating. Hard layers (hardness near 1) stand as small cliffs.
+// shade makes a layer lighter or darker.
+export const STRATA = {
+  layers: [
+    { thickness: 7, hardness: 0.2, shade: 0.86 },
+    { thickness: 5, hardness: 0.8, shade: 1.22 },
+    { thickness: 4, hardness: 0.1, shade: 0.74 },
+    { thickness: 9, hardness: 0.75, shade: 1.1 },
+    { thickness: 6, hardness: 0.15, shade: 0.9 },
+    { thickness: 3, hardness: 0.7, shade: 1.3 },
+    { thickness: 6, hardness: 0.25, shade: 0.8 },
+  ],
+  drift: 12, // metres the layers rise and sink across the land
+  driftScale: 1500,
 };
 
 export const SHAPE = {

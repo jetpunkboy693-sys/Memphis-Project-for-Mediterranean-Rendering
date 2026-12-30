@@ -22,10 +22,15 @@ export const SHAPE_COLUMNS = [['x', 1], ['z', 1], ['y', HEIGHT_STEP], ['width', 
 /** A curve's head number: these flags, then the grid number. */
 export const CURVE_FLAGS = { closed: 1, leadIn: 2, leadOut: 4, level: 8, ownLooks: 16, grid: 32 };
 
+/** Optional parts of a look. A look stores one bit for each, then only the ones it has. Only ever add to the end.
+ * @type {{ name: 'profile' | 'rockiness' | 'strata', scale: number }[]} */
+export const LOOK_EXTRAS = [{ name: 'profile', scale: 1 }, { name: 'rockiness', scale: 255 }, { name: 'strata', scale: 255 }];
+
 /**
  * How the land near a point looks. Many points share one look, so it is stored once.
- * color is 0-255 RGB; roughness is 0-1.
- * @typedef {{ color: number[], roughness: number }} Look
+ * color is 0-255 RGB. The rest is optional: roughness (soft bumps), rockiness (crags and bare rock) and
+ * strata (rock layers) go from 0 to 1. profile is a number from PROFILES in config.js: smooth, stepped and so on.
+ * @typedef {{ color: number[], roughness: number, profile?: number, rockiness?: number, strata?: number }} Look
  */
 /**
  * x, z, y are metres. links holds the (up to) 2 other points of the same line that this one touches.
@@ -41,9 +46,10 @@ export const CURVE_FLAGS = { closed: 1, leadIn: 2, leadOut: 4, level: 8, ownLook
  * A style is a cross-section, cut from left to right as you travel along the line.
  * edges: [metres across, height] pairs, left to right. The first and last are the rims, where the ground meets the shape.
  * textures: one texture number for each strip between two edges.
- * color and roughness describe the ground beside the shape. It stays level with the rim for `shoulder`
+ * The look describes the ground beside the shape. It stays level with the rim for `shoulder`
  * metres, then eases back to the natural ground over `blend` metres.
- * @typedef {{ edges: number[][], textures: number[], color: number[], roughness: number, shoulder: number, blend: number }} ShapeStyle
+ * A straight profile also makes the shape itself run straight from point to point.
+ * @typedef {Look & { edges: number[][], textures: number[], shoulder: number, blend: number }} ShapeStyle
  */
 /**
  * width stretches the cross-section sideways, depth stretches its heights; 1 = as drawn.
@@ -111,8 +117,13 @@ const inflate = async (bytes) => createReader(await pipeBytes(bytes, new Decompr
 
 /** @param {Reader} reader @returns {Look} */
 function readLook(reader) {
-  reader.readByte(); // extras: none yet
-  return { color: [reader.readByte(), reader.readByte(), reader.readByte()], roughness: reader.readByte() / 255 };
+  const extras = reader.readByte();
+  /** @type {Look} */
+  const look = { color: [reader.readByte(), reader.readByte(), reader.readByte()], roughness: reader.readByte() / 255 };
+  LOOK_EXTRAS.forEach(({ name, scale }, i) => {
+    if ((extras >> i) & 1) look[name] = reader.readByte() / scale;
+  });
+  return look;
 }
 
 /** @param {Reader} reader @returns {ShapeStyle} */
