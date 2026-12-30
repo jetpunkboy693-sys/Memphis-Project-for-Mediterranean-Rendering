@@ -1,31 +1,37 @@
 // Shape tests: packing, parts that join, and ground that meets the rim. Run with: npm test
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { CHUNK, DETAIL_LEVELS, SHAPE, TEXTURE_NAMES } from '../script/config.js';
-import { buildChunkShape, buildPartIndex, buildPartShape, findOwner, loadTerrain, packTerrain, readPartHeight, readTileHeight, TILE_SIZE, unpackTerrain } from '../script/proceduralGenerator.js';
+import { buildChunkShape, buildPartIndex, buildPartShape, findOwner, loadTerrain, readPartHeight, readTileHeight, TILE_SIZE } from '../script/proceduralGenerator.js';
+import { openTerrain } from '../script/terrainDecompresser.js';
+import { joinSources, packTerrain, readSource } from '../tools/compilePoints.js';
 
-const terrain = await loadTerrain(new Uint8Array(await readFile(new URL('../assets/terrain/prototypeArea.mpt', import.meta.url))));
+const terrain = await loadTerrain(await packTerrain(joinSources([await readSource(new URL('./prototypeArea.json', import.meta.url))])));
+await terrain.prepare(0, 0, 6000);
+const allShapes = terrain.findShapes(0, 0, 6000);
 const makePoint = (/** @type {number} */ x, /** @type {number} */ z) => ({ x, z, y: 4.25, width: 1.2, depth: 0.85 });
 const style = { edges: [[-9.5, 0], [0, -2.4], [9.5, 0.3]], textures: [1, 0], color: [120, 90, 60], roughness: 0.2, shoulder: 12, blend: 40 };
 
 test('packing keeps shapes and styles', async () => {
   const shapes = [{ style: 0, closed: true, points: [makePoint(0, 0), makePoint(90, -400000), makePoint(-300, 80)] }];
-  const result = await unpackTerrain(await packTerrain({ points: [], styles: [style], shapes }));
+  const packed = await openTerrain(await packTerrain({ curves: [], styles: [style], shapes }));
+  const [{ x, z }] = packed.regions;
+  const region = await packed.readRegion(x, z);
+  assert.ok(region);
   const round = (/** @type {unknown} */ value) => JSON.parse(JSON.stringify(value, (_, v) => (typeof v === 'number' ? Math.round(v * 100) / 100 : v)));
-  assert.deepEqual(round(result.shapes), shapes);
-  assert.deepEqual(round(result.styles), [style]);
+  assert.deepEqual(round(region.shapes.map(({ style: number, closed, points }) => ({ style: number, closed, points }))), shapes);
+  assert.deepEqual(round(packed.styles), [style]);
 });
 
 test('badly drawn styles are refused', async () => {
-  const pack = (/** @type {object} */ change) => packTerrain({ points: [], styles: [{ ...style, ...change }], shapes: [] });
+  const pack = (/** @type {object} */ change) => packTerrain({ curves: [], styles: [{ ...style, ...change }], shapes: [] });
   await assert.rejects(pack({ textures: [0] }), /one texture/);
   await assert.rejects(pack({ edges: [[0, 0], [-1, 0], [5, 0]] }), /left to right/);
 });
 
 test('every part joins the next one exactly, even across chunks', () => {
   let chunkCrossings = 0;
-  for (const shape of terrain.shapes) {
+  for (const shape of allShapes) {
     const rowSize = shape.style.textures.length * 2 * 3;
     const built = shape.parts.map((part) => {
       const owner = findOwner(part);
@@ -45,20 +51,20 @@ test('every part joins the next one exactly, even across chunks', () => {
 });
 
 test('each part is drawn by exactly one chunk', () => {
-  const total = terrain.shapes.reduce((sum, shape) => sum + shape.parts.length, 0);
+  const total = allShapes.reduce((sum, shape) => sum + shape.parts.length, 0);
   let drawn = 0;
   for (let z = -3; z <= 3; z++) for (let x = -1; x <= 1; x++) {
-    drawn += terrain.shapes.flatMap((shape) => shape.parts).filter((part) => {
+    drawn += allShapes.flatMap((shape) => shape.parts).filter((part) => {
       const owner = findOwner(part);
       return owner.chunkX === x && owner.chunkZ === z;
     }).length;
   }
   assert.equal(drawn, total);
-  assert.ok(terrain.shapes.every(({ style: { textures } }) => textures.every((texture) => texture < TEXTURE_NAMES.length)));
+  assert.ok(allShapes.every(({ style: { textures } }) => textures.every((texture) => texture < TEXTURE_NAMES.length)));
 });
 
 test('shape triangles face up and keep the shared end stations at every detail level', () => {
-  const shape = terrain.shapes[0];
+  const shape = allShapes[0];
   const { positions, strips } = buildPartShape(shape, shape.parts[10], 0, 0);
   for (const { stride } of DETAIL_LEVELS) {
     const index = buildPartIndex(strips, stride);
@@ -73,8 +79,8 @@ test('shape triangles face up and keep the shared end stations at every detail l
   }
 });
 
-test('ground meets every shape at its rim', () => {
-  const { tiles, parts } = buildChunkShape(terrain, 0, 0);
+test('ground meets every shape at its rim', async () => {
+  const { tiles, parts } = await buildChunkShape(terrain, 0, 0);
   const half = CHUNK.size / 2;
   let checked = 0;
   let worst = 0;

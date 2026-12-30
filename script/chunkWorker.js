@@ -11,7 +11,7 @@ self.onmessage = async ({ data }) => {
     return;
   }
   const { chunkX, chunkZ } = data;
-  const { tiles, parts } = buildChunkShape(await terrainReady, chunkX, chunkZ);
+  const { tiles, parts } = await buildChunkShape(await terrainReady, chunkX, chunkZ);
   // Hand the arrays over instead of copying them.
   const transfer = [...tiles, ...parts].flatMap((shape) =>
     Object.values(shape).flatMap((value) => (value instanceof Float32Array ? [value.buffer] : [])));

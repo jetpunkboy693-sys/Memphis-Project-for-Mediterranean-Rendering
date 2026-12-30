@@ -1,251 +1,14 @@
-// Procedural generator: turns a small terrain file into everything a chunk draws.
-// Order of work: read the file -> curves -> shapes -> ground -> chunks.
+// Procedural generator: turns terrain info into everything a chunk draws.
+// Order of work: curves -> shapes -> ground -> chunks. terrainDecompresser.js reads the file.
 // There is no three.js here, so it also runs in a background worker and in tests.
 import { CHUNK, SHAPE, TERRAIN, TEXTURE_SIZE } from './config.js';
 import { clamp, gridKey, lerp, smooth, toLinear } from './shorthands.js';
+import { linkTo, openTerrain, REGION_SIZE } from './terrainDecompresser.js';
 
-// ============================================================================
-// BYTES
-// Reads and writes whole numbers so that small values take only 1 byte.
-// ============================================================================
-
-/** @param {number[]} bytes @param {number} value */
-function writeUint(bytes, value) {
-  while (value >= 0x80) {
-    bytes.push((value % 0x80) | 0x80);
-    value = Math.floor(value / 0x80);
-  }
-  bytes.push(value);
-}
-
-/** @param {number[]} bytes @param {number} value */
-const writeInt = (bytes, value) => writeUint(bytes, value < 0 ? -value * 2 - 1 : value * 2);
-
-/** @param {Uint8Array} bytes */
-function createReader(bytes) {
-  let position = 0;
-  const readByte = () => {
-    if (position >= bytes.length) throw new Error('Terrain file ends too early');
-    return bytes[position++];
-  };
-  const readUint = () => {
-    let value = 0;
-    let scale = 1;
-    for (;;) {
-      const byte = readByte();
-      value += (byte & 0x7f) * scale;
-      if (byte < 0x80) return value;
-      scale *= 0x80;
-    }
-  };
-  const readInt = () => {
-    const value = readUint();
-    return value % 2 ? -(value + 1) / 2 : value / 2;
-  };
-  return { readByte, readUint, readInt };
-}
-
-/** Writes a list of numbers as differences from the one before, which stay small.
- * @param {number[]} bytes @param {number[]} values @param {number} step precision */
-function writeColumn(bytes, values, step) {
-  let previous = 0;
-  for (const value of values) {
-    const rounded = Math.round(value / step);
-    writeInt(bytes, rounded - previous);
-    previous = rounded;
-  }
-}
-
-/** @param {ReturnType<typeof createReader>} reader @param {number} count @param {number} step */
-function readColumn(reader, count, step) {
-  let value = 0;
-  return Array.from({ length: count }, () => (value += reader.readInt()) * step);
-}
-
-// ============================================================================
-// SHAPE FILE FORMAT
-// Packs shapes. A shape is a line of points plus a style, and many shapes can share a style.
-// ============================================================================
-
-/**
- * A style is a cross-section, cut from left to right as you travel along the line.
- * edges: [metres across, height] pairs, left to right. The first and last are the rims, where the ground meets the shape.
- * textures: one texture number for each strip between two edges.
- * color and roughness describe the ground beside the shape. It stays level with the rim for `shoulder`
- * metres, then eases back to the natural ground over `blend` metres.
- * @typedef {{ edges: number[][], textures: number[], color: number[], roughness: number, shoulder: number, blend: number }} ShapeStyle
- */
-/**
- * width stretches the cross-section sideways, depth stretches its heights; 1 = as drawn.
- * @typedef {{ x: number, z: number, y: number, width: number, depth: number }} ShapePoint
- */
-/** @typedef {{ style: number, closed: boolean, points: ShapePoint[] }} ShapeLine */
-
-const ACROSS_STEP = 0.25;
-const EDGE_HEIGHT_STEP = 0.1;
-/** Precision of each stored column. @type {[keyof ShapePoint, number][]} */
-const POINT_COLUMNS = [['x', 1], ['z', 1], ['y', 0.25], ['width', 0.05], ['depth', 0.05]];
-
-/** @param {number[]} bytes @param {ShapeStyle[]} styles @param {ShapeLine[]} shapes */
-function writeShapes(bytes, styles, shapes) {
-  writeUint(bytes, styles.length);
-  for (const { edges, textures, color, roughness, shoulder, blend } of styles) {
-    if (textures.length !== edges.length - 1) throw new Error('A style needs one texture between each pair of edges');
-    if (edges.some(([across], i) => i > 0 && across <= edges[i - 1][0])) throw new Error('Style edges must go from left to right');
-    writeUint(bytes, edges.length);
-    writeColumn(bytes, edges.map(([across]) => across), ACROSS_STEP);
-    writeColumn(bytes, edges.map(([, height]) => height), EDGE_HEIGHT_STEP);
-    textures.forEach((texture) => writeUint(bytes, texture));
-    bytes.push(...color, Math.round(roughness * 255));
-    writeUint(bytes, shoulder);
-    writeUint(bytes, blend);
-  }
-  writeUint(bytes, shapes.length);
-  for (const { style, closed, points } of shapes) {
-    if (points.length < (closed ? 3 : 2)) throw new Error('A shape needs more points');
-    writeUint(bytes, style * 2 + Number(closed));
-    writeUint(bytes, points.length);
-    for (const [name, step] of POINT_COLUMNS) writeColumn(bytes, points.map((point) => point[name]), step);
-  }
-}
-
-/** @param {ReturnType<typeof createReader>} reader */
-function readShapes(reader) {
-  const styles = Array.from({ length: reader.readUint() }, () => {
-    const count = reader.readUint();
-    const across = readColumn(reader, count, ACROSS_STEP);
-    const heights = readColumn(reader, count, EDGE_HEIGHT_STEP);
-    return {
-      edges: across.map((value, i) => [value, heights[i]]),
-      textures: Array.from({ length: count - 1 }, reader.readUint),
-      color: [reader.readByte(), reader.readByte(), reader.readByte()],
-      roughness: reader.readByte() / 255,
-      shoulder: reader.readUint(),
-      blend: reader.readUint(),
-    };
-  });
-  const shapes = Array.from({ length: reader.readUint() }, () => {
-    const head = reader.readUint();
-    const points = Array.from({ length: reader.readUint() }, () => ({ x: 0, z: 0, y: 0, width: 1, depth: 1 }));
-    for (const [name, step] of POINT_COLUMNS) {
-      readColumn(reader, points.length, step).forEach((value, i) => (points[i][name] = value));
-    }
-    return { style: Math.floor(head / 2), closed: head % 2 === 1, points };
-  });
-  return { styles, shapes };
-}
-
-// ============================================================================
-// TERRAIN FILE FORMAT
-// Packs terrain points and shapes into a tiny binary file, and unpacks them again.
-// Points with similar attributes share one group, so colour and roughness are stored once.
-// Everything else is stored as small differences from the previous point, then deflated.
-// ============================================================================
-
-/**
- * @typedef {{ x: number, z: number, y: number, color: number[], roughness: number, links: number[] }} TerrainPoint
- * x, z, y are metres; color is 0-255 RGB; roughness is 0-1;
- * links holds the indexes of the (up to) 2 other points this one touches.
- */
-
-const MAGIC = [0x4d, 0x50, 0x54, 0x32]; // "MPT2"
-const HEIGHT_STEP = 0.25; // metres; x and z are kept to 1 m
-const COLOR_TOLERANCE = 10;
-const ROUGH_TOLERANCE = 0.03;
-
-// --- Grouping ----------------------------------------------------------------
-
-/** Puts each point in the first group with similar attributes. @param {TerrainPoint[]} points */
-function groupPoints(points) {
-  /** @type {{ color: number[], roughness: number, members: number[] }[]} */
-  const groups = [];
-  points.forEach((point, index) => {
-    let group = groups.find(
-      (entry) =>
-        Math.abs(entry.roughness - point.roughness) <= ROUGH_TOLERANCE &&
-        entry.color.every((channel, i) => Math.abs(channel - point.color[i]) <= COLOR_TOLERANCE),
-    );
-    if (!group) {
-      if (point.color.some((channel) => channel < 0 || channel > 255) || point.roughness < 0 || point.roughness > 1) {
-        throw new Error(`Point ${index} has a colour or roughness out of range`);
-      }
-      group = { color: point.color, roughness: point.roughness, members: [] };
-      groups.push(group);
-    }
-    group.members.push(index);
-  });
-  return groups;
-}
-
-// --- Compression (built into both browsers and Node) -------------------------
-
-/** @param {Uint8Array} bytes @param {CompressionStream | DecompressionStream} transform */
-async function pipeBytes(bytes, transform) {
-  const stream = new Blob([/** @type {any} */ (bytes)]).stream().pipeThrough(/** @type {any} */ (transform));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
-}
-
-/** @typedef {{ points: TerrainPoint[], styles: ShapeStyle[], shapes: ShapeLine[] }} TerrainData */
-
-/** @param {TerrainData} terrain @returns {Promise<Uint8Array>} */
-export async function packTerrain({ points, styles, shapes }) {
-  const groups = groupPoints(points);
-  const order = groups.flatMap((group) => group.members);
-  const newIndex = new Map(order.map((oldIndex, index) => [oldIndex, index]));
-
-  /** @type {number[]} */
-  const bytes = [];
-  writeUint(bytes, groups.length);
-  for (const group of groups) {
-    bytes.push(...group.color.map(Math.round), Math.round(group.roughness * 255));
-    writeUint(bytes, group.members.length);
-  }
-
-  // One column per attribute: similar numbers sit together, which deflates better.
-  const linkOffset = (/** @type {number} */ oldIndex, /** @type {number} */ slot) => {
-    const target = points[oldIndex].links[slot];
-    if (target === undefined) return 0; // a point never links to itself, so 0 means "none"
-    const packed = newIndex.get(target);
-    if (packed === undefined || target === oldIndex) throw new Error(`Point ${oldIndex} has a bad link`);
-    return packed - /** @type {number} */ (newIndex.get(oldIndex));
-  };
-  for (const slot of [0, 1]) order.forEach((oldIndex) => writeInt(bytes, linkOffset(oldIndex, slot)));
-
-  const sorted = order.map((oldIndex) => points[oldIndex]);
-  writeColumn(bytes, sorted.map((point) => point.x), 1);
-  writeColumn(bytes, sorted.map((point) => point.z), 1);
-  writeColumn(bytes, sorted.map((point) => point.y), HEIGHT_STEP);
-  writeShapes(bytes, styles, shapes);
-
-  const packed = await pipeBytes(Uint8Array.from(bytes), new CompressionStream('deflate-raw'));
-  return Uint8Array.from([...MAGIC, ...packed]);
-}
-
-/** @param {Uint8Array} file @returns {Promise<TerrainData>} */
-export async function unpackTerrain(file) {
-  if (MAGIC.some((byte, i) => file[i] !== byte)) throw new Error('Not a terrain file');
-  const reader = createReader(await pipeBytes(file.subarray(4), new DecompressionStream('deflate-raw')));
-
-  /** @type {TerrainPoint[]} */
-  const points = [];
-  const groupCount = reader.readUint();
-  for (let g = 0; g < groupCount; g++) {
-    const color = [reader.readByte(), reader.readByte(), reader.readByte()];
-    const roughness = reader.readByte() / 255;
-    const count = reader.readUint();
-    for (let i = 0; i < count; i++) points.push({ x: 0, z: 0, y: 0, color, roughness, links: [] });
-  }
-  for (let slot = 0; slot < 2; slot++) {
-    points.forEach((point, index) => {
-      const offset = reader.readInt();
-      if (offset) point.links.push(index + offset);
-    });
-  }
-  for (const [axis, step] of /** @type {['x' | 'z' | 'y', number][]} */ ([['x', 1], ['z', 1], ['y', HEIGHT_STEP]])) {
-    readColumn(reader, points.length, step).forEach((value, i) => (points[i][axis] = value));
-  }
-  return { points, ...readShapes(reader) };
-}
+/** @typedef {import('./terrainDecompresser.js').TerrainPoint} TerrainPoint */
+/** @typedef {import('./terrainDecompresser.js').Curve} Curve */
+/** @typedef {import('./terrainDecompresser.js').ShapeStyle} ShapeStyle */
+/** @typedef {import('./terrainDecompresser.js').ShapeLine} ShapeLine */
 
 // ============================================================================
 // CURVES
@@ -301,23 +64,20 @@ export function sampleLink(points, a, b, t) {
   return [lerp(start.x, end.x, t), lerp(start.z, end.z, t), lerp(start.y, end.y, t)];
 }
 
-/** @param {TerrainPoint[]} points @returns {CurvePiece[]} */
-export function buildCurves(points) {
-  /** @type {CurvePiece[]} */
-  const pieces = [];
-  const seen = new Set();
-  points.forEach((point, index) => {
-    for (const link of point.links) {
-      const start = Math.min(index, link);
-      const end = Math.max(index, link);
-      const key = `${start}-${end}`;
-      if (seen.has(key)) continue; // both ends usually list the same link
-      seen.add(key);
-      pieces.push(...cutLink(points, start, end));
-    }
+/** @param {Curve[]} curves @returns {CurvePiece[]} */
+export function buildCurves(curves) {
+  return curves.flatMap(({ points, first, last }) => {
+    if (points.length === 1) return [holdSpot(points[0])];
+    /** @type {CurvePiece[]} */
+    const pieces = [];
+    for (let i = first; i < last; i++) pieces.push(...cutLink(points, i, (i + 1) % points.length));
+    return pieces;
   });
-  return pieces;
 }
+
+/** A lone point: a curve with no length. @param {TerrainPoint} point @returns {CurvePiece} */
+const holdSpot = ({ x, z, y, color, roughness }) =>
+  ({ ax: x, az: z, ay: y, bx: x, bz: z, by: y, length: 0, color: toLinear(color), roughness });
 
 /** @param {TerrainPoint[]} points @param {number} start @param {number} end */
 function cutLink(points, start, end) {
@@ -355,54 +115,66 @@ function cutLink(points, start, end) {
  */
 /** @typedef {{ stations: Station[], isStart: boolean, isEnd: boolean, x: number, z: number, radius: number }} ShapePart */
 /** radius covers the middle line only. reach is how far from it the shape can touch the ground.
- * @typedef {{ style: ShapeStyle, parts: ShapePart[], reach: number }} Shape */
+ * id and order: a long shape is stored in pieces, one per region. Pieces with the same id are one shape.
+ * @typedef {{ id: number, order: number, style: ShapeStyle, parts: ShapePart[], reach: number }} Shape */
 
-/** @param {TerrainData} terrain @returns {Shape[]} */
-function buildShapes({ styles, shapes }) {
-  return shapes.map((line) => {
-    const style = styles[line.style];
-    const stations = placeStations(line);
-    const parts = [];
-    for (let first = 0; first < stations.length - 1; first += SHAPE.partSteps) {
-      parts.push(makePart(stations.slice(first, first + SHAPE.partSteps + 1), {
-        isStart: !line.closed && first === 0,
-        isEnd: !line.closed && first + SHAPE.partSteps === stations.length - 1,
-      }));
-    }
-    const widest = Math.max(...stations.map((station) => station.width));
-    const rim = Math.max(...style.edges.map(([across]) => Math.abs(across)));
-    return { style, parts, reach: rim * widest + style.shoulder + style.blend };
-  });
+/** @param {ShapeLine} line @param {ShapeStyle[]} styles @returns {Shape} */
+export function buildShape(line, styles) {
+  const style = styles[line.style];
+  const stations = placeStations(line);
+  const parts = [];
+  for (let first = 0; first < stations.length - 1; first += SHAPE.partSteps) {
+    parts.push(makePart(stations.slice(first, first + SHAPE.partSteps + 1), {
+      isStart: !line.closed && line.first === 0 && first === 0,
+      isEnd: !line.closed && line.last === line.points.length - 1 && first + SHAPE.partSteps === stations.length - 1,
+    }));
+  }
+  const widest = Math.max(...stations.map((station) => station.width));
+  const rim = Math.max(...style.edges.map(([across]) => Math.abs(across)));
+  return { id: line.id, order: line.order, style, parts, reach: rim * widest + style.shoulder + style.blend };
+}
+
+/** Joins the pieces of each shape again. The order never depends on what was loaded first.
+ * @param {Shape[]} pieces @returns {Shape[]} */
+function joinShapes(pieces) {
+  /** @type {Shape[]} */
+  const shapes = [];
+  for (const piece of [...pieces].sort((a, b) => a.id - b.id || a.order - b.order)) {
+    const last = shapes[shapes.length - 1];
+    if (last?.id !== piece.id) shapes.push({ ...piece });
+    else Object.assign(last, { parts: [...last.parts, ...piece.parts], reach: Math.max(last.reach, piece.reach) });
+  }
+  return shapes;
 }
 
 /** @param {ShapeLine} line @returns {Station[]} */
-function placeStations({ points, closed }) {
+function placeStations({ points, closed, first, last, along }) {
   const count = points.length;
-  const linked = points.map((point, i) => ({
-    ...point,
-    links: [i - 1, i + 1].map((n) => (closed ? (n + count) % count : n)).filter((n) => n >= 0 && n < count),
-  }));
+  const linked = points.map((point, i) => ({ ...point, links: linkTo(i, count, closed) }));
 
-  // Every link gets a whole number of parts, so part borders always fall on a station.
-  /** @type {Station[]} */
-  const stations = [];
-  for (let from = 0; from < (closed ? count : count - 1); from++) {
+  /** Every link gets a whole number of parts, so part borders always fall on a station. @param {number} from @returns {Station[]} */
+  const cutIntoStations = (from) => {
     const to = (from + 1) % count;
     const steps = Math.max(1, Math.round(measureLink(linked, from, to) / (SHAPE.stepLength * SHAPE.partSteps))) * SHAPE.partSteps;
-    for (let step = stations.length ? 1 : 0; step <= steps; step++) {
+    return Array.from({ length: steps + 1 }, (_, step) => {
       const t = step / steps;
       const [x, z, y] = sampleLink(linked, from, to, t);
       const width = lerp(points[from].width, points[to].width, t);
       const depth = lerp(points[from].depth, points[to].depth, t);
-      stations.push({ x, z, y, width, depth, rightX: 0, rightZ: 0, slope: 0, along: 0 });
-    }
-  }
+      return { x, z, y, width, depth, rightX: 0, rightZ: 0, slope: 0, along };
+    });
+  };
+  const stations = cutIntoStations(first);
+  for (let from = first + 1; from < last; from++) stations.push(...cutIntoStations(from).slice(1));
 
-  // Direction of travel, from the stations before and after.
-  const last = stations.length - 1;
+  // Direction of travel, from the stations before and after. Where the shape carries on in
+  // another region, that region's nearest station is used, so both sides turn the same way.
+  const end = stations.length - 1;
+  const beforeFirst = closed ? stations[end - 1] : first > 0 ? /** @type {Station} */ (cutIntoStations(first - 1).at(-2)) : stations[0];
+  const afterLast = closed ? stations[1] : last < count - 1 ? cutIntoStations(last)[1] : stations[end];
   stations.forEach((station, i) => {
-    const before = stations[i > 0 ? i - 1 : closed ? last - 1 : 0];
-    const after = stations[i < last ? i + 1 : closed ? 1 : last];
+    const before = i > 0 ? stations[i - 1] : beforeFirst;
+    const after = i < end ? stations[i + 1] : afterLast;
     const travelX = after.x - before.x;
     const travelZ = after.z - before.z;
     const length = Math.hypot(travelX, travelZ);
@@ -414,7 +186,7 @@ function placeStations({ points, closed }) {
 
   // A loop stretches its texture slightly to fit a whole number of repeats, so the ends match.
   if (closed) {
-    const total = stations[last].along;
+    const total = stations[end].along;
     const stretch = (Math.max(1, Math.round(total / TEXTURE_SIZE.metres)) * TEXTURE_SIZE.metres) / total;
     stations.forEach((station) => (station.along *= stretch));
   }
@@ -442,7 +214,7 @@ function makePart(stations, ends) {
 
 /** Both rims of every shape, as curve pieces. They teach the land around a shape to meet it.
  * @param {Shape[]} shapes @returns {CurvePiece[]} */
-function traceRims(shapes) {
+export function traceRims(shapes) {
   const stride = 4;
   return shapes.flatMap(({ style, parts }) => {
     const color = toLinear(style.color);
@@ -865,18 +637,12 @@ function spreadValues(values, { strength, targets }, side, passes, basePull) {
 const BLOCK = TERRAIN.fieldBlock; // distance between block centres; each block reaches this far each way
 const MAX_BLOCKS = 72; // a 3 x 3 chunk area needs 49; finished blocks kept in memory, about 0.33 MB each
 
-/** @param {CurvePiece[]} pieces */
-export function createTerrainSampler(pieces) {
-  // Sort curves into squares, so a block only looks at the ones nearby.
-  /** @type {Map<string, CurvePiece[]>} */
-  const squares = new Map();
-  for (const piece of pieces) {
-    const key = gridKey(Math.floor(piece.ax / BLOCK), Math.floor(piece.az / BLOCK));
-    const square = squares.get(key);
-    if (square) square.push(piece);
-    else squares.set(key, [piece]);
-  }
+/** How far past a position the sampler may look for curves: two blocks, plus the reach of the coarsest grid. */
+export const FIELD_MARGIN = BLOCK * 2 + TERRAIN.fieldSpacing * SOLVE_STEPS[0].coarseness * 1.5;
 
+/** @param {(centreX: number, centreZ: number, halfSize: number) => CurvePiece[]} findPieces curves that touch a square,
+ * always in the same order, so every worker gets exactly the same ground */
+export function createTerrainSampler(findPieces) {
   /** @type {Map<string, ReturnType<typeof solveField>>} */
   const blocks = new Map();
 
@@ -885,12 +651,8 @@ export function createTerrainSampler(pieces) {
     const key = gridKey(blockX, blockZ);
     let block = blocks.get(key);
     if (block) return block;
-    /** @type {CurvePiece[]} */
-    const nearby = [];
-    for (let z = blockZ - 2; z <= blockZ + 1; z++) {
-      for (let x = blockX - 2; x <= blockX + 1; x++) nearby.push(...(squares.get(gridKey(x, z)) ?? []));
-    }
-    block = solveField(nearby, blockX * BLOCK, blockZ * BLOCK, BLOCK);
+    const [centreX, centreZ] = [blockX * BLOCK, blockZ * BLOCK];
+    block = solveField(findPieces(centreX, centreZ, FIELD_MARGIN - BLOCK), centreX, centreZ, BLOCK);
     if (blocks.size >= MAX_BLOCKS) blocks.delete(/** @type {string} */ (blocks.keys().next().value)); // drop the oldest
     blocks.set(key, block);
     return block;
@@ -956,9 +718,12 @@ const TILE_SIDE = TILE_QUADS + 1;
  * Everything one chunk draws: its ground, and its own parts of any bigger shapes.
  * Positions are relative to the chunk centre, so numbers stay small.
  * @param {Terrain} terrain @param {number} chunkX @param {number} chunkZ
- * @returns {ChunkShape}
+ * @returns {Promise<ChunkShape>}
  */
-export function buildChunkShape({ sampler, shapes }, chunkX, chunkZ) {
+export async function buildChunkShape(terrain, chunkX, chunkZ) {
+  const [centreX, centreZ] = [chunkX * CHUNK.size, chunkZ * CHUNK.size];
+  await terrain.prepare(centreX, centreZ, CHUNK.size / 2 + CHUNK.vertexSpacing);
+  const shapes = terrain.findShapes(centreX, centreZ, CHUNK.size / 2 + CHUNK.vertexSpacing);
   const parts = shapes.flatMap((shape) =>
     shape.parts
       .filter((part) => {
@@ -966,7 +731,7 @@ export function buildChunkShape({ sampler, shapes }, chunkX, chunkZ) {
         return owner.chunkX === chunkX && owner.chunkZ === chunkZ;
       })
       .map((part) => buildPartShape(shape, part, chunkX, chunkZ)));
-  return { tiles: buildTiles(sampler, shapes, chunkX, chunkZ), parts };
+  return { tiles: buildTiles(terrain.sampler, shapes, chunkX, chunkZ), parts };
 }
 
 /** @param {ReturnType<typeof createTerrainSampler>} sampler
@@ -1076,15 +841,78 @@ export function readTileHeight(positions, x, z) {
 
 // ============================================================================
 // LOADING
-// Unpacks a terrain file and prepares everything needed to build chunks from it.
+// Unpacks only the regions around the place being built, and forgets the ones used longest ago.
 // ============================================================================
 
 /** @typedef {Awaited<ReturnType<typeof loadTerrain>>} Terrain */
+/** @typedef {{ curves: Curve[], pieces: CurvePiece[], shapes: Shape[] }} Region */
+
+const MAX_REGIONS = 64; // a 3 x 3 chunk area needs about 25
 
 /** @param {Uint8Array} file */
 export async function loadTerrain(file) {
-  const data = await unpackTerrain(file);
-  const shapes = buildShapes(data);
-  const pieces = [...buildCurves(data.points), ...traceRims(shapes)];
-  return { points: data.points, pieces, shapes, sampler: createTerrainSampler(pieces) };
+  const source = await openTerrain(file);
+  /** Unpacked regions, the one used longest ago first. @type {Map<string, Region>} */
+  const regions = new Map();
+
+  /** Numbers of every region whose curves or shapes can touch a square, row by row.
+   * @param {number} centreX @param {number} centreZ @param {number} halfSize */
+  function listRegions(centreX, centreZ, halfSize) {
+    const reach = halfSize + source.spill;
+    const toRegion = (/** @type {number} */ value) => Math.floor(value / REGION_SIZE);
+    const list = [];
+    for (let z = toRegion(centreZ - reach); z <= toRegion(centreZ + reach); z++) {
+      for (let x = toRegion(centreX - reach); x <= toRegion(centreX + reach); x++) list.push({ x, z, key: gridKey(x, z) });
+    }
+    return list;
+  }
+
+  /** @param {number} x @param {number} z @returns {Promise<Region>} */
+  async function buildRegion(x, z) {
+    const { curves, shapes: lines } = (await source.readRegion(x, z)) ?? { curves: [], shapes: [] };
+    const shapes = lines.map((line) => buildShape(line, source.styles));
+    return { curves, pieces: [...buildCurves(curves), ...traceRims(shapes)], shapes };
+  }
+
+  /** @param {number} centreX @param {number} centreZ @param {number} halfSize */
+  function findRegions(centreX, centreZ, halfSize) {
+    return listRegions(centreX, centreZ, halfSize).map(({ key }) => {
+      const region = regions.get(key);
+      if (!region) throw new Error(`Region ${key} is not unpacked yet. Call prepare() first`);
+      return region;
+    });
+  }
+
+  const findPieces = (/** @type {number} */ centreX, /** @type {number} */ centreZ, /** @type {number} */ halfSize) =>
+    findRegions(centreX, centreZ, halfSize).flatMap(({ pieces }) => pieces.filter((piece) =>
+      Math.min(piece.ax, piece.bx) <= centreX + halfSize && Math.max(piece.ax, piece.bx) >= centreX - halfSize &&
+      Math.min(piece.az, piece.bz) <= centreZ + halfSize && Math.max(piece.az, piece.bz) >= centreZ - halfSize));
+
+  return {
+    source,
+    sampler: createTerrainSampler(findPieces),
+    findPieces,
+
+    /** Unpacks everything needed to sample the ground inside a square. Do this before anything else there.
+     * @param {number} centreX @param {number} centreZ @param {number} halfSize */
+    async prepare(centreX, centreZ, halfSize) {
+      const wanted = listRegions(centreX, centreZ, halfSize + FIELD_MARGIN);
+      const ready = await Promise.all(wanted.map(({ x, z, key }) => regions.get(key) ?? buildRegion(x, z)));
+      wanted.forEach(({ key }, i) => {
+        regions.delete(key); // moves it to the end of the line
+        regions.set(key, ready[i]);
+      });
+      for (const key of regions.keys()) {
+        if (regions.size <= Math.max(MAX_REGIONS, wanted.length)) break;
+        regions.delete(key);
+      }
+    },
+
+    /** Shapes that touch a square. @param {number} centreX @param {number} centreZ @param {number} halfSize */
+    findShapes: (centreX, centreZ, halfSize) => joinShapes(findRegions(centreX, centreZ, halfSize).flatMap((region) => region.shapes)),
+
+    /** Stored points near a square, for the debug panel. @param {number} centreX @param {number} centreZ @param {number} halfSize */
+    findPoints: (centreX, centreZ, halfSize) =>
+      findRegions(centreX, centreZ, halfSize).flatMap((region) => region.curves.flatMap((curve) => curve.points)),
+  };
 }

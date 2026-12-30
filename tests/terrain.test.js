@@ -1,36 +1,76 @@
 // Terrain tests: packing, curves, chunk borders. Run with: npm test
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { DETAIL_LEVELS, TERRAIN } from '../script/config.js';
-import { buildChunkShape, buildCurves, buildTileIndex, createTerrainSampler, loadTerrain, packTerrain, readTileHeight, sampleLink, TILE_QUADS, unpackTerrain } from '../script/proceduralGenerator.js';
+import { buildChunkShape, buildCurves, buildTileIndex, createTerrainSampler, loadTerrain, readTileHeight, sampleLink, TILE_QUADS } from '../script/proceduralGenerator.js';
+import { linkTo, openTerrain, REGION_SIZE } from '../script/terrainDecompresser.js';
+import { joinSources, packTerrain, readSource } from '../tools/compilePoints.js';
 
-const file = new Uint8Array(await readFile(new URL('../assets/terrain/prototypeArea.mpt', import.meta.url)));
-const terrain = await loadTerrain(file);
+// The hilly valley from Day 1. It lives on as a test area with every kind of shape in it.
+const valley = joinSources([await readSource(new URL('./prototypeArea.json', import.meta.url))]);
+const terrain = await loadTerrain(await packTerrain(valley));
 const { sampler } = terrain;
+await terrain.prepare(0, 0, 5000);
 
 const makePoint = (/** @type {number} */ x, /** @type {number} */ z, /** @type {number} */ y, /** @type {number[]} */ links, color = [10, 20, 30]) =>
   ({ x, z, y, links, color, roughness: 0.2 });
 
-test('packing keeps positions, links and grouped attributes', async () => {
-  const source = [
-    makePoint(-900000, 1200000, -12.25, [1]),
-    makePoint(5, 7, 3.5, [0, 2], [200, 0, 0]),
-    makePoint(300, -40, 250, [1, 3], [12, 22, 28]), // close enough to share the first group
-    makePoint(0, 0, 0, [2]),
+/** Every region of a packed file, unpacked. @param {Uint8Array} file */
+async function readAll(file) {
+  const source = await openTerrain(file);
+  return Promise.all(source.regions.map(async ({ x, z }) => {
+    const region = await source.readRegion(x, z);
+    assert.ok(region);
+    return { x, z, ...region };
+  }));
+}
+
+test('packing keeps positions, order and shared looks', async () => {
+  const points = [
+    makePoint(-900001, 1200000, -12.25, []),
+    makePoint(-899900, 1200007, 3.5, [], [200, 0, 0]),
+    makePoint(-899700, 1199960, 250, [], [12, 22, 28]), // close enough to share the first look
   ];
-  const { points: result } = await unpackTerrain(await packTerrain({ points: source, styles: [], shapes: [] }));
-  assert.equal(new Set(result.map((point) => point.color.join())).size, 2);
-  for (const point of source) {
-    const match = result.find((entry) => entry.x === point.x && entry.z === point.z);
-    assert.ok(match);
-    assert.equal(match.y, point.y);
-    assert.deepEqual(match.links.map((i) => result[i].x), point.links.map((i) => source[i].x));
+  const packed = await packTerrain({ curves: [{ points }, { points: points.slice(0, 1) }], styles: [], shapes: [] });
+  assert.equal((await openTerrain(packed)).looks.length, 2);
+  const [{ curves }] = await readAll(packed);
+  const place = (/** @type {{ x: number, z: number, y: number }} */ { x, z, y }) => [x, z, y];
+  assert.deepEqual(curves.map((curve) => curve.points.map(place)), [points.map(place), [place(points[0])]]);
+  assert.deepEqual(curves[0].points.map((point) => point.links), [[1], [0, 2], [1]]);
+  assert.deepEqual(curves[0].points[1].color, [200, 0, 0]);
+});
+
+test('lines cut at region borders bend exactly like the whole line', async () => {
+  const ring = Array.from({ length: 24 }, (_, i) => {
+    const angle = (i / 24) * Math.PI * 2;
+    return makePoint(Math.round(Math.cos(angle) * 3000) * 4, Math.round(Math.sin(angle) * 2500) * 4, i, []);
+  });
+  for (const closed of [true, false]) {
+    const linked = ring.map((point, i) => ({ ...point, links: linkTo(i, ring.length, closed) }));
+    const whole = buildCurves([{ points: linked, first: 0, last: closed ? 24 : 23 }]);
+    const regions = await readAll(await packTerrain({ curves: [{ points: ring, closed, grid: 4 }], styles: [], shapes: [] }));
+    assert.ok(regions.length > 8);
+    const cut = regions.flatMap(({ curves }) => buildCurves(curves));
+    const describe = (/** @type {typeof whole} */ pieces) => pieces.map((p) => [p.ax, p.az, p.ay, p.bx, p.bz, p.by].map((n) => n.toFixed(6)).join()).sort();
+    assert.deepEqual(describe(cut), describe(whole));
+    for (const { x, z, curves } of regions) {
+      assert.ok(curves.every(({ points, first }) => Math.floor(points[first].x / REGION_SIZE) === x && Math.floor(points[first].z / REGION_SIZE) === z));
+    }
   }
 });
 
+test('the ground does not depend on which place was built first', async () => {
+  const fresh = await loadTerrain(await packTerrain(valley));
+  const [near] = (await buildChunkShape(fresh, 1, -1)).tiles;
+  await buildChunkShape(terrain, -1, 1);
+  const [again] = (await buildChunkShape(terrain, 1, -1)).tiles;
+  assert.deepEqual(near.positions, again.positions);
+});
+
 test('damaged files are refused', async () => {
-  await assert.rejects(unpackTerrain(new Uint8Array([1, 2, 3, 4, 5])), /Not a terrain/);
+  await assert.rejects(openTerrain(new Uint8Array([1, 2, 3, 4, 5])), /Not a terrain/);
+  const packed = await packTerrain(valley);
+  await assert.rejects(openTerrain(packed.subarray(0, -3)), /damaged/);
 });
 
 test('averaged curves pass through their points without kinks', () => {
@@ -55,9 +95,9 @@ test('ground has no sudden steps, even under a cliff', () => {
   }
 });
 
-test('neighbouring chunks and tiles meet exactly', () => {
-  const west = buildChunkShape(terrain, 0, 0).tiles;
-  const east = buildChunkShape(terrain, 1, 0).tiles;
+test('neighbouring chunks and tiles meet exactly', async () => {
+  const west = (await buildChunkShape(terrain, 0, 0)).tiles;
+  const east = (await buildChunkShape(terrain, 1, 0)).tiles;
   const side = TILE_QUADS + 1;
   for (const [left, right, shift] of /** @type {const} */ ([[west[3], east[0], 2048], [west[0], west[1], 0]])) {
     for (let row = 0; row < side; row++) {
@@ -98,15 +138,17 @@ test('every mix of detail levels joins without gaps, overlaps or flipped triangl
   }
 });
 
-test('ground far outside the drawn area is plain desert', () => {
+test('ground far outside the drawn area is plain desert', async () => {
+  await terrain.prepare(4e6, -4e6, 10);
   const far = sampler.sampleGround(4e6, -4e6);
   assert.ok(Math.abs(far.height - TERRAIN.base.height) <= TERRAIN.maxRoughHeight);
 });
 
 test('ground between two curves slopes evenly, with no rims or dips', () => {
-  const line = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ first) =>
-    [-1500, 0, 1500].map((z, i) => ({ ...makePoint(x, z, y, [i - 1, i + 1].filter((n) => n >= 0 && n < 3).map((n) => n + first)), roughness: 0 }));
-  const slope = createTerrainSampler(buildCurves([...line(-400, 0, 0), ...line(400, 80, 3)]));
+  const line = (/** @type {number} */ x, /** @type {number} */ y) =>
+    ({ points: [-1500, 0, 1500].map((z, i) => ({ ...makePoint(x, z, y, linkTo(i, 3, false)), roughness: 0 })), first: 0, last: 2 });
+  const pieces = buildCurves([line(-400, 0), line(400, 80)]);
+  const slope = createTerrainSampler(() => pieces);
   let previous = -1;
   for (let x = -376; x <= 376; x += 16) {
     const { height } = slope.sampleGround(x, 40);
@@ -116,8 +158,8 @@ test('ground between two curves slopes evenly, with no rims or dips', () => {
   }
 });
 
-test('camera ground height matches the drawn triangles', () => {
-  const [{ positions }] = buildChunkShape(terrain, 0, 0).tiles;
+test('camera ground height matches the drawn triangles', async () => {
+  const [{ positions }] = (await buildChunkShape(terrain, 0, 0)).tiles;
   const at = (/** @type {number} */ column, /** @type {number} */ row) => positions[(row * (TILE_QUADS + 1) + column) * 3 + 1];
   const close = (/** @type {number} */ a, /** @type {number} */ b) => assert.ok(Math.abs(a - b) < 1e-3, `${a} vs ${b}`);
   close(readTileHeight(positions, 0, 0), at(0, 0));

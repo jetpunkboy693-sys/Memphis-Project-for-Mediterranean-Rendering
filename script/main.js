@@ -1,6 +1,6 @@
 // Main: loads the terrain, connects the parts and runs the game loop.
 import * as THREE from 'three';
-import terrainUrl from '../assets/terrain/prototypeArea.mpt?url';
+import terrainUrl from '../assets/terrain/terrain.bin?url';
 import { SCREEN, VIEW } from './config.js';
 import { createPlayer } from './player.js';
 import { createRenderer, loadSurfaceTextures } from './renderer.js';

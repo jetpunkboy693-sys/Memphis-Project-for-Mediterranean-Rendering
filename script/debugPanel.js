@@ -1,7 +1,7 @@
 // Debug panel: live numbers and switches for testing the engine.
 import * as THREE from 'three';
 import GUI from 'lil-gui';
-import { DETAIL_LEVELS } from './config.js';
+import { CHUNK, DETAIL_LEVELS } from './config.js';
 import { loadTerrain } from './proceduralGenerator.js';
 
 const DETAIL_TINTS = [0x66ff66, 0xffdd55, 0xff6666];
@@ -13,25 +13,34 @@ export async function createDebugPanel({ scene, renderer, chunkManager, origin, 
   for (const name of Object.keys(stats)) gui.add(stats, /** @type {any} */ (name)).disable().listen();
 
   // --- Curves and points overlay ---
-  const { points, pieces } = await loadTerrain(terrainFile);
-  const overlay = new THREE.Group();
-  const start = origin.toWorld({ x: 0, z: 0 });
-  const makeLayer = (/** @type {number[]} */ spots) =>
-    new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(spots, 3));
-  overlay.add(
-    new THREE.LineSegments(
-      makeLayer(pieces.flatMap((p) => [p.ax - start.x, p.ay, p.az - start.z, p.bx - start.x, p.by, p.bz - start.z])),
-      new THREE.LineBasicMaterial({ color: 0x00ffff, depthTest: false, fog: false }),
-    ),
-    new THREE.Points(
-      makeLayer(points.flatMap((p) => [p.x - start.x, p.y, p.z - start.z])),
-      new THREE.PointsMaterial({ color: 0xff00ff, size: 4, sizeAttenuation: false, depthTest: false, fog: false }),
-    ),
-  );
+  const terrain = await loadTerrain(terrainFile);
+  const lines = new THREE.LineSegments(
+    new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x00ffff, depthTest: false, fog: false }));
+  const dots = new THREE.Points(
+    new THREE.BufferGeometry(), new THREE.PointsMaterial({ color: 0xff00ff, size: 4, sizeAttenuation: false, depthTest: false, fog: false }));
+  const overlay = new THREE.Group().add(lines, dots);
   overlay.visible = false;
-  overlay.children.forEach((child) => (child.renderOrder = 1));
-  origin.trackObject(overlay);
+  overlay.children.forEach((child) => {
+    child.renderOrder = 1;
+    child.frustumCulled = false; // it surrounds the player anyway
+  });
   scene.add(overlay);
+
+  /** Shows the curves of the loaded chunks. Runs again whenever the world is re-centred. */
+  async function drawOverlay() {
+    if (!overlay.visible) return;
+    const centre = origin.toWorld({ x: 0, z: 0 });
+    const reach = CHUNK.size * (CHUNK.loadRadius + 0.5);
+    await terrain.prepare(centre.x, centre.z, reach);
+    const fill = (/** @type {THREE.LineSegments | THREE.Points} */ layer, /** @type {number[]} */ spots) => {
+      layer.geometry.dispose();
+      layer.geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(spots, 3));
+    };
+    fill(lines, terrain.findPieces(centre.x, centre.z, reach).flatMap((p) =>
+      [p.ax - centre.x, p.ay, p.az - centre.z, p.bx - centre.x, p.by, p.bz - centre.z]));
+    fill(dots, terrain.findPoints(centre.x, centre.z, reach).flatMap((p) => [p.x - centre.x, p.y, p.z - centre.z]));
+  }
+  origin.register(drawOverlay);
 
   // --- Switches ---
   const switches = {
@@ -43,7 +52,10 @@ export async function createDebugPanel({ scene, renderer, chunkManager, origin, 
     jumpHome: () => player.teleport(0, 0),
   };
   gui.add(player, 'walking').name('walk (F)').listen();
-  gui.add(switches, 'curves').name('show curves + points').onChange((/** @type {boolean} */ on) => (overlay.visible = on));
+  gui.add(switches, 'curves').name('show curves + points').onChange((/** @type {boolean} */ on) => {
+    overlay.visible = on;
+    drawOverlay();
+  });
   gui.add(switches, 'wireframe').onChange(chunkManager.setWireframe);
   gui.add(switches, 'detailColors').name('colour by detail').onChange((/** @type {boolean} */ on) =>
     chunkManager.materials.forEach((/** @type {THREE.MeshLambertMaterial[]} */ pair, /** @type {number} */ level) =>
