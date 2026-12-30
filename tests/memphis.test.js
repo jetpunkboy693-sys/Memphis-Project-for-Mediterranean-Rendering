@@ -16,13 +16,14 @@ test('terrain.bin is up to date with its source files', async () => {
   assert.deepEqual(await packTerrain(joinSources(sources)), file, 'run: npm run points');
 });
 
-test('known places have their real heights', async () => {
-  // Read from the survey, away from buildings. The engine adds bumps and crags, hence the slack.
+test('known places have the right heights', async () => {
+  // Read from the survey, away from buildings, then made bolder as in traceHeightmap.js: the desert grows, the valley does not.
+  // The engine adds bumps and crags, hence the slack.
   const places = {
     'fields by Giza': [-8000, -13000, 17.7, 4],
     Memphis: [0, 0, 19.7, 5], // the lowest survey height nearby; the rest is houses
-    Saqqara: [-4400, -2900, 45.8, 6],
-    'desert in the west': [-12000, 500, 88.6, 8],
+    Saqqara: [-4400, -2900, 59, 8], // 45.8 m in the survey
+    'desert in the west': [-12000, 500, 131.7, 10], // 88.6 m in the survey
   };
   for (const [name, [x, z, height, slack]] of Object.entries(places)) {
     await terrain.prepare(x, z, 10);

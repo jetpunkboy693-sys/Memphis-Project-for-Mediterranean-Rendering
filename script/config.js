@@ -7,18 +7,24 @@ export const CHUNK = {
   size: 2048,
   loadRadius: 1, // 1 = a 3 x 3 area
   tilesPerSide: 4, // each chunk is culled, and picks its detail, in 4 x 4 tiles
-  vertexSpacing: 8, // finest grid
+  vertexSpacing: 6.4, // finest grid, only drawn where a shape lies on the ground
   swapMargin: 16, // how far past an edge the player goes before (0 0 0) moves
 };
 
 // Finest first. stride = how many grid steps one triangle covers.
-// A tile uses the first level whose maxDistance covers it.
+// A tile uses the first level whose maxDistance covers it. The first level is only for ground with a shape on it.
 export const DETAIL_LEVELS = [
   { name: 'high', stride: 1, maxDistance: 320 },
-  { name: 'mid', stride: 2, maxDistance: 1024 },
+  { name: 'mid', stride: 2, maxDistance: 640 },
   { name: 'low', stride: 4, maxDistance: Infinity },
 ];
 export const DETAIL_MARGIN = 32; // extra distance before detail drops, stops flickering
+
+// The land's facets: flat triangles, two grid steps wide. Their corners are moved up to this many metres, so no rows show.
+// Keep it below half a grid step, or facets could turn inside out.
+// relief: metres that corners rise and sink on rough ground, so that gentle slopes show their facets too.
+// Ground with less roughness than fullFrom gets less of it, so fields stay calm.
+export const FACETS = { shift: 2.8, relief: 2.6, reliefScale: 30, fullFrom: 0.12 };
 
 export const TERRAIN = {
   curveStep: 48, // length of the straight pieces a curve is cut into
@@ -94,7 +100,7 @@ export const PLACES = [
   { name: 'Nile', x: 750, z: 1100, y: 110, yaw: -0.2, pitch: -0.3 },
   { name: 'Western branch of the Nile', x: -700, z: -1000, y: 80, yaw: 0.2, pitch: -0.25 },
   { name: 'Giza', x: -10300, z: -14800, y: 90, yaw: 1.4, pitch: -0.08 },
-  { name: 'Muqattam cliffs', x: 5900, z: -8500, y: 190, yaw: -0.8, pitch: -0.12 },
+  { name: 'Muqattam cliffs', x: 5900, z: -8500, y: 320, yaw: -0.8, pitch: -0.12 },
   { name: '4,000 km away', x: 4e6, z: -4e6, y: 200, yaw: 0, pitch: -0.12 },
 ];
 

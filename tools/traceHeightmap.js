@@ -36,6 +36,9 @@ const SHORTEST_LINE = 700; // metres; smaller rings are dropped
 const LARGEST_ERROR = 3.5; // metres; anything worse gets an extra curve
 const FIX_ROUNDS = 2; // more rounds hardly help
 
+/** Makes the land bolder, like a game world: everything above the floodplain grows by `gain`. The floodplain and the rivers
+ * keep their real heights. From `from` to `full` metres the change comes in gradually. */
+const BOLD = { gain: 1.7, from: 22, full: 32 };
 const NILE = { lowest: 13, highest: 15.7, halfWidth: 200, bankHeight: 3.5, spacing: 480, clearance: 70 };
 
 /**
@@ -76,9 +79,9 @@ const SOURCE_STYLES = {
 const profile = (/** @type {string} */ name) => PROFILES.findIndex((entry) => entry.name === name);
 const SOURCE_LOOKS = {
   floodplain: { color: '#6a7340', roughness: 0.015 },
-  desertEdge: { color: '#bfa672', roughness: 0.06 },
-  plateau: { color: '#b49a66', roughness: 0.12, rockiness: 0.12 },
-  scarp: { color: '#b19668', roughness: 0.08, rockiness: 0.5, strata: 0.7 },
+  desertEdge: { color: '#bfa672', roughness: 0.12 },
+  plateau: { color: '#b49a66', roughness: 0.2, rockiness: 0.2 },
+  scarp: { color: '#b19668', roughness: 0.12, rockiness: 0.65, strata: 0.7 },
   cliff: { color: '#a98d60', roughness: 0.05, rockiness: 0.8, strata: 0.9, profile: profile('cliffs') },
 };
 
@@ -480,8 +483,8 @@ function createPainter(land) {
     const { column, row } = toPixel(x, z);
     const height = readSheet(land, column, row);
     const steep = readSheet(slope, column, row);
-    if (steep > 0.2) return 'cliff';
-    if (steep > 0.085 && height > 27) return 'scarp';
+    if (steep > 0.17) return 'cliff';
+    if (steep > 0.06 && height > 25) return 'scarp';
     if (height < 25) return 'floodplain';
     return height < 55 ? 'desertEdge' : 'plateau';
   };
@@ -492,6 +495,13 @@ function createPainter(land) {
 // ============================================================================
 
 /** @typedef {{ grid: number, closed?: boolean, look: string, points: (number | string)[][] }} Chain */
+
+/** Height in the game of a height in the survey. @param {number} height */
+function toBold(height) {
+  const { gain, from, full } = BOLD;
+  const inside = clamp(height, from, full) - from;
+  return height + (gain - 1) * (inside ** 2 / (2 * (full - from)) + Math.max(0, height - full));
+}
 
 const CHECK = { spacing: 64, side: 32 }; // the land is compared on a 64 m grid, in squares of 32 x 32 spots
 
@@ -507,7 +517,7 @@ async function buildSquares(file, squares) {
   return built;
 }
 
-/** Height of the built land minus height of the picture. The looks are made plain first, so only the curves count.
+/** Height of the built land minus height of the picture, in survey metres. The looks are made plain first, so only the curves count.
  * @param {any} source @param {Sheet} land @param {River[]} rivers */
 async function measureErrors(source, land, rivers) {
   const looks = Object.fromEntries(Object.keys(SOURCE_LOOKS).map((name) => [name, { color: '#808080' }]));
@@ -534,7 +544,9 @@ async function measureErrors(source, land, rivers) {
     const spot = { x: squares[n].x + (i % side) * spacing, z: squares[n].z + Math.floor(i / side) * spacing };
     if (spot.x > far.x || spot.z > far.z || distToWater(rivers, spot) < NILE.clearance) return;
     const { column, row } = toPixel(spot.x, spot.z);
-    errors.push({ ...spot, error: height - readSheet(land, column, row) });
+    const real = readSheet(land, column, row);
+    const stretch = toBold(real + 0.5) - toBold(real - 0.5);
+    errors.push({ ...spot, error: (height - toBold(real)) / stretch });
   }));
   return errors;
 }
@@ -550,7 +562,7 @@ function fixErrors(errors, land, paint, rivers) {
   const done = [];
   const heightAt = (/** @type {Spot} */ spot) => {
     const { column, row } = toPixel(spot.x, spot.z);
-    return readSheet(land, column, row);
+    return toBold(readSheet(land, column, row));
   };
   const far = toWorld(land.width - 1, land.height - 1);
   const isInside = (/** @type {Spot} */ { x, z }) => x >= CORNER.x && z >= CORNER.z && x <= far.x && z <= far.z;
@@ -609,7 +621,7 @@ async function run() {
   const lines = LEVELS.flatMap((level) => traceLevel(land, level)
     .flatMap((line) => keepParts(line, (spot) => distToWater(rivers, spot) > NILE.clearance))
     .flatMap(spacePoints)
-    .map((line) => toChain(line, () => level, paint)));
+    .map((line) => toChain(line, () => toBold(level), paint)));
 
   const source = {
     note: 'Made by tools/traceHeightmap.js from Memphis_Giza_Heightmap_16bit.png. Tracing again replaces this file: put hand-made terrain in another one. World (0, 0) is Memphis. The Nile runs as it did in the New Kingdom; sources are in the tool.',

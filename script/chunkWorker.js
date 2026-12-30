@@ -25,6 +25,6 @@ self.onmessage = async ({ data }) => {
   const { tiles, parts } = shape;
   // Hand the arrays over instead of copying them.
   const transfer = [...tiles, ...parts].flatMap((shape) =>
-    Object.values(shape).flatMap((value) => (value instanceof Float32Array ? [value.buffer] : [])));
+    Object.values(shape).flatMap((value) => (ArrayBuffer.isView(value) ? [/** @type {ArrayBuffer} */ (value.buffer)] : [])));
   self.postMessage({ chunkX, chunkZ, tiles, parts, milliseconds: performance.now() - start }, { transfer });
 };

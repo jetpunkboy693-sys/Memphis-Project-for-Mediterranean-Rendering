@@ -1,7 +1,7 @@
 // Procedural generator: turns terrain info into everything a chunk draws.
 // Order of work: curves -> shapes -> ground -> chunks. terrainDecompresser.js reads the file.
 // There is no three.js here, so it also runs in a background worker and in tests.
-import { CHUNK, PROFILES, ROCK, SHAPE, STEP_RISER, STRATA, TERRAIN, TEXTURE_SIZE } from './config.js';
+import { CHUNK, DETAIL_LEVELS, FACETS, PROFILES, ROCK, SHAPE, STEP_RISER, STRATA, TERRAIN, TEXTURE_SIZE } from './config.js';
 import { clamp, gridKey, lerp, smooth, toLinear } from './shorthands.js';
 import { linkTo, openTerrain, REGION_SIZE } from './terrainDecompresser.js';
 
@@ -367,7 +367,8 @@ export function readPartHeight(positions, index, x, z) {
 // Bends the ground grid to meet every shape at its rim, and marks which ground lies under one.
 // ============================================================================
 
-/** @typedef {{ side: number, spacing: number, startX: number, startZ: number }} Grid */
+/** shifts: how far each spot is moved from its place on the grid, as x and z pairs. Spots on the grid's border never move outwards.
+ * @typedef {{ side: number, spacing: number, startX: number, startZ: number, shifts?: Float32Array }} Grid */
 /** Where each grid spot sits next to a shape, one list per value. distSq starts at the shape's reach, squared: anything
  * further is not near it. across: metres right of the middle line. beyond: metres past an open end.
  * @typedef {Record<'distSq' | 'across' | 'beyond' | 'y' | 'width' | 'depth', Float32Array>} NearestSpots */
@@ -417,8 +418,8 @@ function fitGround(shapes, heights, grid) {
 
 /** Checks one part against the grid spots around it, keeping the closest match for each.
  * @param {ShapePart} part @param {number} reach @param {Grid} grid @param {NearestSpots} nearest */
-function findNearest({ stations, isStart, isEnd, ...part }, reach, { side, spacing, startX, startZ }, nearest) {
-  const range = part.radius + reach;
+function findNearest({ stations, isStart, isEnd, ...part }, reach, { side, spacing, startX, startZ, shifts }, nearest) {
+  const range = part.radius + reach + (shifts ? FACETS.shift : 0);
   const toStep = (/** @type {number} */ value) => clamp(Math.floor(value / spacing), -1, side - 1);
   const [firstColumn, lastColumn] = [toStep(part.x - range - startX) + 1, toStep(part.x + range - startX)];
   const [firstRow, lastRow] = [toStep(part.z - range - startZ) + 1, toStep(part.z + range - startZ)];
@@ -432,10 +433,10 @@ function findNearest({ stations, isStart, isEnd, ...part }, reach, { side, spaci
   const lengthSq = alongX.map((x, i) => x * x + alongZ[i] * alongZ[i]);
 
   for (let row = firstRow; row <= lastRow; row++) {
-    const z = startZ + row * spacing;
     for (let column = firstColumn; column <= lastColumn; column++) {
-      const x = startX + column * spacing;
       const spot = row * side + column;
+      const x = startX + column * spacing + (shifts ? shifts[spot * 2] : 0);
+      const z = startZ + row * spacing + (shifts ? shifts[spot * 2 + 1] : 0);
       const middleX = x - part.x;
       const middleZ = z - part.z;
       const middleSq = middleX * middleX + middleZ * middleZ;
@@ -587,13 +588,16 @@ function addDetail(x, z, height, traits, at) {
   const strata = traits[at + TRAIT.strata];
   if (strata > 0.01) height += wearLayers(height - layerDrift(x, z)) * strata;
   const roughness = traits[at + TRAIT.roughness];
-  if (roughness > 0) height += roughenHeight(x, z, roughness);
+  if (roughness > 0) {
+    height += roughenHeight(x, z, roughness);
+    height += valueNoise(x / FACETS.reliefScale - 31.7, z / FACETS.reliefScale + 12.9) * FACETS.relief * Math.min(1, roughness / FACETS.fullFrom);
+  }
   return height;
 }
 
 /** Final colour of a spot. Bare rock and its layers only show where the ground is steep.
  * @param {number} x @param {number} z @param {number} height @param {number} upward slope: 1 = level ground, 0 = a wall
- * @param {Float32Array} traits @param {number} at where this spot's traits start @param {Float32Array} colors @param {number} to */
+ * @param {Float32Array} traits @param {number} at where this spot's traits start @param {Uint16Array} colors 65535 = full brightness @param {number} to */
 function paintGround(x, z, height, upward, traits, at, colors, to) {
   const rockiness = traits[at + TRAIT.rockiness];
   const strata = traits[at + TRAIT.strata];
@@ -605,7 +609,7 @@ function paintGround(x, z, height, upward, traits, at, colors, to) {
     bare = steep * Math.max(rockiness, strata);
     if (strata > 0.01) shade *= lerp(1, shadeLayer(height - layerDrift(x, z)), strata * steep);
   }
-  for (let c = 0; c < 3; c++) colors[to + c] = lerp(traits[at + TRAIT.color + c], ROCK_COLOR[c], bare) * shade;
+  for (let c = 0; c < 3; c++) colors[to + c] = clamp(lerp(traits[at + TRAIT.color + c], ROCK_COLOR[c], bare) * shade, 0, 1) * 65535;
 }
 
 // ============================================================================
@@ -830,17 +834,17 @@ export function createTerrainSampler(findPieces) {
    * @param {(field: Field) => Plane[]} getPlanes @param {number} count how many planes there are
    * @returns {Float32Array} `count` numbers per grid spot */
   function readField(grid, spacing, blockSide, getPlanes, count) {
-    const { side, spacing: step, startX, startZ } = grid;
+    const { side, spacing: step, startX, startZ, shifts } = grid;
     const { sheet, width, first } = joinBlocks(grid, spacing, blockSide, getPlanes);
     const out = new Float32Array(side * side * count);
     for (let row = 0; row < side; row++) {
-      const placeZ = (startZ + row * step) / spacing - first.row;
-      const top = Math.floor(placeZ);
-      const v = placeZ - top;
       for (let column = 0; column < side; column++) {
-        const placeX = (startX + column * step) / spacing - first.column;
+        const placeX = (startX + column * step + (shifts ? shifts[(row * side + column) * 2] : 0)) / spacing - first.column;
+        const placeZ = (startZ + row * step + (shifts ? shifts[(row * side + column) * 2 + 1] : 0)) / spacing - first.row;
         const left = Math.floor(placeX);
+        const top = Math.floor(placeZ);
         const u = placeX - left;
+        const v = placeZ - top;
         const at = top * width + left;
         const to = (row * side + column) * count;
         for (let c = 0; c < count; c++) {
@@ -858,12 +862,12 @@ export function createTerrainSampler(findPieces) {
    * @returns {{ heights: Float32Array, traits: Float32Array }} traits: TRAIT_COUNT numbers per spot
    */
   function sampleGrid(grid) {
-    const { side, spacing, startX, startZ } = grid;
+    const { side, spacing, startX, startZ, shifts } = grid;
     const heights = readField(grid, TERRAIN.fieldSpacing, HEIGHT_SIDE, (field) => [field.heights], 1);
     const traits = readField(grid, TRAIT_SPACING, TRAIT_SIDE, (field) => field.traits, TRAIT_COUNT);
     for (let spot = 0; spot < heights.length; spot++) {
-      const x = startX + (spot % side) * spacing;
-      const z = startZ + Math.floor(spot / side) * spacing;
+      const x = startX + (spot % side) * spacing + (shifts ? shifts[spot * 2] : 0);
+      const z = startZ + Math.floor(spot / side) * spacing + (shifts ? shifts[spot * 2 + 1] : 0);
       heights[spot] = addDetail(x, z, heights[spot], traits, spot * TRAIT_COUNT);
     }
     return { heights, traits };
@@ -879,18 +883,38 @@ export function createTerrainSampler(findPieces) {
 // ============================================================================
 // CHUNKS
 // Builds the raw vertex data for one chunk. No three.js here, so it runs in a worker.
-// A chunk is split into tiles. Every tile keeps one full-detail grid of vertices, and lower
-// detail levels simply skip grid lines, so changing detail never rebuilds the ground.
+// A chunk is split into tiles. The land is made of facets: flat triangles, about 13 m wide, whose corners are
+// nudged off the grid so that no rows show. Lower detail skips grid lines. Only tiles with a shape on them get
+// a finer grid, because the ground has to meet the shape's rim; elsewhere on the tile it follows the same facets.
+//
+// A tile's vertices: first every spot of the fine grid, then one more for each facet of each detail level.
+// The graphics card takes a triangle's colour and slope from its last corner, so that is the facet's own vertex.
 // ============================================================================
 
-/** inside: metres within a shape's rim, where the shape covers the ground; below 0 is outside, null means no shape here. keepDetail: never simplify this tile.
- * @typedef {{ positions: Float32Array, normals: Float32Array, colors: Float32Array, inside: Float32Array | null, keepDetail: boolean,
- *   lowest: number, highest: number }} TileShape */
+/** inside: metres within a shape's rim, where the shape covers the ground; below 0 is outside, null means no shape here.
+ * finest: the first detail level this tile has. keepDetail: never simplify this tile.
+ * @typedef {{ positions: Float32Array, normals: Int16Array, colors: Uint16Array, inside: Float32Array | null, finest: number,
+ *   keepDetail: boolean, lowest: number, highest: number }} TileShape */
 /** @typedef {{ tiles: TileShape[], parts: PartShape[] }} ChunkShape */
 
 export const TILE_SIZE = CHUNK.size / CHUNK.tilesPerSide;
 export const TILE_QUADS = TILE_SIZE / CHUNK.vertexSpacing;
 const TILE_SIDE = TILE_QUADS + 1;
+const CHUNK_SIDE = CHUNK.size / CHUNK.vertexSpacing + 1;
+const FACET_SIDE = (CHUNK_SIDE - 1) / 2 + 1; // land facets use every second line of the fine grid
+
+const countFacets = (/** @type {number} */ stride) => 2 * (TILE_QUADS / stride) ** 2;
+/** Where the facets of each stride start in a tile's vertices. The finest come last, because most tiles don't have them. */
+const FACET_STARTS = (() => {
+  let next = TILE_SIDE ** 2;
+  /** @type {Record<number, number>} */
+  const starts = {};
+  for (const { stride } of [...DETAIL_LEVELS.slice(1), DETAIL_LEVELS[0]]) {
+    starts[stride] = next;
+    next += countFacets(stride);
+  }
+  return starts;
+})();
 
 /**
  * Everything one chunk draws: its ground, and its own parts of any bigger shapes.
@@ -912,53 +936,160 @@ export async function buildChunkShape(terrain, chunkX, chunkZ) {
   return { tiles: buildTiles(terrain.sampler, shapes, chunkX, chunkZ), parts };
 }
 
+/** Nudges facet corners off the grid, the same way for everyone. Corners on a tile's border only move along it, so each
+ * tile stays a perfect square. @param {number} startX @param {number} startZ @returns {Float32Array} x and z pairs */
+function nudgeCorners(startX, startZ) {
+  const spacing = CHUNK.vertexSpacing * 2;
+  const perTile = TILE_QUADS / 2;
+  const shifts = new Float32Array(FACET_SIDE ** 2 * 2);
+  for (let spot = 0; spot < FACET_SIDE ** 2; spot++) {
+    const column = spot % FACET_SIDE;
+    const row = Math.floor(spot / FACET_SIDE);
+    const [x, z] = [Math.round(startX / spacing) + column, Math.round(startZ / spacing) + row];
+    // Whole eighths of a metre, so every chunk gets exactly the same numbers.
+    const nudge = (/** @type {number} */ offset) => Math.round(hashCorner(x + offset, z - offset) * FACETS.shift * 8) / 8;
+    if (column % perTile) shifts[spot * 2] = nudge(7919);
+    if (row % perTile) shifts[spot * 2 + 1] = nudge(-104729);
+  }
+  return shifts;
+}
+
+/** Fills in the spots of a fine grid that lie between facet corners: each is halfway along a facet's side.
+ * @param {ArrayLike<number> & { [i: number]: number }} values the corners are already in place @param {number} side @param {number} size numbers per spot
+ * @param {(column: number, row: number) => boolean} [wanted] */
+function fillBetween(values, side, size, wanted) {
+  for (let row = 0; row < side; row++) {
+    for (let column = row % 2 ? 0 : 1; column < side; column += row % 2 ? 1 : 2) {
+      if (wanted && !wanted(column, row)) continue;
+      const spot = row * side + column;
+      // The two facets of a square meet along the line from its top right to its bottom left.
+      const step = row % 2 ? side - (column % 2) : 1;
+      for (let i = 0; i < size; i++) values[spot * size + i] = (values[(spot - step) * size + i] + values[(spot + step) * size + i]) / 2;
+    }
+  }
+}
+
 /** @param {ReturnType<typeof createTerrainSampler>} sampler
  * @param {Shape[]} shapes @param {number} chunkX @param {number} chunkZ @returns {TileShape[]} */
 function buildTiles(sampler, shapes, chunkX, chunkZ) {
   const spacing = CHUNK.vertexSpacing;
-  const half = CHUNK.size / 2;
+  const startX = chunkX * CHUNK.size - CHUNK.size / 2;
+  const startZ = chunkZ * CHUNK.size - CHUNK.size / 2;
 
-  // Sample the whole chunk once, plus one ring outside it so lighting matches across chunk borders.
-  const side = CHUNK.size / spacing + 3;
-  const startX = chunkX * CHUNK.size - half - spacing;
-  const startZ = chunkZ * CHUNK.size - half - spacing;
-  const grid = { side, spacing, startX, startZ };
-  const { heights, traits } = sampler.sampleGrid(grid);
-  const fit = fitGround(shapes, heights, grid);
+  // Facet corners first. Then the fine grid, which lies exactly on the facets until a shape bends it.
+  const corners = nudgeCorners(startX, startZ);
+  const { heights: cornerHeights, traits } = sampler.sampleGrid({ side: FACET_SIDE, spacing: spacing * 2, startX, startZ, shifts: corners });
+  const heights = new Float32Array(CHUNK_SIDE ** 2);
+  const shifts = new Float32Array(CHUNK_SIDE ** 2 * 2);
+  cornerHeights.forEach((height, corner) => {
+    const spot = Math.floor(corner / FACET_SIDE) * 2 * CHUNK_SIDE + (corner % FACET_SIDE) * 2;
+    heights[spot] = height;
+    shifts[spot * 2] = corners[corner * 2];
+    shifts[spot * 2 + 1] = corners[corner * 2 + 1];
+  });
+  fillBetween(heights, CHUNK_SIDE, 1);
+  fillBetween(shifts, CHUNK_SIDE, 2);
+  const fit = fitGround(shapes, heights, { side: CHUNK_SIDE, spacing, startX, startZ, shifts });
 
   return Array.from({ length: CHUNK.tilesPerSide ** 2 }, (_, tile) => {
     const firstColumn = (tile % CHUNK.tilesPerSide) * TILE_QUADS;
     const firstRow = Math.floor(tile / CHUNK.tilesPerSide) * TILE_QUADS;
-    const positions = new Float32Array(TILE_SIDE ** 2 * 3);
-    const normals = new Float32Array(positions.length);
-    const colors = new Float32Array(positions.length);
+    const ground = new Float32Array(TILE_SIDE ** 2);
     const inside = new Float32Array(TILE_SIDE ** 2);
     let keepDetail = false;
-    let lowest = Infinity;
-    let highest = -Infinity;
-    for (let vertex = 0; vertex < TILE_SIDE ** 2; vertex++) {
-      const column = firstColumn + (vertex % TILE_SIDE);
-      const row = firstRow + Math.floor(vertex / TILE_SIDE);
-      const spot = (row + 1) * side + column + 1;
-      const height = heights[spot];
-      const slopeX = heights[spot - 1] - heights[spot + 1];
-      const slopeZ = heights[spot - side] - heights[spot + side];
-      const length = Math.hypot(slopeX, 2 * spacing, slopeZ);
-      const at = vertex * 3;
-      positions[at] = column * spacing - half;
-      positions[at + 1] = height;
-      positions[at + 2] = row * spacing - half;
-      normals[at] = slopeX / length;
-      normals[at + 1] = (2 * spacing) / length;
-      normals[at + 2] = slopeZ / length;
-      paintGround(startX + (column + 1) * spacing, startZ + (row + 1) * spacing, height, normals[at + 1], traits, spot * TRAIT_COUNT, colors, at);
+    for (let vertex = 0; vertex < ground.length; vertex++) {
+      const spot = (firstRow + Math.floor(vertex / TILE_SIDE)) * CHUNK_SIDE + firstColumn + (vertex % TILE_SIDE);
+      ground[vertex] = heights[spot];
       inside[vertex] = fit.inside[spot];
       if (fit.steep[spot]) keepDetail = true;
-      lowest = Math.min(lowest, height);
-      highest = Math.max(highest, height);
     }
-    return { positions, normals, colors, inside: inside.some((metres) => metres > 0) ? inside : null, keepDetail, lowest, highest };
+
+    // Where no shape lies on the ground, it stays on its facets. A border counts for both tiles that share it, so they agree.
+    const covered = (/** @type {number} */ from, /** @type {number} */ step) => {
+      for (let i = 0; i < TILE_SIDE; i++) if (inside[from + i * step] > 0) return true;
+      return false;
+    };
+    const [north, south] = [covered(0, 1), covered(TILE_QUADS * TILE_SIDE, 1)];
+    const [west, east] = [covered(0, TILE_SIDE), covered(TILE_QUADS, TILE_SIDE)];
+    const hasShape = inside.some((metres) => metres > 0);
+    fillBetween(ground, TILE_SIDE, 1, (column, row) =>
+      !hasShape || (row === 0 && !north) || (row === TILE_QUADS && !south) || (column === 0 && !west) || (column === TILE_QUADS && !east));
+
+    const finest = hasShape ? 0 : 1;
+    const count = FACET_STARTS[DETAIL_LEVELS[0].stride] + (hasShape ? countFacets(DETAIL_LEVELS[0].stride) : 0);
+    const shape = {
+      positions: new Float32Array(count * 3),
+      normals: new Int16Array(count * 3),
+      colors: new Uint16Array(count * 3),
+      inside: hasShape ? new Float32Array(count) : null,
+      finest,
+      keepDetail,
+      lowest: Infinity,
+      highest: -Infinity,
+    };
+    for (let vertex = 0; vertex < ground.length; vertex++) {
+      const column = firstColumn + (vertex % TILE_SIDE);
+      const row = firstRow + Math.floor(vertex / TILE_SIDE);
+      const spot = row * CHUNK_SIDE + column;
+      shape.positions[vertex * 3] = column * spacing + shifts[spot * 2] - CHUNK.size / 2;
+      shape.positions[vertex * 3 + 1] = ground[vertex];
+      shape.positions[vertex * 3 + 2] = row * spacing + shifts[spot * 2 + 1] - CHUNK.size / 2;
+      if (shape.inside) shape.inside[vertex] = inside[vertex];
+      shape.lowest = Math.min(shape.lowest, ground[vertex]);
+      shape.highest = Math.max(shape.highest, ground[vertex]);
+    }
+    // Coarsest last, so that spots shared by several levels end up with the look of the widest facet.
+    for (let level = finest; level < DETAIL_LEVELS.length; level++) {
+      paintFacets(shape, DETAIL_LEVELS[level].stride, (corner, isLower, upward, to) => {
+        // Land facets are painted from their own corner. A finer triangle uses the corner of the facet it lies on.
+        const fineColumn = firstColumn + (corner % TILE_SIDE);
+        const fineRow = firstRow + Math.floor(corner / TILE_SIDE);
+        const toCorner = isLower !== (fineColumn % 2 === 1 && fineRow % 2 === 1) ? Math.ceil : Math.floor;
+        const column = toCorner(fineColumn / 2);
+        const row = toCorner(fineRow / 2);
+        const at = row * FACET_SIDE + column;
+        const x = startX + column * spacing * 2 + corners[at * 2];
+        const z = startZ + row * spacing * 2 + corners[at * 2 + 1];
+        paintGround(x, z, cornerHeights[at], upward, traits, at * TRAIT_COUNT, shape.colors, to);
+      });
+    }
+    return shape;
   });
+}
+
+/** Fills in the vertices that hold the facets of one detail level.
+ * @param {TileShape} tile @param {number} stride
+ * @param {(corner: number, isLower: boolean, upward: number, to: number) => void} paint corner: the grid spot this facet belongs to;
+ * isLower: it is the bottom right half of its square; upward: 1 = level, 0 = a wall */
+function paintFacets({ positions, normals, colors, inside }, stride, paint) {
+  let vertex = FACET_STARTS[stride];
+  for (let row = 0; row < TILE_QUADS; row += stride) {
+    for (let column = 0; column < TILE_QUADS; column += stride) {
+      const a = row * TILE_SIDE + column;
+      const b = a + stride;
+      const c = a + stride * TILE_SIDE;
+      for (const own of [a, c + stride]) {
+        // Slope of the triangle: its two sides that leave its own corner, crossed.
+        const [from, to] = own === a ? [c * 3, b * 3] : [b * 3, c * 3];
+        const at = own * 3;
+        const [ux, uy, uz] = [positions[from] - positions[at], positions[from + 1] - positions[at + 1], positions[from + 2] - positions[at + 2]];
+        const [vx, vy, vz] = [positions[to] - positions[at], positions[to + 1] - positions[at + 1], positions[to + 2] - positions[at + 2]];
+        const normal = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+        const length = Math.hypot(...normal);
+        const start = vertex * 3;
+        paint(own, own !== a, normal[1] / length, start);
+        for (let axis = 0; axis < 3; axis++) {
+          positions[start + axis] = positions[at + axis];
+          normals[start + axis] = Math.round((normal[axis] / length) * 32767);
+          // The grid spot itself is only used where a border slides, by a triangle that lost its own corner.
+          normals[at + axis] = normals[start + axis];
+          colors[at + axis] = colors[start + axis];
+        }
+        if (inside) inside[vertex] = inside[own];
+        vertex++;
+      }
+    }
+  }
 }
 
 /**
@@ -978,18 +1109,20 @@ export function buildTileIndex(stride, edges) {
   };
   /** @type {number[]} */
   const index = [];
-  const addTriangle = (/** @type {number} */ a, /** @type {number} */ b, /** @type {number} */ c) => {
-    if (a !== b && b !== c && c !== a) index.push(a, b, c); // sliding can squash a triangle flat
-  };
+  let facet = FACET_STARTS[stride];
   for (let row = 0; row < TILE_QUADS; row += stride) {
     for (let column = 0; column < TILE_QUADS; column += stride) {
       const a = vertexAt(column, row);
       const b = vertexAt(column + stride, row);
       const c = vertexAt(column, row + stride);
       const d = vertexAt(column + stride, row + stride);
-      // The last corner colours the whole triangle. Ending on a and d gives neighbours different corners.
-      addTriangle(c, b, a);
-      addTriangle(b, c, d);
+      // The last corner colours the whole triangle, so it is the facet's own vertex, unless that corner slid away.
+      const ownA = a === row * TILE_SIDE + column ? facet : a;
+      const ownD = d === (row + stride) * TILE_SIDE + column + stride ? facet + 1 : d;
+      // Sliding can squash a triangle flat.
+      if (a !== b && b !== c && c !== a) index.push(c, b, ownA);
+      if (b !== c && c !== d && d !== b) index.push(b, c, ownD);
+      facet += 2;
     }
   }
   return Uint16Array.from(index);
@@ -1001,23 +1134,34 @@ const slideTo = (step, stride) =>
 
 /**
  * Height of the full-detail triangle at a spot, so the camera never dips under the ground it sees.
- * @param {ArrayLike<number>} positions @param {number} x @param {number} z metres from the tile's north-west corner
+ * @param {ArrayLike<number>} positions of one tile @param {number} x @param {number} z metres from the tile's north-west corner
  */
 export function readTileHeight(positions, x, z) {
-  const gridX = clamp(x / CHUNK.vertexSpacing, 0, TILE_QUADS);
-  const gridZ = clamp(z / CHUNK.vertexSpacing, 0, TILE_QUADS);
-  const column = Math.min(Math.floor(gridX), TILE_QUADS - 1);
-  const row = Math.min(Math.floor(gridZ), TILE_QUADS - 1);
-  const u = gridX - column;
-  const v = gridZ - row;
-  const corner = (/** @type {number} */ stepX, /** @type {number} */ stepZ) =>
-    positions[((row + stepZ) * TILE_SIDE + column + stepX) * 3 + 1];
-  const b = corner(1, 0);
-  const c = corner(0, 1);
-  // Each square is two triangles that meet along b-c; use the one underneath.
-  const far = u + v <= 1 ? corner(0, 0) : corner(1, 1);
-  const [alongB, alongC] = u + v <= 1 ? [u, v] : [1 - v, 1 - u];
-  return far + alongB * (b - far) + alongC * (c - far);
+  const column = clamp(Math.floor(x / CHUNK.vertexSpacing), 0, TILE_QUADS - 1);
+  const row = clamp(Math.floor(z / CHUNK.vertexSpacing), 0, TILE_QUADS - 1);
+  // Corners are nudged by less than one square, so the triangle belongs to this square or one right beside it.
+  let best = 0;
+  let closest = -Infinity;
+  for (let squareZ = Math.max(0, row - 1); squareZ <= Math.min(TILE_QUADS - 1, row + 1); squareZ++) {
+    for (let squareX = Math.max(0, column - 1); squareX <= Math.min(TILE_QUADS - 1, column + 1); squareX++) {
+      const a = squareZ * TILE_SIDE + squareX;
+      const [b, c] = [(a + 1) * 3, (a + TILE_SIDE) * 3];
+      for (const own of [a * 3, (a + TILE_SIDE + 1) * 3]) {
+        // How much each corner counts at this spot. All three are above 0 only inside the triangle.
+        const [bx, bz] = [positions[b] - positions[own], positions[b + 2] - positions[own + 2]];
+        const [cx, cz] = [positions[c] - positions[own], positions[c + 2] - positions[own + 2]];
+        const [px, pz] = [x + positions[0] - positions[own], z + positions[2] - positions[own + 2]];
+        const area = bx * cz - cx * bz;
+        const shareB = (px * cz - cx * pz) / area;
+        const shareC = (bx * pz - px * bz) / area;
+        const within = Math.min(shareB, shareC, 1 - shareB - shareC);
+        if (within <= closest) continue;
+        closest = within;
+        best = positions[own + 1] * (1 - shareB - shareC) + positions[b + 1] * shareB + positions[c + 1] * shareC;
+      }
+    }
+  }
+  return best;
 }
 
 // ============================================================================

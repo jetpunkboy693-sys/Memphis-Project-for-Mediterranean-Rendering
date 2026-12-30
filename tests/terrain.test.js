@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DETAIL_LEVELS, PROFILES, TERRAIN } from '../script/config.js';
-import { buildChunkShape, buildCurves, buildTileIndex, createTerrainSampler, loadTerrain, readTileHeight, sampleLink, TILE_QUADS } from '../script/proceduralGenerator.js';
+import { buildChunkShape, buildCurves, buildTileIndex, createTerrainSampler, loadTerrain, readTileHeight, sampleLink, TILE_QUADS, TILE_SIZE } from '../script/proceduralGenerator.js';
 import { linkTo, openTerrain, REGION_SIZE } from '../script/terrainDecompresser.js';
 import { joinSources, packTerrain, readSource } from '../tools/compilePoints.js';
 
@@ -115,15 +115,18 @@ test('neighbouring chunks and tiles meet exactly', async () => {
       const a = (row * side + side - 1) * 3;
       const b = row * side * 3;
       assert.equal(left.positions[a], right.positions[b] + shift);
-      for (const list of /** @type {const} */ (['positions', 'normals', 'colors'])) {
-        for (let axis = list === 'positions' ? 1 : 0; axis < 3; axis++) assert.equal(left[list][a + axis], right[list][b + axis]);
-      }
+      for (const axis of [1, 2]) assert.equal(left.positions[a + axis], right.positions[b + axis]);
     }
   }
 });
 
-test('every mix of detail levels joins without gaps, overlaps or flipped triangles', () => {
+test('every mix of detail levels joins without gaps, overlaps or flipped triangles', async () => {
+  const { tiles } = await buildChunkShape(terrain, 0, 0);
   const side = TILE_QUADS + 1;
+  const { positions } = /** @type {typeof tiles[0]} */ (tiles.find(({ finest }) => finest === 0));
+  /** Which grid spot a vertex sits on. */
+  const spots = new Map(Array.from({ length: side * side }, (_, i) => [`${positions[i * 3]},${positions[i * 3 + 2]}`, i]));
+  const spotOf = (/** @type {number} */ vertex) => /** @type {number} */ (spots.get(`${positions[vertex * 3]},${positions[vertex * 3 + 2]}`));
   const strides = DETAIL_LEVELS.map((level) => level.stride);
   for (const stride of strides) {
     const options = strides.filter((other) => other >= stride);
@@ -131,20 +134,43 @@ test('every mix of detail levels joins without gaps, overlaps or flipped triangl
       const index = buildTileIndex(stride, [north, south, west, east]);
       let area = 0;
       for (let i = 0; i < index.length; i += 3) {
-        const [a, b, c] = [index[i], index[i + 1], index[i + 2]].map((v) => [v % side, Math.floor(v / side)]);
+        const [a, b, c] = [index[i], index[i + 1], index[i + 2]].map((v) => [positions[v * 3], positions[v * 3 + 2]]);
         const triangle = (c[0] - a[0]) * (b[1] - a[1]) - (b[0] - a[0]) * (c[1] - a[1]);
         assert.ok(triangle > 0, `flat or flipped triangle at stride ${stride}, edges ${[north, south, west, east]}`);
         area += triangle / 2;
       }
-      assert.equal(area, TILE_QUADS ** 2);
+      assert.ok(Math.abs(area - TILE_SIZE ** 2) < 1e-6);
       // Border vertices used must be exactly the ones the neighbour uses.
-      const used = new Set(index);
+      const used = new Set(Array.from(index, spotOf));
       for (let step = 0; step <= TILE_QUADS; step++) {
         assert.equal(used.has(step), step % north === 0);
         assert.equal(used.has(TILE_QUADS * side + step), step % south === 0);
         assert.equal(used.has(step * side), step % west === 0);
         assert.equal(used.has(step * side + TILE_QUADS), step % east === 0);
       }
+    }
+  }
+});
+
+test('every triangle has its own true slope and one colour', async () => {
+  const { tiles } = await buildChunkShape(terrain, 0, 0);
+  for (const { positions, normals, finest } of tiles) {
+    for (let level = finest; level < DETAIL_LEVELS.length; level++) {
+      const { stride } = DETAIL_LEVELS[level];
+      const index = buildTileIndex(stride, [stride, stride, stride, stride]);
+      const owners = new Set();
+      for (let i = 0; i < index.length; i += 3) {
+        const [a, b, c] = [index[i] * 3, index[i + 1] * 3, index[i + 2] * 3];
+        owners.add(c); // the graphics card takes slope and colour from the last corner
+        const normal = [0, 1, 2].map((axis) => normals[c + axis] / 32767);
+        assert.ok(Math.abs(Math.hypot(...normal) - 1) < 1e-3 && normal[1] > 0);
+        for (const other of [a, b]) {
+          const side = [0, 1, 2].map((axis) => positions[other + axis] - positions[c + axis]);
+          const off = side.reduce((sum, value, axis) => sum + value * normal[axis], 0) / Math.hypot(...side);
+          assert.ok(Math.abs(off) < 1e-3, 'the slope does not match the triangle');
+        }
+      }
+      assert.equal(owners.size, index.length / 3, 'triangles share a corner');
     }
   }
 });
@@ -206,11 +232,16 @@ test('a straight profile gives sharp corners', () => {
 });
 
 test('camera ground height matches the drawn triangles', async () => {
-  const [{ positions }] = (await buildChunkShape(terrain, 0, 0)).tiles;
-  const at = (/** @type {number} */ column, /** @type {number} */ row) => positions[(row * (TILE_QUADS + 1) + column) * 3 + 1];
-  const close = (/** @type {number} */ a, /** @type {number} */ b) => assert.ok(Math.abs(a - b) < 1e-3, `${a} vs ${b}`);
-  close(readTileHeight(positions, 0, 0), at(0, 0));
-  close(readTileHeight(positions, 512, 512), at(64, 64));
-  close(readTileHeight(positions, 84, 164), (at(11, 20) + at(10, 21)) / 2); // middle of the shared edge
-  close(readTileHeight(positions, 86, 166), at(10, 21) * 0.25 + at(11, 20) * 0.25 + at(11, 21) * 0.5);
+  for (const { positions, finest } of (await buildChunkShape(terrain, 0, 0)).tiles) {
+    const { stride } = DETAIL_LEVELS[finest];
+    const index = buildTileIndex(stride, [stride, stride, stride, stride]);
+    for (let i = 0; i < index.length; i += 3 * 37) {
+      // Three spots inside each triangle, near its corners.
+      for (const shares of [[0.8, 0.1, 0.1], [0.1, 0.8, 0.1], [0.3, 0.3, 0.4]]) {
+        const [x, y, z] = [0, 1, 2].map((axis) => shares.reduce((sum, share, corner) => sum + share * positions[index[i + corner] * 3 + axis], 0));
+        const found = readTileHeight(positions, x - positions[0], z - positions[2]);
+        assert.ok(Math.abs(found - y) < 1e-2, `${found} vs ${y}`);
+      }
+    }
+  }
 });

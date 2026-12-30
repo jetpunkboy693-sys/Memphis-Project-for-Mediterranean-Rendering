@@ -26,13 +26,14 @@ export function pickDetail(distance, current) {
 // ============================================================================
 
 /**
- * @param {Record<string, [Float32Array, number]>} attributes name -> [numbers, how many per vertex]
+ * @param {Record<string, [Float32Array | Int16Array | Uint16Array, number]>} attributes name -> [numbers, how many per vertex].
+ * Whole numbers are read as shares of their largest value
  * @param {number[]} centre @param {number} radius a ball around it all; three.js skips it when outside the view
  */
 function createLandMesh(attributes, centre, radius) {
   const geometry = new THREE.BufferGeometry();
   for (const [name, [numbers, size]] of Object.entries(attributes)) {
-    geometry.setAttribute(name, new THREE.BufferAttribute(numbers, size));
+    geometry.setAttribute(name, new THREE.BufferAttribute(numbers, size, !(numbers instanceof Float32Array)));
   }
   geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(...centre), radius);
   return new THREE.Mesh(geometry);
@@ -73,7 +74,7 @@ function shareTriangles(build) {
 // ============================================================================
 
 /** Tile x and z count across the whole world, not within the chunk.
- * @typedef {{ x: number, z: number, level: number, keepDetail: boolean, lowest: number, highest: number, mesh: ReturnType<typeof createLandMesh> }} Tile */
+ * @typedef {{ x: number, z: number, level: number, finest: number, keepDetail: boolean, lowest: number, highest: number, mesh: ReturnType<typeof createLandMesh> }} Tile */
 
 const NEIGHBOURS = [[0, -1], [0, 1], [-1, 0], [1, 0]]; // north, south, west, east
 const getTileTriangles = shareTriangles(buildTileIndex);
@@ -104,7 +105,7 @@ function createGroundTiles(materials) {
      * @param {{ x: number, z: number }} chunk @param {import('three').Group} group */
     add(shapes, chunk, group) {
       bordersChanged = true;
-      return shapes.map(({ positions, normals, colors, inside, keepDetail, lowest, highest }, i) => {
+      return shapes.map(({ positions, normals, colors, inside, finest, keepDetail, lowest, highest }, i) => {
         const column = i % CHUNK.tilesPerSide;
         const row = Math.floor(i / CHUNK.tilesPerSide);
         const mesh = createLandMesh(
@@ -113,7 +114,7 @@ function createGroundTiles(materials) {
           [tileCentre(column), (lowest + highest) / 2, tileCentre(row)],
           Math.hypot(TILE_SIZE, TILE_SIZE, highest - lowest) / 2,
         );
-        const tile = { x: chunk.x * CHUNK.tilesPerSide + column, z: chunk.z * CHUNK.tilesPerSide + row, level: -1, keepDetail, lowest, highest, mesh };
+        const tile = { x: chunk.x * CHUNK.tilesPerSide + column, z: chunk.z * CHUNK.tilesPerSide + row, level: -1, finest, keepDetail, lowest, highest, mesh };
         tiles.set(gridKey(tile.x, tile.z), tile);
         group.add(mesh);
         return tile;
@@ -136,7 +137,7 @@ function createGroundTiles(materials) {
           distToSquare(player.x, player.z, tileCentre(tile.x), tileCentre(tile.z), TILE_SIZE / 2),
           Math.max(0, height - tile.highest, tile.lowest - height), // from high up, everything is far away
         );
-        const level = tile.keepDetail ? 0 : pickDetail(distance, tile.level);
+        const level = tile.keepDetail ? 0 : Math.max(tile.finest, pickDetail(distance, tile.level));
         if (level === tile.level) continue;
         tile.level = level;
         bordersChanged = true;
