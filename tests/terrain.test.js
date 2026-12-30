@@ -54,7 +54,7 @@ test('optional looks survive packing, and cost nothing when unused', async () =>
 test('lines cut at region borders bend exactly like the whole line', async () => {
   const ring = Array.from({ length: 24 }, (_, i) => {
     const angle = (i / 24) * Math.PI * 2;
-    return makePoint(Math.round(Math.cos(angle) * 3000) * 4, Math.round(Math.sin(angle) * 2500) * 4, i, []);
+    return makePoint(Math.round(Math.cos(angle) * 6000) * 4, Math.round(Math.sin(angle) * 5000) * 4, i, []);
   });
   for (const closed of [true, false]) {
     const linked = ring.map((point, i) => ({ ...point, links: linkTo(i, ring.length, closed) }));

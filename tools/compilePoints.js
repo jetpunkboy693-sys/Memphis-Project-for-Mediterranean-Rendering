@@ -1,14 +1,12 @@
 // Terrain compresser: packs every file in assets/terrain/source/ into assets/terrain/terrain.bin.
 // Run with: npm run points. The format is described in References/terrainInfo.md.
-// script/terrainDecompresser.js reads the result. Always change the two together.
+// The numbers are packed by the same functions that unpack them, in script/terrainDecompresser.js.
 import { readdir, readFile, writeFile } from 'node:fs/promises';
-import { deflateRawSync } from 'node:zlib';
+import { createNumberCoder } from '../script/bitPacker.js';
 import { PROFILES, TEXTURE_NAMES, TEXTURE_SIZE } from '../script/config.js';
 import { buildCurves, buildShape, traceRims } from '../script/proceduralGenerator.js';
 import { gridKey } from '../script/shorthands.js';
-import {
-  ACROSS_STEP, ALONG_STEP, CURVE_FLAGS, EDGE_HEIGHT_STEP, GRIDS, HEIGHT_STEP, LOOK_EXTRAS, MAGIC, openTerrain, REGION_SIZE, SHAPE_COLUMNS,
-} from '../script/terrainDecompresser.js';
+import { ALONG_STEP, codeHeader, codeRegion, CURVE_FLAGS, GRIDS, HEIGHT_STEP, LOOK_EXTRAS, MAGIC, openTerrain, REGION_SIZE, SHAPE_COLUMNS } from '../script/terrainDecompresser.js';
 
 /** @typedef {import('../script/terrainDecompresser.js').Look} Look */
 /** @typedef {import('../script/terrainDecompresser.js').ShapeStyle} ShapeStyle */
@@ -17,42 +15,6 @@ import {
 /** grid: how many metres x and z are rounded to. @typedef {{ points: SourcePoint[], closed?: boolean, grid?: number }} SourceCurve */
 /** @typedef {{ style: number, closed: boolean, points: ShapePoint[] }} SourceShape */
 /** @typedef {{ curves: SourceCurve[], styles: ShapeStyle[], shapes: SourceShape[] }} SourceTerrain */
-
-// ============================================================================
-// BYTES
-// ============================================================================
-
-/** @param {number[]} bytes @param {number} value */
-function writeUint(bytes, value) {
-  if (!Number.isInteger(value) || value < 0) throw new Error(`Cannot store ${value} as a whole number`);
-  while (value >= 0x80) {
-    bytes.push((value % 0x80) | 0x80);
-    value = Math.floor(value / 0x80);
-  }
-  bytes.push(value);
-}
-
-/** @param {number[]} bytes @param {number} value */
-const writeInt = (bytes, value) => writeUint(bytes, value < 0 ? -value * 2 - 1 : value * 2);
-
-/** Writes a list as differences from the number before, which stay small.
- * @param {number[]} bytes @param {number[]} values @param {number} step precision */
-function writeColumn(bytes, values, step) {
-  let previous = 0;
-  for (const value of values) {
-    const rounded = Math.round(value / step);
-    writeInt(bytes, rounded - previous);
-    previous = rounded;
-  }
-}
-
-/** @param {number[]} bytes @param {number} value 0-1 */
-function writeShare(bytes, value) {
-  if (!(value >= 0 && value <= 1)) throw new Error(`${value} should be between 0 and 1`);
-  bytes.push(Math.round(value * 255));
-}
-
-const deflate = (/** @type {number[]} */ bytes) => deflateRawSync(Uint8Array.from(bytes), { level: 9, memLevel: 9 });
 
 // ============================================================================
 // LOOKS AND STYLES
@@ -73,33 +35,19 @@ function shareLook(looks, point) {
   return looks.length - 1;
 }
 
-/** @param {number[]} bytes @param {Look} look */
-function writeLook(bytes, look) {
-  const { color, roughness, profile = 0 } = look;
+/** Stops the build on a look that makes no sense. @param {Look} look */
+function checkLook({ color, roughness, profile = 0, rockiness = 0, strata = 0 }) {
   if (!PROFILES[profile]) throw new Error(`There is no profile ${profile}`);
   if (color.length !== 3 || color.some((channel) => !(channel >= 0 && channel <= 255))) throw new Error(`Bad colour: ${color}`);
-  const extras = LOOK_EXTRAS.filter(({ name }) => look[name]); // 0 is the default, so it is not stored
-  bytes.push(extras.reduce((sum, extra) => sum + 2 ** LOOK_EXTRAS.indexOf(extra), 0), ...color.map(Math.round));
-  writeShare(bytes, roughness);
-  for (const { name, scale } of extras) {
-    const value = look[name] ?? 0;
-    if (scale === 1) bytes.push(value);
-    else writeShare(bytes, value);
-  }
+  for (const value of [roughness, rockiness, strata]) if (!(value >= 0 && value <= 1)) throw new Error(`${value} should be between 0 and 1`);
 }
 
-/** @param {number[]} bytes @param {ShapeStyle} style */
-function writeStyle(bytes, style) {
-  const { edges, textures, shoulder, blend } = style;
+/** @param {ShapeStyle} style */
+function checkStyle(style) {
+  const { edges, textures } = style;
   if (textures.length !== edges.length - 1) throw new Error('A style needs one texture between each pair of edges');
   if (edges.some(([across], i) => i > 0 && across <= edges[i - 1][0])) throw new Error('Style edges must go from left to right');
-  writeUint(bytes, edges.length);
-  writeColumn(bytes, edges.map(([across]) => across), ACROSS_STEP);
-  writeColumn(bytes, edges.map(([, height]) => height), EDGE_HEIGHT_STEP);
-  textures.forEach((texture) => writeUint(bytes, texture));
-  writeLook(bytes, style);
-  writeUint(bytes, shoulder);
-  writeUint(bytes, blend);
+  checkLook(style);
 }
 
 // ============================================================================
@@ -138,53 +86,32 @@ function cutLine(points, closed, extra) {
 
 // ============================================================================
 // REGIONS
+// From metres to the whole numbers that are stored.
 // ============================================================================
 
-/** @typedef {{ head: number, looks: number[], grid: number, points: SourcePoint[] }} CurveEntry */
-/** @typedef {import('../script/terrainDecompresser.js').ShapeLine & { leadOut: number }} ShapeEntry */
+/** @typedef {{ head: number, looks: number[], grid: number, points: SourcePoint[] }} CurvePart */
+/** @typedef {import('../script/terrainDecompresser.js').ShapeLine & { leadOut: number }} ShapePart */
+/** @typedef {{ x: number, z: number, curves: CurvePart[], shapes: ShapePart[] }} Region */
 
-/** @param {CurveEntry[]} curves @param {ShapeEntry[]} shapes @param {number} cornerX @param {number} cornerZ */
-function writeRegion(curves, shapes, cornerX, cornerZ) {
-  /** @type {number[]} */
-  const bytes = [];
-  writeUint(bytes, curves.length);
-  curves.forEach(({ head }) => writeUint(bytes, head));
-  curves.forEach(({ points }) => writeUint(bytes, points.length));
-  writeColumn(bytes, curves.map(({ looks }) => looks[0]), 1);
-  for (const { head, looks } of curves) {
-    if (head & CURVE_FLAGS.ownLooks) looks.slice(1).forEach((look, i) => writeInt(bytes, look - looks[i]));
-  }
-  for (const [axis, corner] of /** @type {['x' | 'z', number][]} */ ([['x', cornerX], ['z', cornerZ]])) {
-    let last = 0;
-    for (const { points, grid } of curves) {
-      for (const point of points) {
-        writeInt(bytes, (point[axis] - corner) / grid - Math.round(last / grid));
-        last = point[axis] - corner;
-      }
-    }
-  }
-  let height = 0;
-  for (const { head, points } of curves) {
-    for (const { y } of head & CURVE_FLAGS.level ? points.slice(0, 1) : points) {
-      writeInt(bytes, y / HEIGHT_STEP - height);
-      height = y / HEIGHT_STEP;
-    }
-  }
-
-  writeUint(bytes, shapes.length);
-  for (const { id, order, style, closed, along, points, first, leadOut } of shapes) {
-    writeUint(bytes, id);
-    writeUint(bytes, order);
-    writeUint(bytes, style);
-    writeUint(bytes, Number(closed) + first * 2 + leadOut * 8);
-    writeUint(bytes, along / ALONG_STEP);
-    writeUint(bytes, points.length);
-    for (const [name, step] of SHAPE_COLUMNS) {
-      const corner = name === 'x' ? cornerX : name === 'z' ? cornerZ : 0;
-      writeColumn(bytes, points.map((point) => point[name] - corner), step);
-    }
-  }
-  return deflate(bytes);
+/** @param {Region} region @returns {Uint8Array} */
+function packRegion({ x, z, curves, shapes }) {
+  const [cornerX, cornerZ] = [x * REGION_SIZE, z * REGION_SIZE];
+  const coder = createNumberCoder();
+  codeRegion(coder, {
+    curves: curves.map(({ head, looks, grid, points }) => ({
+      head,
+      looks,
+      xs: points.map((point) => (point.x - cornerX) / grid),
+      zs: points.map((point) => (point.z - cornerZ) / grid),
+      ys: points.map((point) => point.y / HEIGHT_STEP),
+    })),
+    shapes: shapes.map(({ id, order, style, closed, along, points, first, leadOut }) => ({
+      info: [id, order, style, Number(closed) + first * 2 + leadOut * 8, along / ALONG_STEP],
+      points: points.map((point) => SHAPE_COLUMNS.map(([name, step]) =>
+        Math.round((point[name] - (name === 'x' ? cornerX : name === 'z' ? cornerZ : 0)) / step))),
+    })),
+  });
+  return coder.finish();
 }
 
 const roundTo = (/** @type {number} */ value, /** @type {number} */ step) => Math.round(value / step) * step;
@@ -197,7 +124,7 @@ const roundTo = (/** @type {number} */ value, /** @type {number} */ step) => Mat
 export async function packTerrain({ curves, styles, shapes }) {
   /** @type {Look[]} */
   const looks = [];
-  /** @type {Map<string, { x: number, z: number, curves: CurveEntry[], shapes: ShapeEntry[] }>} */
+  /** @type {Map<string, Region>} */
   const regions = new Map();
   const getRegion = (/** @type {{ x: number, z: number, key: string }} */ { x, z, key }) => {
     let region = regions.get(key);
@@ -236,27 +163,16 @@ export async function packTerrain({ curves, styles, shapes }) {
   });
 
   const sorted = [...regions.values()].sort((a, b) => a.z - b.z || a.x - b.x);
-  const bodies = sorted.map((region) => writeRegion(region.curves, region.shapes, region.x * REGION_SIZE, region.z * REGION_SIZE));
+  const bodies = sorted.map(packRegion);
+  looks.forEach(checkLook);
+  styles.forEach(checkStyle);
 
   const assemble = (/** @type {number} */ spill) => {
-    /** @type {number[]} */
-    const header = [];
-    writeUint(header, spill);
-    writeUint(header, looks.length);
-    looks.forEach((look) => writeLook(header, look));
-    writeUint(header, styles.length);
-    styles.forEach((style) => writeStyle(header, style));
-    writeUint(header, sorted.length);
-    sorted.forEach(({ x, z }, i) => {
-      writeInt(header, x - (sorted[i - 1]?.x ?? 0));
-      writeInt(header, z - (sorted[i - 1]?.z ?? 0));
-      writeUint(header, bodies[i].length);
-    });
-    const packedHeader = deflate(header);
-    /** @type {number[]} */
-    const size = [];
-    writeUint(size, packedHeader.length);
-    return new Uint8Array(Buffer.concat([Uint8Array.from([...MAGIC, ...size]), packedHeader, ...bodies]));
+    const coder = createNumberCoder();
+    codeHeader(coder, { spill, looks, styles, places: sorted.map(({ x, z }, i) => ({ x, z, size: bodies[i].length })) });
+    const header = coder.finish();
+    if (header.length > 0xffff) throw new Error('Too many looks, styles or regions for the header');
+    return new Uint8Array(Buffer.concat([Uint8Array.from([...MAGIC, header.length % 256, header.length >> 8]), header, ...bodies]));
   };
   return assemble(await measureSpill(assemble(0)));
 }

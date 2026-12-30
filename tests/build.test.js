@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { trimShaders } from '../tools/trimShaders.js';
+import { trimShaders } from '../tools/shrinkBuild.js';
 
 const three = await readFile(new URL('../node_modules/three/build/three.module.js', import.meta.url), 'utf8');
 
