@@ -269,13 +269,12 @@ export function buildPartShape({ style }, { stations }, chunkX, chunkZ) {
     const section = edges.map(([across, height]) => [across * station.width, station.y + height * station.depth]);
     for (let strip = 0; strip < strips; strip++) {
       const [start, end] = [section[strip], section[strip + 1]];
-      const run = end[0] - start[0]; // below 0 where the shape folds back under itself, so the strip faces down
-      const rise = end[1] - start[1];
+      const rise = (end[1] - start[1]) / (end[0] - start[0]);
       // Sideways direction (right, rising) crossed with the direction of travel (forward, climbing).
       const normal = [
-        -rise * station.rightX - station.slope * station.rightZ * run,
-        run,
-        -rise * station.rightZ + station.slope * station.rightX * run,
+        -rise * station.rightX - station.slope * station.rightZ,
+        1,
+        -rise * station.rightZ + station.slope * station.rightX,
       ];
       const length = Math.hypot(...normal);
       for (const [across, height] of [start, end]) {
@@ -327,12 +326,10 @@ export function buildPartIndex(strips, stride) {
   return Uint16Array.from(index);
 }
 
-/** Height of the part's floor at a spot, or null when there is none. Under an overhang there are two floors:
- * the answer is the highest one that is not above `reach`.
+/** Height of a part at a spot, or null when the spot is not on it.
  * @param {ArrayLike<number>} positions @param {ArrayLike<number>} index full-detail triangles
- * @param {number} x @param {number} z chunk position @param {number} [reach] highest floor to consider */
-export function readPartHeight(positions, index, x, z, reach = Infinity) {
-  let floor = null;
+ * @param {number} x @param {number} z chunk position */
+export function readPartHeight(positions, index, x, z) {
   for (let i = 0; i < index.length; i += 3) {
     const [a, b, c] = [index[i] * 3, index[i + 1] * 3, index[i + 2] * 3];
     const bx = positions[b] - positions[a];
@@ -340,16 +337,15 @@ export function readPartHeight(positions, index, x, z, reach = Infinity) {
     const cx = positions[c] - positions[a];
     const cz = positions[c + 2] - positions[a + 2];
     const area = bx * cz - cx * bz;
-    if (area >= 0) continue; // seen from below: a ceiling, not a floor
+    if (!area) continue;
     const px = x - positions[a];
     const pz = z - positions[a + 2];
     const u = (px * cz - cx * pz) / area;
     const v = (bx * pz - px * bz) / area;
     if (u < 0 || v < 0 || u + v > 1) continue;
-    const height = positions[a + 1] + u * (positions[b + 1] - positions[a + 1]) + v * (positions[c + 1] - positions[a + 1]);
-    if (height <= reach && (floor === null || height > floor)) floor = height;
+    return positions[a + 1] + u * (positions[b + 1] - positions[a + 1]) + v * (positions[c + 1] - positions[a + 1]);
   }
-  return floor;
+  return null;
 }
 
 // ============================================================================

@@ -107,29 +107,3 @@ test('standing on a shape gives its own height', () => {
   assert.equal(readPartHeight(positions, [0, 1, 3, 3, 2, 0], 5, -5), 6);
   assert.equal(readPartHeight(positions, [0, 1, 3, 3, 2, 0], 11, -5), null);
 });
-
-test('an overhang has land above land, a ceiling facing down, and a floor for each', () => {
-  const shape = allShapes.find(({ style: { edges } }) => edges.some(([across], i) => i > 0 && across < edges[i - 1][0]));
-  assert.ok(shape, 'the test valley should have an overhang');
-  const middle = shape.parts[Math.floor(shape.parts.length / 2)];
-  const { positions, normals, strips } = buildPartShape(shape, middle, 0, 0);
-  const station = middle.stations[8];
-  const index = buildPartIndex(strips, 1);
-  const under = [station.x + station.rightX * 6, station.z + station.rightZ * 6]; // below the lip
-  const top = readPartHeight(positions, index, under[0], under[1]);
-  const cave = readPartHeight(positions, index, under[0], under[1], station.y + 1.7);
-  assert.ok(top !== null && cave !== null);
-  assert.ok(top - cave > 20, `roof at ${top}, floor at ${cave}`);
-  // Lighting must agree with the triangles: every strip's slope points out of the side that is drawn.
-  let ceilings = 0;
-  for (let i = 0; i < index.length; i += 3) {
-    const [a, b, c] = [index[i], index[i + 1], index[i + 2]].map((v) => positions.subarray(v * 3, v * 3 + 3));
-    const u = [0, 1, 2].map((axis) => b[axis] - a[axis]);
-    const v = [0, 1, 2].map((axis) => c[axis] - a[axis]);
-    const face = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
-    const normal = normals.subarray(index[i] * 3, index[i] * 3 + 3);
-    assert.ok(face.reduce((sum, value, axis) => sum + value * normal[axis], 0) > 0);
-    if (normal[1] < -0.1) ceilings++;
-  }
-  assert.ok(ceilings > 0);
-});

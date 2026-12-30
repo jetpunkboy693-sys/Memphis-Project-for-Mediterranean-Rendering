@@ -78,16 +78,11 @@ function writeLook(bytes, { color, roughness }) {
   writeShare(bytes, roughness);
 }
 
-/** folds: the cross-section may double back under itself. It is only a safety check, so it is not stored.
- * @param {number[]} bytes @param {ShapeStyle & { folds?: boolean }} style */
+/** @param {number[]} bytes @param {ShapeStyle} style */
 function writeStyle(bytes, style) {
   const { edges, textures, shoulder, blend } = style;
   if (textures.length !== edges.length - 1) throw new Error('A style needs one texture between each pair of edges');
-  if (!style.folds && edges.some(([across], i) => i > 0 && across <= edges[i - 1][0])) {
-    throw new Error('Style edges must go from left to right, unless the style says "folds": true (an overhang)');
-  }
-  const rims = [edges[0][0], edges[edges.length - 1][0]];
-  if (edges.slice(1, -1).some(([across]) => across <= rims[0] || across >= rims[1])) throw new Error('The rims must be the outermost edges');
+  if (edges.some(([across], i) => i > 0 && across <= edges[i - 1][0])) throw new Error('Style edges must go from left to right');
   writeUint(bytes, edges.length);
   writeColumn(bytes, edges.map(([across]) => across), ACROSS_STEP);
   writeColumn(bytes, edges.map(([, height]) => height), EDGE_HEIGHT_STEP);

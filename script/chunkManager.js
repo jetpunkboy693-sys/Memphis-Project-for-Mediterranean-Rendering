@@ -213,13 +213,12 @@ function createShapeParts(materials) {
       }
     },
 
-    /** Height of a shape's floor at a spot, or null when no shape is there.
-     * @param {{ x: number, z: number }} spot local position @param {number} reach highest floor to consider */
-    getHeight(spot, reach) {
+    /** Height of a shape at a spot, or null when no shape is there. @param {{ x: number, z: number }} spot local position */
+    getHeight(spot) {
       for (const part of parts) {
         const { x, z, distance } = seeFrom(part, spot);
         if (distance > part.radius) continue;
-        const height = readPartHeight(part.mesh.geometry.attributes.position.array, getPartTriangles(part.strips, 1).array, x, z, reach);
+        const height = readPartHeight(part.mesh.geometry.attributes.position.array, getPartTriangles(part.strips, 1).array, x, z);
         if (height !== null) return height;
       }
       return null;
@@ -310,9 +309,8 @@ export function createChunkManager(scene, origin, terrainFile, textures) {
     tiles: groundTiles.tiles,
     parts: shapeParts.parts,
 
-    /** Height of whatever is underfoot, or null while that chunk loads. @param {number} x @param {number} z local position
-     * @param {number} [reach] highest floor to consider, so somebody below an overhang stays below it */
-    getGroundHeight: (x, z, reach = Infinity) => shapeParts.getHeight({ x, z }, reach) ?? groundTiles.getHeight(origin.toWorld({ x, z })),
+    /** Height of whatever is underfoot, or null while that chunk loads. @param {number} x @param {number} z local position */
+    getGroundHeight: (x, z) => shapeParts.getHeight({ x, z }) ?? groundTiles.getHeight(origin.toWorld({ x, z })),
 
     /** Ground and shape materials of each detail level. */
     materials: DETAIL_LEVELS.map((_, level) => [groundMaterials[level], shapeMaterials[level]]),
