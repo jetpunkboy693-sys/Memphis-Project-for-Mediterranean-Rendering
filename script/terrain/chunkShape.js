@@ -80,7 +80,8 @@ export function buildTileIndex(stride, edges) {
       const b = vertexAt(column + stride, row);
       const c = vertexAt(column, row + stride);
       const d = vertexAt(column + stride, row + stride);
-      addTriangle(a, c, b);
+      // The last corner colours the whole triangle. Ending on a and d gives neighbours different corners.
+      addTriangle(c, b, a);
       addTriangle(b, c, d);
     }
   }

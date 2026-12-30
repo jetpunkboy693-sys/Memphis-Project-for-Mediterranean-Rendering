@@ -1,6 +1,7 @@
 // Chunk manager: keeps a 3 x 3 area loaded around the player and picks each tile's detail level.
 import * as THREE from 'three';
 import { CHUNK, DETAIL_LEVELS, DETAIL_MARGIN } from '../config.js';
+import { makeSolid } from '../render/solidTriangles.js';
 import { distToSquare, gridKey } from '../shorthands.js';
 import { buildTileIndex, readTileHeight, TILE_SIZE } from '../terrain/chunkShape.js';
 
@@ -32,7 +33,8 @@ export function createChunkManager(scene, origin, terrainFile) {
   /** @type {Map<string, Tile>} */
   const tiles = new Map();
   // FrontSide skips triangles that face away. One material per level, so the debug panel can colour them.
-  const materials = DETAIL_LEVELS.map(() => new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.FrontSide }));
+  const materials = DETAIL_LEVELS.map(() =>
+    makeSolid(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.FrontSide })));
   let bordersChanged = false;
 
   // --- Loading ---
