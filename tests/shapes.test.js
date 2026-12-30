@@ -1,7 +1,7 @@
 // Shape tests: packing, parts that join, and ground that meets the rim. Run with: npm test
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CHUNK, DETAIL_LEVELS, SHAPE, TEXTURE_NAMES } from '../script/config.js';
+import { CHUNK, DETAIL_LEVELS, SHAPE, SURFACES } from '../script/config.js';
 import { buildChunkShape, buildPartIndex, buildPartShape, findOwner, loadTerrain, readPartHeight, readTileHeight, TILE_SIZE } from '../script/proceduralGenerator.js';
 import { openTerrain } from '../script/terrainDecompresser.js';
 import { joinSources, packTerrain, readSource } from '../tools/compilePoints.js';
@@ -60,7 +60,7 @@ test('each part is drawn by exactly one chunk', () => {
     }).length;
   }
   assert.equal(drawn, total);
-  assert.ok(allShapes.every(({ style: { textures } }) => textures.every((texture) => texture < TEXTURE_NAMES.length)));
+  assert.ok(allShapes.every(({ style: { textures } }) => textures.every((texture) => texture < SURFACES.length)));
 });
 
 test('shape triangles face up and keep the shared end stations at every detail level', () => {

@@ -3,7 +3,7 @@
 // The numbers are packed by the same functions that unpack them, in script/terrainDecompresser.js.
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { createNumberCoder } from '../script/bitPacker.js';
-import { PROFILES, TEXTURE_NAMES, TEXTURE_SIZE } from '../script/config.js';
+import { ALONG_REPEAT, PROFILES, SURFACES } from '../script/config.js';
 import { buildCurves, buildShape, traceRims } from '../script/proceduralGenerator.js';
 import { gridKey } from '../script/shorthands.js';
 import { ALONG_STEP, codeHeader, codeRegion, CURVE_FLAGS, CURVE_HEIGHT_STEP, GRIDS, HEIGHT_STEP, LOOK_EXTRAS, MAGIC, openTerrain, REGION_SIZE, SHAPE_COLUMNS } from '../script/terrainDecompresser.js';
@@ -151,14 +151,14 @@ export async function packTerrain({ curves, styles, shapes }) {
   shapes.forEach(({ style, closed, points }, id) => {
     if (points.length < (closed ? 3 : 2)) throw new Error('A shape needs more points');
     const rounded = points.map((point) => ({ ...point, x: Math.round(point.x), z: Math.round(point.z), y: roundTo(point.y, HEIGHT_STEP) }));
-    // Loops stay whole: their texture is stretched to fit all the way round.
+    // Loops stay whole: their length is stretched to fit all the way round.
     const pieces = closed ? [{ ...cutLine(rounded.slice(0, 1), false, 0)[0], closed, points: rounded }] : cutLine(rounded, false, 2);
     let along = 0;
     for (const { region, points: run, leadIn, leadOut, start } of pieces) {
       const line = { id, order: start, style, closed, along, points: run, first: leadIn, last: closed ? run.length : run.length - 1 - leadOut };
       getRegion(region).shapes.push({ ...line, leadOut });
       const { stations } = /** @type {any} */ (buildShape(line, styles).parts.at(-1));
-      along = roundTo(stations.at(-1).along % TEXTURE_SIZE.metres, ALONG_STEP) % TEXTURE_SIZE.metres;
+      along = roundTo(stations.at(-1).along % ALONG_REPEAT, ALONG_STEP) % ALONG_REPEAT;
     }
   });
 
@@ -244,7 +244,7 @@ export function joinSources(sources) {
     styles: Object.values(styles).map((style) => ({
       ...style,
       ...readLook(style),
-      textures: style.textures.map((/** @type {string} */ name) => numberOf(TEXTURE_NAMES, name)),
+      textures: style.textures.map((/** @type {string} */ name) => numberOf(SURFACES.map((surface) => surface.name), name)),
     })),
     shapes: sources.flatMap(({ shapes = [], scale = 1 }) => shapes.map((/** @type {any} */ shape) => ({
       style: numberOf(styleNames, shape.style),

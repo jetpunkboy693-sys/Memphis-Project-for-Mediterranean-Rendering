@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { CHUNK, DETAIL_LEVELS, DETAIL_MARGIN } from './config.js';
 import { buildPartIndex, buildTileIndex, readPartHeight, readTileHeight, TILE_SIZE } from './proceduralGenerator.js';
-import { createGroundMaterial, createShapeMaterial } from './renderer.js';
+import { createGroundMaterial, createShapeMaterial, originChunk } from './renderer.js';
 import { distToSquare, gridKey } from './shorthands.js';
 
 // ============================================================================
@@ -195,7 +195,7 @@ function createShapeParts(materials) {
 
     /** @param {import('./proceduralGenerator.js').PartShape[]} shapes @param {import('three').Group} group */
     add: (shapes, group) => shapes.map(({ positions, normals, surface, strips, centre, radius }) => {
-      const mesh = createLandMesh({ position: [positions, 3], normal: [normals, 3], surface: [surface, 3] }, centre, radius);
+      const mesh = createLandMesh({ position: [positions, 3], normal: [normals, 3], surface: [surface, 1] }, centre, radius);
       const part = { mesh, strips, level: -1, centre, radius };
       parts.add(part);
       group.add(mesh);
@@ -247,15 +247,15 @@ function createShapeParts(materials) {
 /**
  * @param {THREE.Scene} scene
  * @param {ReturnType<typeof import('./worldOrigin.js').createWorldOrigin>} origin
- * @param {Uint8Array} terrainFile @param {THREE.DataArrayTexture} textures
+ * @param {Uint8Array} terrainFile
  * @param {(message: string) => void} onError called when land cannot be built
  */
-export function createChunkManager(scene, origin, terrainFile, textures, onError) {
+export function createChunkManager(scene, origin, terrainFile, onError) {
   /** @type {Map<string, Chunk>} */
   const chunks = new Map();
   // One material per detail level, so the debug panel can colour them.
   const groundMaterials = DETAIL_LEVELS.map(createGroundMaterial);
-  const shapeMaterials = DETAIL_LEVELS.map(() => createShapeMaterial(textures));
+  const shapeMaterials = DETAIL_LEVELS.map(createShapeMaterial);
   const groundTiles = createGroundTiles(groundMaterials);
   const shapeParts = createShapeParts(shapeMaterials);
 
@@ -307,7 +307,10 @@ export function createChunkManager(scene, origin, terrainFile, textures, onError
   // Positions come from chunk numbers, not from adding shifts, so errors never build up.
   const placeChunk = (/** @type {Chunk} */ chunk) =>
     chunk.group.position.set((chunk.x - origin.chunkX) * CHUNK.size, 0, (chunk.z - origin.chunkZ) * CHUNK.size);
-  origin.register(() => chunks.forEach(placeChunk));
+  origin.register(() => {
+    chunks.forEach(placeChunk);
+    originChunk.value.set(origin.chunkX, origin.chunkZ);
+  });
 
   /** @param {number} x @param {number} z */
   function loadChunk(x, z) {

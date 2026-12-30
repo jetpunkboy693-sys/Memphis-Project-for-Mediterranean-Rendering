@@ -43,9 +43,9 @@ test('both branches of the Nile run through the whole area in one piece', async 
     parts.slice(1).forEach((part, i) => {
       const [end, start] = [/** @type {any} */ (parts[i].stations.at(-1)), part.stations[0]];
       for (const name of /** @type {const} */ (['x', 'z', 'y', 'width', 'rightX', 'rightZ'])) assert.ok(Math.abs(end[name] - start[name]) < 1e-9, name);
-      // The texture may shift by less than a texture pixel where a new region starts.
+      // The length counted along the shape may shift a tiny bit where a new region starts.
       const shift = Math.abs(end.along - start.along) % 16;
-      assert.ok(Math.min(shift, 16 - shift) < 0.05, `texture jumps by ${shift} m`);
+      assert.ok(Math.min(shift, 16 - shift) < 0.05, `length jumps by ${shift} m`);
     });
   }
 });

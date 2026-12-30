@@ -82,14 +82,20 @@ export const SHAPE = {
   stepLength: 8, // metres per step, so a part is about 128 m
   rimDrop: 0.15, // the ground sits this much lower than a rim, so nobody can look under its edge
   rimOverlap: 0.3, // metres of normal ground left over a shape's rim
-  textureSharpness: 0.50, // keeps textures detailed further away; too high makes them shimmer
   steepRims: 2, // metres; ground beside a shape whose rims differ more than this stays at full detail
   depthPull: 0.003, // draws shapes slightly closer (0.3%), so distant rough ground never pokes through
 };
 
-// Order = number stored in terrain files. Only ever add to the end of this list.
-export const TEXTURE_NAMES = ['water', 'mud', 'rock', 'dirt', 'sand'];
-export const TEXTURE_SIZE = { pixels: 64, metres: 16 };
+// What shapes can be made of. No pictures: each is one flat colour, and the graphics card draws the blots (see BLOTS).
+// Order = number stored in terrain files. Only ever add to the end of this list. stretch: how much wider than high its blots are.
+export const SURFACES = [
+  { name: 'water', color: [74, 126, 152], stretch: 4 },
+  { name: 'mud', color: [150, 116, 84], stretch: 1 },
+  { name: 'rock', color: [192, 154, 116], stretch: 1 },
+  { name: 'dirt', color: [196, 158, 112], stretch: 1 },
+  { name: 'sand', color: [222, 196, 150], stretch: 1 },
+];
+export const ALONG_REPEAT = 16; // metres; shapes count their length in steps of this, for anything that has to follow them
 
 // Places to look at, in world metres. (0, 0) is Memphis, x is east and z is south. The game starts at the first one.
 /** @typedef {{ name: string, x: number, z: number, y: number, yaw: number, pitch: number }} Place */
@@ -107,6 +113,8 @@ export const PLACES = [
 // Flat colours with square blots on them, like the pixel art in cairostreets.png.
 // Each layer has its own pixel size in metres, so there are blots to see from close by and from far away.
 // Every 8 x 8 pixels hold at most one blot, 1 to 3 pixels wide. amount: how many of them do, 0-1.
+// Where they lie follows from the place in the world and the seed, so the pattern never repeats, and is the same every time.
+export const BLOT_SEED = 1;
 export const BLOTS = [
   { pixel: 0.125, amount: 0.75 },
   { pixel: 1, amount: 0.6 },

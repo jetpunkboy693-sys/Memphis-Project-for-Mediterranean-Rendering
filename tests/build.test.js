@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { inflateSync } from 'node:zlib';
+import { deflateSync, inflateSync } from 'node:zlib';
 import { createNumberCoder, packBytes, unpackBytes } from '../script/bitPacker.js';
 import { dropUnused, packFiles, pruneShader, slimPng, trimShaders } from '../tools/shrinkBuild.js';
 
@@ -72,10 +72,20 @@ test('packed files stay readable in every browser', () => {
   assert.equal(Buffer.from(packed).toString('hex'), 'a52bfe5394069204d86b05de4f874d6d8d77b42049278d');
 });
 
-test('pictures lose their notes but keep every pixel', async () => {
-  const file = await readFile(new URL('../assets/textures/sand.png', import.meta.url));
+test('pictures lose their notes but keep every pixel', () => {
+  /** A 4 x 2 grey picture with a note in it. The checksums don't matter here. */
+  const chunk = (/** @type {string} */ name, /** @type {number[] | Uint8Array} */ data) => {
+    const size = Buffer.alloc(4);
+    size.writeUInt32BE(data.length);
+    return Buffer.concat([size, Buffer.from(name), Buffer.from(data), Buffer.alloc(4)]);
+  };
+  const pixels = deflateSync(Buffer.from([0, 10, 20, 30, 40, 0, 50, 60, 70, 80]));
+  const file = Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', [0, 0, 0, 4, 0, 0, 0, 2, 8, 0, 0, 0, 0]),
+    chunk('tEXt', Buffer.from('painted by me')), chunk('IDAT', pixels), chunk('IEND', []),
+  ]);
   const slim = Buffer.from(slimPng(file));
-  assert.deepEqual([...slim.toString('latin1').matchAll(/IHDR|PLTE|IDAT|IEND|tEXt|caBX/g)].map(String), ['IHDR', 'PLTE', 'IDAT', 'IEND']);
+  assert.deepEqual([...slim.toString('latin1').matchAll(/IHDR|PLTE|IDAT|IEND|tEXt/g)].map(String), ['IHDR', 'IDAT', 'IEND']);
   const readPixels = (/** @type {Buffer} */ png) => {
     const at = png.indexOf('IDAT');
     return inflateSync(png.subarray(at + 4, at + 4 + png.readUInt32BE(at - 4)));

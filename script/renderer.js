@@ -1,6 +1,7 @@
-// Renderer: the 320 x 240 screen, the land materials and the textures.
+// Renderer: the 320 x 240 screen, and what the land looks like.
 import * as THREE from 'three';
-import { BLOTS, SCREEN, SHAPE, TEXTURE_NAMES, TEXTURE_SIZE } from './config.js';
+import { BLOT_SEED, BLOTS, CHUNK, SCREEN, SHAPE, SURFACES } from './config.js';
+import { toLinear } from './shorthands.js';
 
 // ============================================================================
 // SCREEN
@@ -116,14 +117,30 @@ function stopBlending(source, stage, solid) {
 /** A number as GLSL wants it: always with a dot. @param {number} value */
 const toGlsl = (value) => value.toFixed(4);
 
-/** Square blots on a flat colour. `spot` is a place on the surface, in metres. Blots are shades of the
- * colour under them. A blot fades once it gets smaller than a pixel of the screen, which stops shimmering. */
-const BLOT_CODE = `
-vec3 addBlots(vec3 color, vec2 spot, float size, float amount) {
+/** The chunk the world is centred on, shared by all land materials. */
+export const originChunk = { value: new THREE.Vector2() };
+
+// ----------------------------------------------------------------------------
+// Blots: square spots on a flat colour, drawn by the graphics card from a seed. They are only ever shades of the colour under
+// them, so one pattern serves every surface. A blot fades once it gets smaller than a pixel of the screen, which stops shimmering.
+// ----------------------------------------------------------------------------
+
+/** Shader code that all land materials share. */
+const BLOTS_VERTEX = {
+  common: 'uniform vec2 originChunk;\nvarying vec3 vPlace;\nflat varying vec3 vFacing;\nflat varying ivec2 vChunk;',
+  begin_vertex: `vPlace = position;
+vFacing = abs(normal);
+vChunk = ivec2(floor(modelMatrix[3].xz / ${toGlsl(CHUNK.size)} + 0.5) + originChunk);`,
+};
+const BLOTS_FRAGMENT = `varying vec3 vPlace;
+flat varying vec3 vFacing;
+flat varying ivec2 vChunk;
+// size: of one pixel of the pattern, in metres.
+vec3 addBlots(vec3 color, vec2 spot, ivec2 chunk, vec2 size, float amount) {
   vec2 pixel = floor(spot / size);
   vec2 cell = floor(pixel / 8.0);
-  uvec2 number = uvec2(ivec2(cell) + 65536);
-  uint hash = number.x * 0x27d4eb2du ^ number.y * 0x165667b1u ^ uint(size * 64.0);
+  uvec2 number = uvec2(ivec2(cell) + chunk * ivec2(${toGlsl(CHUNK.size / 8)} / size));
+  uint hash = number.x * 0x27d4eb2du ^ number.y * 0x165667b1u ^ uint(size.y * 64.0) + ${BLOT_SEED}u * 0x9e3779b1u;
   hash = (hash ^ hash >> 15u) * 0x85ebca6bu;
   hash = (hash ^ hash >> 13u) * 0xc2b2ae35u;
   hash ^= hash >> 16u;
@@ -132,13 +149,21 @@ vec3 addBlots(vec3 color, vec2 spot, float size, float amount) {
   vec2 place = vec2(hash >> 10u & 7u, hash >> 13u & 7u) * (9.0 - width) / 8.0;
   vec2 inside = pixel - cell * 8.0 - floor(place);
   if (min(inside.x, inside.y) < 0.0 || max(inside.x, inside.y) >= width) return color;
-  vec2 onScreen = fwidth(spot);
-  float share = 1.0 - smoothstep(0.6, 1.6, max(onScreen.x, onScreen.y) / (size * width));
-  uint kind = min(hash >> 16u & 15u, size > 4.0 ? 13u : 15u); // the widest ones stay subtle, or they look like shadows
-  // Always the ground's own colour, a touch darker or lighter. One in eight stands out a bit more.
+  vec2 onScreen = fwidth(spot) / size;
+  float share = 1.0 - smoothstep(0.6, 1.6, max(onScreen.x, onScreen.y) / width);
+  uint kind = min(hash >> 16u & 15u, size.y > 4.0 ? 13u : 15u); // the widest ones stay subtle, or they look like shadows
+  // One in eight stands out a bit more.
   float shade = kind < 8u ? 0.9 : kind < 14u ? 1.07 : kind < 15u ? 0.78 : 1.14;
-  vec3 blot = min(color * shade, vec3(1.0));
-  return mix(color, blot, share);
+  return mix(color, min(color * shade, vec3(1.0)), share);
+}
+vec3 addAllBlots(vec3 color, float stretch) {
+  // Blots lie flat on the ground, or upright on a cliff, so they stay square.
+  bool isFlat = vFacing.y > 0.6;
+  bool facesEast = vFacing.x > vFacing.z;
+  vec2 spot = isFlat ? vPlace.xz : facesEast ? vPlace.zy : vPlace.xy;
+  ivec2 chunk = isFlat ? vChunk : ivec2(facesEast ? vChunk.y : vChunk.x, 0);
+  ${BLOTS.map(({ pixel, amount }) => `color = addBlots(color, spot, chunk, vec2(stretch, 1.0) * ${toGlsl(pixel)}, ${toGlsl(amount)});`).reverse().join('\n  ')}
+  return color;
 }`;
 
 /**
@@ -147,72 +172,34 @@ vec3 addBlots(vec3 color, vec2 spot, float size, float amount) {
  */
 export const createGroundMaterial = () =>
   makeSolid(new THREE.MeshLambertMaterial({ vertexColors: true }), 'ground', {
+    uniforms: { originChunk },
     vertex: {
-      common: 'attribute float inside;\nvarying float vInside;\nvarying vec3 vPlace;\nflat varying vec3 vFacing;',
-      begin_vertex: 'vInside = inside;\nvPlace = position;\nvFacing = abs(normal);',
+      common: `${BLOTS_VERTEX.common}\nattribute float inside;\nvarying float vInside;`,
+      begin_vertex: `${BLOTS_VERTEX.begin_vertex}\nvInside = inside;`,
     },
     fragment: {
-      common: `varying float vInside;\nvarying vec3 vPlace;\nflat varying vec3 vFacing;${BLOT_CODE}`,
-      // Blots lie flat on the ground, or upright on a cliff, so they stay square.
-      color_fragment: `vec2 spot = vFacing.y > 0.6 ? vPlace.xz : vFacing.x > vFacing.z ? vPlace.zy : vPlace.xy;
-${BLOTS.map(({ pixel, amount }) => `diffuseColor.rgb = addBlots(diffuseColor.rgb, spot, ${toGlsl(pixel)}, ${toGlsl(amount)});`).reverse().join('\n')}`,
+      common: `${BLOTS_FRAGMENT}\nvarying float vInside;`,
+      color_fragment: 'diffuseColor.rgb = addAllBlots(diffuseColor.rgb, 1.0);',
       clipping_planes_fragment: `gl_FragDepth = vInside > ${SHAPE.rimOverlap.toFixed(2)} ? 0.99999 : gl_FragCoord.z;`,
     },
   });
 
-/** Shapes: textured strips that follow the shape's own direction. @param {THREE.DataArrayTexture} textures */
-export const createShapeMaterial = (textures) =>
+/** Shapes: strips that each have one of the SURFACES. */
+export const createShapeMaterial = () =>
   makeSolid(new THREE.MeshLambertMaterial(), 'shape', {
     solid: ['normal'], // fog stays smooth: shape triangles can be wide enough for steps to show
-    uniforms: { surfaceTextures: { value: textures } },
+    uniforms: { originChunk },
     vertex: {
-      common: 'attribute vec3 surface;\nvarying vec2 vSurface;\nflat varying float vTexture;',
-      begin_vertex: 'vSurface = surface.xy;\nvTexture = surface.z;',
+      common: `${BLOTS_VERTEX.common}
+attribute float surface;
+flat varying vec4 vSurface;
+const vec4 SURFACES[${SURFACES.length}] = vec4[](${SURFACES.map(({ color, stretch }) => `vec4(${[...toLinear(color), stretch].map(toGlsl)})`)});`,
+      begin_vertex: `${BLOTS_VERTEX.begin_vertex}\nvSurface = SURFACES[int(surface)];`,
       // Same place on screen, slightly nearer, so rough distant ground never pokes through.
       project_vertex: `gl_Position = projectionMatrix * vec4(mvPosition.xyz * ${(1 - SHAPE.depthPull).toFixed(4)}, 1.0);`,
     },
     fragment: {
-      common: 'uniform sampler2DArray surfaceTextures;\nvarying vec2 vSurface;\nflat varying float vTexture;',
-      map_fragment: `diffuseColor.rgb *= texture(surfaceTextures, vec3(vSurface, vTexture), -${SHAPE.textureSharpness.toFixed(2)}).rgb;`,
+      common: `${BLOTS_FRAGMENT}\nflat varying vec4 vSurface;`,
+      color_fragment: 'diffuseColor.rgb = addAllBlots(vSurface.rgb, vSurface.a);',
     },
   });
-
-// ============================================================================
-// TEXTURES
-// Loads assets/textures/*.png into one stack that every shape shares.
-// ============================================================================
-
-export async function loadSurfaceTextures() {
-  /** @type {Record<string, string>} */
-  const textureUrls = import.meta.glob('../assets/textures/*.png', { eager: true, query: '?url', import: 'default' });
-  const { pixels } = TEXTURE_SIZE;
-  const canvas = new OffscreenCanvas(pixels, pixels);
-  const context = /** @type {OffscreenCanvasRenderingContext2D} */ (canvas.getContext('2d', { willReadFrequently: true }));
-  const stack = new Uint8Array(pixels * pixels * 4 * TEXTURE_NAMES.length);
-
-  const images = await Promise.all(TEXTURE_NAMES.map(async (name) => {
-    const response = await fetch(textureUrls[`../assets/textures/${name}.png`]);
-    if (!response.ok) throw new Error(`Texture ${name}.png did not load`);
-    // Take the colours exactly as painted: no colour profiles, and nothing darkened by see-through pixels.
-    return createImageBitmap(await response.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
-  }));
-  images.forEach((image, i) => {
-    if (image.width !== pixels || image.height !== pixels) {
-      throw new Error(`${TEXTURE_NAMES[i]}.png must be ${pixels} x ${pixels} pixels`);
-    }
-    context.clearRect(0, 0, pixels, pixels); // or see-through pixels would show the previous texture
-    context.drawImage(image, 0, 0);
-    stack.set(context.getImageData(0, 0, pixels, pixels).data, i * pixels * pixels * 4);
-  });
-
-  const texture = new THREE.DataArrayTexture(stack, pixels, pixels, TEXTURE_NAMES.length);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.wrapS = THREE.RepeatWrapping;
-  texture.wrapT = THREE.RepeatWrapping;
-  // Crisp pixels up close. Further away it switches to smaller copies, also unblended, which stops shimmering.
-  texture.magFilter = THREE.NearestFilter;
-  texture.minFilter = THREE.NearestMipmapNearestFilter;
-  texture.generateMipmaps = true;
-  texture.needsUpdate = true;
-  return texture;
-}

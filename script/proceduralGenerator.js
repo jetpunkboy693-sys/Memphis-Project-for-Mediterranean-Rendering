@@ -1,7 +1,7 @@
 // Procedural generator: turns terrain info into everything a chunk draws.
 // Order of work: curves -> shapes -> ground -> chunks. terrainDecompresser.js reads the file.
 // There is no three.js here, so it also runs in a background worker and in tests.
-import { CHUNK, DETAIL_LEVELS, FACETS, PROFILES, ROCK, SHAPE, STEP_RISER, STRATA, TERRAIN, TEXTURE_SIZE } from './config.js';
+import { ALONG_REPEAT, CHUNK, DETAIL_LEVELS, FACETS, PROFILES, ROCK, SHAPE, STEP_RISER, STRATA, TERRAIN } from './config.js';
 import { clamp, gridKey, lerp, smooth, toLinear } from './shorthands.js';
 import { linkTo, openTerrain, REGION_SIZE } from './terrainDecompresser.js';
 
@@ -201,10 +201,10 @@ function placeStations({ points, closed, first, last, along }, profile = 0) {
     if (i > 0) station.along = stations[i - 1].along + Math.hypot(station.x - stations[i - 1].x, station.z - stations[i - 1].z);
   });
 
-  // A loop stretches its texture slightly to fit a whole number of repeats, so the ends match.
+  // A loop stretches its length slightly to fit a whole number of repeats, so the ends match.
   if (closed) {
     const total = stations[end].along;
-    const stretch = (Math.max(1, Math.round(total / TEXTURE_SIZE.metres)) * TEXTURE_SIZE.metres) / total;
+    const stretch = (Math.max(1, Math.round(total / ALONG_REPEAT)) * ALONG_REPEAT) / total;
     stations.forEach((station) => (station.along *= stretch));
   }
   return stations;
@@ -256,7 +256,7 @@ export function traceRims(shapes) {
 // Builds the vertices of one part of a shape, for the chunk that owns it.
 // ============================================================================
 
-/** surface holds the texture position and the texture number of each vertex.
+/** surface holds the number of each vertex's surface, from SURFACES.
  * @typedef {{ positions: Float32Array, normals: Float32Array, surface: Float32Array, strips: number,
  *   centre: number[], radius: number }} PartShape */
 
@@ -271,13 +271,11 @@ export const findOwner = (part) => ({ chunkX: Math.round(part.x / CHUNK.size), c
 export function buildPartShape({ style }, { stations }, chunkX, chunkZ) {
   const { edges, textures } = style;
   const strips = textures.length;
-  // Each strip has its own two vertices per station, so its texture and slope stop sharply at the edge.
+  // Each strip has its own two vertices per station, so its surface and slope stop sharply at the edge.
   const count = stations.length * strips * 2;
   const positions = new Float32Array(count * 3);
   const normals = new Float32Array(count * 3);
-  const surface = new Float32Array(count * 3);
-  // Textures repeat, so whole repeats can be dropped to keep the numbers small.
-  const firstRepeat = Math.floor(stations[0].along / TEXTURE_SIZE.metres);
+  const surface = new Float32Array(count);
   let at = 0;
   for (const station of stations) {
     const section = edges.map(([across, height]) => [across * station.width, station.y + height * station.depth]);
@@ -296,9 +294,7 @@ export function buildPartShape({ style }, { stations }, chunkX, chunkZ) {
         positions[at + 1] = height;
         positions[at + 2] = snap(station.z + station.rightZ * across) - chunkZ * CHUNK.size;
         normal.forEach((value, axis) => (normals[at + axis] = value / length));
-        surface[at] = across / TEXTURE_SIZE.metres;
-        surface[at + 1] = station.along / TEXTURE_SIZE.metres - firstRepeat;
-        surface[at + 2] = textures[strip];
+        surface[at / 3] = textures[strip];
         at += 3;
       }
     }
