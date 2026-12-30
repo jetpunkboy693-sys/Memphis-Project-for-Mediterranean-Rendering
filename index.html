@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <link rel="icon" href="data:," />
+    <title>Memphis Project</title>
+    <style>
+      body { margin: 0; height: 100vh; display: grid; place-items: center; background: #000; overflow: hidden; }
+      #game { image-rendering: pixelated; }
+      #message { position: fixed; left: 12px; bottom: 10px; margin: 0; color: #d9c79a; font: 13px monospace; pointer-events: none; }
+    </style>
+  </head>
+  <body>
+    <canvas id="game"></canvas>
+    <p id="message">Click: look &middot; WASD: move &middot; E/Q: up/down &middot; Shift: fast &middot; F: walk/fly &middot; Esc: free mouse</p>
+    <script type="module" src="/script/main.js"></script>
+  </body>
+</html>

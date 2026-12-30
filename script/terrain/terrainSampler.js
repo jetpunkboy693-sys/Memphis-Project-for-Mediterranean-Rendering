@@ -1,90 +1,78 @@
 // Terrain sampler: answers "what is the ground like at this world position?"
-// Nearby curve pieces vote, and closer pieces count for much more.
+// Overlapping field blocks are cross-faded, so there is no visible border between them.
 import { TERRAIN } from '../config.js';
-import { gridKey } from '../shorthands.js';
+import { gridKey, smooth } from '../shorthands.js';
+import { FIELD_CHANNELS, solveField } from './groundField.js';
 import { roughenHeight } from './roughness.js';
 
 /** @typedef {import('./curveNetwork.js').CurvePiece} CurvePiece */
 /** @typedef {{ height: number, roughness: number, r: number, g: number, b: number }} GroundSample */
 
-const CELL_SIZE = 64;
+const BLOCK = TERRAIN.fieldBlock; // distance between block centres; each block reaches this far each way
+const MAX_BLOCKS = 48; // finished blocks kept in memory, about 0.33 MB each
 
 /** @param {CurvePiece[]} pieces */
 export function createTerrainSampler(pieces) {
-  // Look-up grid: each cell lists the pieces that can reach it. Filled only when visited.
-  const bucketSize = TERRAIN.influenceRadius;
+  // Sort curves into squares, so a block only looks at the ones nearby.
   /** @type {Map<string, CurvePiece[]>} */
-  const buckets = new Map();
+  const squares = new Map();
   for (const piece of pieces) {
-    const key = gridKey(Math.floor(piece.ax / bucketSize), Math.floor(piece.az / bucketSize));
-    const bucket = buckets.get(key);
-    if (bucket) bucket.push(piece);
-    else buckets.set(key, [piece]);
+    const key = gridKey(Math.floor(piece.ax / BLOCK), Math.floor(piece.az / BLOCK));
+    const square = squares.get(key);
+    if (square) square.push(piece);
+    else squares.set(key, [piece]);
   }
-  /** @type {Map<string, CurvePiece[]>} */
-  const cells = new Map();
 
-  /** @param {number} cellX @param {number} cellZ */
-  function findNearbyPieces(cellX, cellZ) {
-    const key = gridKey(cellX, cellZ);
-    const known = cells.get(key);
-    if (known) return known;
+  /** @type {Map<string, ReturnType<typeof solveField>>} */
+  const blocks = new Map();
 
-    const centreX = (cellX + 0.5) * CELL_SIZE;
-    const centreZ = (cellZ + 0.5) * CELL_SIZE;
-    const bucketX = Math.floor(centreX / bucketSize);
-    const bucketZ = Math.floor(centreZ / bucketSize);
+  /** @param {number} blockX @param {number} blockZ */
+  function getBlock(blockX, blockZ) {
+    const key = gridKey(blockX, blockZ);
+    let block = blocks.get(key);
+    if (block) return block;
     /** @type {CurvePiece[]} */
     const nearby = [];
-    for (let z = bucketZ - 2; z <= bucketZ + 2; z++) {
-      for (let x = bucketX - 2; x <= bucketX + 2; x++) {
-        for (const piece of buckets.get(gridKey(x, z)) ?? []) {
-          const reach = TERRAIN.influenceRadius + piece.length + CELL_SIZE * Math.SQRT1_2;
-          if (Math.hypot(piece.ax - centreX, piece.az - centreZ) <= reach) nearby.push(piece);
-        }
-      }
+    for (let z = blockZ - 2; z <= blockZ + 1; z++) {
+      for (let x = blockX - 2; x <= blockX + 1; x++) nearby.push(...(squares.get(gridKey(x, z)) ?? []));
     }
-    if (cells.size > 4096) cells.clear(); // keeps memory flat on long journeys
-    cells.set(key, nearby);
-    return nearby;
+    block = solveField(nearby, blockX * BLOCK, blockZ * BLOCK, BLOCK);
+    if (blocks.size >= MAX_BLOCKS) blocks.delete(/** @type {string} */ (blocks.keys().next().value)); // drop the oldest
+    blocks.set(key, block);
+    return block;
   }
+
+  const mix = new Float64Array(FIELD_CHANNELS);
 
   /** @param {number} x @param {number} z @param {GroundSample} [out] @returns {GroundSample} */
   function sampleGround(x, z, out = { height: 0, roughness: 0, r: 0, g: 0, b: 0 }) {
-    const { base, influenceRadius, softness } = TERRAIN;
-    let total = base.weight;
-    let height = base.height * total;
-    let roughness = base.roughness * total;
-    let r = base.color[0] * total;
-    let g = base.color[1] * total;
-    let b = base.color[2] * total;
-
-    for (const piece of findNearbyPieces(Math.floor(x / CELL_SIZE), Math.floor(z / CELL_SIZE))) {
-      // Closest spot on this piece.
-      const alongX = piece.bx - piece.ax;
-      const alongZ = piece.bz - piece.az;
-      let t = ((x - piece.ax) * alongX + (z - piece.az) * alongZ) / (piece.length * piece.length || 1);
-      t = t < 0 ? 0 : t > 1 ? 1 : t;
-      const gapX = piece.ax + alongX * t - x;
-      const gapZ = piece.az + alongZ * t - z;
-      const distSq = gapX * gapX + gapZ * gapZ;
-      if (distSq >= influenceRadius * influenceRadius) continue;
-
-      const fade = 1 - Math.sqrt(distSq) / influenceRadius;
-      const weight = (piece.length * fade * fade) / (distSq + softness * softness) ** 1.5;
-      total += weight;
-      height += (piece.ay + (piece.by - piece.ay) * t) * weight;
-      roughness += piece.roughness * weight;
-      r += piece.color[0] * weight;
-      g += piece.color[1] * weight;
-      b += piece.color[2] * weight;
+    const blockX = Math.floor(x / BLOCK);
+    const blockZ = Math.floor(z / BLOCK);
+    const fadeX = smooth(x / BLOCK - blockX);
+    const fadeZ = smooth(z / BLOCK - blockZ);
+    mix.fill(0);
+    for (let corner = 0; corner < 4; corner++) {
+      const right = corner & 1;
+      const down = corner >> 1;
+      const share = (right ? fadeX : 1 - fadeX) * (down ? fadeZ : 1 - fadeZ);
+      if (share <= 0) continue;
+      const { values, side } = getBlock(blockX + right, blockZ + down);
+      const column = (x - (blockX + right - 1) * BLOCK) / TERRAIN.fieldSpacing;
+      const row = (z - (blockZ + down - 1) * BLOCK) / TERRAIN.fieldSpacing;
+      const left = Math.min(Math.floor(column), side - 2);
+      const top = Math.min(Math.floor(row), side - 2);
+      const u = column - left;
+      const v = row - top;
+      const at = (top * side + left) * FIELD_CHANNELS;
+      const below = at + side * FIELD_CHANNELS;
+      for (let c = 0; c < FIELD_CHANNELS; c++) {
+        mix[c] += share * (
+          (values[at + c] * (1 - u) + values[at + FIELD_CHANNELS + c] * u) * (1 - v) +
+          (values[below + c] * (1 - u) + values[below + FIELD_CHANNELS + c] * u) * v);
+      }
     }
-
-    out.roughness = roughness / total;
-    out.height = height / total + roughenHeight(x, z, out.roughness);
-    out.r = r / total;
-    out.g = g / total;
-    out.b = b / total;
+    [, out.roughness, out.r, out.g, out.b] = mix;
+    out.height = mix[0] + roughenHeight(x, z, out.roughness);
     return out;
   }
 

@@ -6,7 +6,7 @@ export const CHUNK = {
   size: 512,
   loadRadius: 1, // 1 = a 3 x 3 area
   tilesPerSide: 4, // each chunk is culled in 4 x 4 pieces
-  skirtDepth: 12, // hides cracks between detail levels
+  skirtDepth: 40, // hides cracks between detail levels
   swapMargin: 8, // how far past an edge the player goes before (0 0 0) moves
 };
 
@@ -20,13 +20,14 @@ export const DETAIL_MARGIN = 24; // extra distance before detail drops, stops fl
 
 export const TERRAIN = {
   curveStep: 24, // length of the straight pieces a curve is cut into
-  influenceRadius: 360, // how far a curve can shape the ground
-  softness: 6, // rounds off the crease along each curve
+  fieldSpacing: 8, // grid used to spread the ground between curves
+  fieldBlock: 512, // spacing of the solved blocks
+  baseDistance: 500, // ground returns to open desert about this far from any curve
   maxRoughHeight: 36, // bump height in metres at roughness = 1
   roughScale: 180, // width of the largest bumps
   roughOctaves: 4,
-  // Ground used where no curve is in reach (open desert).
-  base: { height: 12, color: [0.76, 0.62, 0.4], roughness: 0.3, weight: 1e-7 },
+  // Ground used far from every curve (open desert).
+  base: { height: 12, color: [0.76, 0.62, 0.4], roughness: 0.3 },
 };
 
 export const VIEW = {
