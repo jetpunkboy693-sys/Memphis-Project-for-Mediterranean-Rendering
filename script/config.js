@@ -36,8 +36,6 @@ export const TERRAIN = {
   roughOctaves: 4,
   // Patches of lighter and darker ground, so flat land is not one single colour.
   patches: [{ scale: 840, amount: 0.05 }, { scale: 140, amount: 0.04 }],
-  // Where two kinds of land meet, their colours change in this many clear steps, not in a smooth fade.
-  colorSteps: 2,
   // Ground used far from every curve.
   base: { height: 180, color: [214, 184, 136], roughness: 0.2 },
 };
@@ -126,6 +124,5 @@ export const VIEW = {
   near: 0.5,
   far: 2000, // must stay below chunk size minus swapMargin, or the edge shows
   fogNear: 1100,
-  fogSteps: 5, // the haze thickens in this many clear steps
   skyColor: 0xa9cad8,
 };
