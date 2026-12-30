@@ -95,7 +95,7 @@ function createGroundTiles(materials) {
       const neighbour = tiles.get(gridKey(tile.x + stepX, tile.z + stepZ));
       return neighbour ? Math.max(stride, DETAIL_LEVELS[neighbour.level].stride) : stride;
     });
-    setTriangles(tile.mesh, getTileTriangles(stride, edges), materials[tile.level]);
+    setTriangles(tile.mesh, getTileTriangles(stride, edges, tile.finest), materials[tile.level]);
   }
 
   return {
@@ -155,7 +155,7 @@ function createGroundTiles(materials) {
       const tile = tiles.get(gridKey(tileX, tileZ));
       if (!tile) return null;
       const { array } = tile.mesh.geometry.attributes.position;
-      return readTileHeight(array, cornerX - tileX * TILE_SIZE, cornerZ - tileZ * TILE_SIZE);
+      return readTileHeight(array, tile.finest, cornerX - tileX * TILE_SIZE, cornerZ - tileZ * TILE_SIZE);
     },
 
     /** Makes three.js rebuild its wires. */

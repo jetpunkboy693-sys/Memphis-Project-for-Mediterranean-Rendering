@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { CHUNK } from '../script/config.js';
+import { CHUNK, DETAIL_LEVELS } from '../script/config.js';
 import { buildChunkShape, loadTerrain, TILE_QUADS } from '../script/proceduralGenerator.js';
 import { joinSources, packTerrain, readSource } from '../tools/compilePoints.js';
 
@@ -66,15 +66,21 @@ test('Memphis lies between the two branches, and today\'s river bed is dry land'
 test('two workers that load different places agree on their shared border', async () => {
   const other = await loadTerrain(file);
   await buildChunkShape(other, 3, -4); // give it a different history
-  const side = TILE_QUADS + 1;
   for (const [x, z] of [[-2, -3], [-3, -2]]) { // where the western branch crosses, and on the plateau edge
     const west = (await buildChunkShape(terrain, x, z)).tiles;
     const east = (await buildChunkShape(other, x + 1, z)).tiles;
-    for (let row = 0; row < CHUNK.tilesPerSide; row++) for (let step = 0; step < side; step++) {
-      const a = west[row * CHUNK.tilesPerSide + CHUNK.tilesPerSide - 1].positions[(step * side + side - 1) * 3 + 1];
-      const b = east[row * CHUNK.tilesPerSide].positions[step * side * 3 + 1];
-      assert.ok(Number.isFinite(a));
-      assert.equal(a, b);
+    for (let tile = 0; tile < CHUNK.tilesPerSide; tile++) {
+      const left = west[tile * CHUNK.tilesPerSide + CHUNK.tilesPerSide - 1];
+      const right = east[tile * CHUNK.tilesPerSide];
+      // Tiles can have grids of different detail; compare the spots that both have.
+      const [leftStep, rightStep] = [left, right].map(({ finest }) => DETAIL_LEVELS[finest].stride);
+      const [leftSide, rightSide] = [leftStep, rightStep].map((step) => TILE_QUADS / step + 1);
+      for (let row = 0; row <= TILE_QUADS; row += Math.max(leftStep, rightStep)) {
+        const a = left.positions[((row / leftStep) * leftSide + leftSide - 1) * 3 + 1];
+        const b = right.positions[(row / rightStep) * rightSide * 3 + 1];
+        assert.ok(Number.isFinite(a));
+        assert.equal(a, b);
+      }
     }
   }
 });

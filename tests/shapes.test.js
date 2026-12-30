@@ -92,7 +92,7 @@ test('ground meets every shape at its rim', async () => {
         const column = Math.floor((x + half) / TILE_SIZE);
         const row = Math.floor((z + half) / TILE_SIZE);
         const tile = tiles[row * CHUNK.tilesPerSide + column];
-        const ground = readTileHeight(tile.positions, x + half - column * TILE_SIZE, z + half - row * TILE_SIZE);
+        const ground = readTileHeight(tile.positions, tile.finest, x + half - column * TILE_SIZE, z + half - row * TILE_SIZE);
         worst = Math.max(worst, Math.abs(ground - y));
         checked++;
       }

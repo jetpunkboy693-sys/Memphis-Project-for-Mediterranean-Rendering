@@ -887,7 +887,7 @@ export function createTerrainSampler(findPieces) {
 // nudged off the grid so that no rows show. Lower detail skips grid lines. Only tiles with a shape on them get
 // a finer grid, because the ground has to meet the shape's rim; elsewhere on the tile it follows the same facets.
 //
-// A tile's vertices: first every spot of the fine grid, then one more for each facet of each detail level.
+// A tile's vertices: first every spot of its finest grid, then one more for each facet of each detail level it has.
 // The graphics card takes a triangle's colour and slope from its last corner, so that is the facet's own vertex.
 // ============================================================================
 
@@ -903,18 +903,19 @@ const TILE_SIDE = TILE_QUADS + 1;
 const CHUNK_SIDE = CHUNK.size / CHUNK.vertexSpacing + 1;
 const FACET_SIDE = (CHUNK_SIDE - 1) / 2 + 1; // land facets use every second line of the fine grid
 
-const countFacets = (/** @type {number} */ stride) => 2 * (TILE_QUADS / stride) ** 2;
-/** Where the facets of each stride start in a tile's vertices. The finest come last, because most tiles don't have them. */
-const FACET_STARTS = (() => {
-  let next = TILE_SIDE ** 2;
+/** How the vertices of a tile are ordered, for each finest level it can have. step: grid steps between its spots.
+ * side: spots along one side. starts: where the facets of each stride begin. */
+const TILE_LAYOUTS = DETAIL_LEVELS.map(({ stride: step }, finest) => {
+  const side = TILE_QUADS / step + 1;
+  let count = side ** 2;
   /** @type {Record<number, number>} */
   const starts = {};
-  for (const { stride } of [...DETAIL_LEVELS.slice(1), DETAIL_LEVELS[0]]) {
-    starts[stride] = next;
-    next += countFacets(stride);
+  for (const { stride } of DETAIL_LEVELS.slice(finest)) {
+    starts[stride] = count;
+    count += 2 * (TILE_QUADS / stride) ** 2;
   }
-  return starts;
-})();
+  return { step, side, starts, count };
+});
 
 /**
  * Everything one chunk draws: its ground, and its own parts of any bigger shapes.
@@ -1016,7 +1017,7 @@ function buildTiles(sampler, shapes, chunkX, chunkZ) {
       !hasShape || (row === 0 && !north) || (row === TILE_QUADS && !south) || (column === 0 && !west) || (column === TILE_QUADS && !east));
 
     const finest = hasShape ? 0 : 1;
-    const count = FACET_STARTS[DETAIL_LEVELS[0].stride] + (hasShape ? countFacets(DETAIL_LEVELS[0].stride) : 0);
+    const { step, side, count } = TILE_LAYOUTS[finest];
     const shape = {
       positions: new Float32Array(count * 3),
       normals: new Int16Array(count * 3),
@@ -1027,23 +1028,24 @@ function buildTiles(sampler, shapes, chunkX, chunkZ) {
       lowest: Infinity,
       highest: -Infinity,
     };
-    for (let vertex = 0; vertex < ground.length; vertex++) {
-      const column = firstColumn + (vertex % TILE_SIDE);
-      const row = firstRow + Math.floor(vertex / TILE_SIDE);
+    for (let vertex = 0; vertex < side ** 2; vertex++) {
+      const column = firstColumn + (vertex % side) * step;
+      const row = firstRow + Math.floor(vertex / side) * step;
       const spot = row * CHUNK_SIDE + column;
+      const from = (row - firstRow) * TILE_SIDE + column - firstColumn;
       shape.positions[vertex * 3] = column * spacing + shifts[spot * 2] - CHUNK.size / 2;
-      shape.positions[vertex * 3 + 1] = ground[vertex];
+      shape.positions[vertex * 3 + 1] = ground[from];
       shape.positions[vertex * 3 + 2] = row * spacing + shifts[spot * 2 + 1] - CHUNK.size / 2;
-      if (shape.inside) shape.inside[vertex] = inside[vertex];
-      shape.lowest = Math.min(shape.lowest, ground[vertex]);
-      shape.highest = Math.max(shape.highest, ground[vertex]);
+      if (shape.inside) shape.inside[vertex] = inside[from];
+      shape.lowest = Math.min(shape.lowest, ground[from]);
+      shape.highest = Math.max(shape.highest, ground[from]);
     }
     // Coarsest last, so that spots shared by several levels end up with the look of the widest facet.
     for (let level = finest; level < DETAIL_LEVELS.length; level++) {
-      paintFacets(shape, DETAIL_LEVELS[level].stride, (corner, isLower, upward, to) => {
+      paintFacets(shape, DETAIL_LEVELS[level].stride, (tileColumn, tileRow, isLower, upward, to) => {
         // Land facets are painted from their own corner. A finer triangle uses the corner of the facet it lies on.
-        const fineColumn = firstColumn + (corner % TILE_SIDE);
-        const fineRow = firstRow + Math.floor(corner / TILE_SIDE);
+        const fineColumn = firstColumn + tileColumn;
+        const fineRow = firstRow + tileRow;
         const toCorner = isLower !== (fineColumn % 2 === 1 && fineRow % 2 === 1) ? Math.ceil : Math.floor;
         const column = toCorner(fineColumn / 2);
         const row = toCorner(fineRow / 2);
@@ -1059,16 +1061,17 @@ function buildTiles(sampler, shapes, chunkX, chunkZ) {
 
 /** Fills in the vertices that hold the facets of one detail level.
  * @param {TileShape} tile @param {number} stride
- * @param {(corner: number, isLower: boolean, upward: number, to: number) => void} paint corner: the grid spot this facet belongs to;
+ * @param {(column: number, row: number, isLower: boolean, upward: number, to: number) => void} paint column, row: the grid spot this facet belongs to;
  * isLower: it is the bottom right half of its square; upward: 1 = level, 0 = a wall */
-function paintFacets({ positions, normals, colors, inside }, stride, paint) {
-  let vertex = FACET_STARTS[stride];
+function paintFacets({ positions, normals, colors, inside, finest }, stride, paint) {
+  const { step, side, starts } = TILE_LAYOUTS[finest];
+  let vertex = starts[stride];
   for (let row = 0; row < TILE_QUADS; row += stride) {
     for (let column = 0; column < TILE_QUADS; column += stride) {
-      const a = row * TILE_SIDE + column;
-      const b = a + stride;
-      const c = a + stride * TILE_SIDE;
-      for (const own of [a, c + stride]) {
+      const a = (row / step) * side + column / step;
+      const b = a + stride / step;
+      const c = a + (stride / step) * side;
+      for (const own of [a, c + stride / step]) {
         // Slope of the triangle: its two sides that leave its own corner, crossed.
         const [from, to] = own === a ? [c * 3, b * 3] : [b * 3, c * 3];
         const at = own * 3;
@@ -1077,7 +1080,8 @@ function paintFacets({ positions, normals, colors, inside }, stride, paint) {
         const normal = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
         const length = Math.hypot(...normal);
         const start = vertex * 3;
-        paint(own, own !== a, normal[1] / length, start);
+        const isLower = own !== a;
+        paint(isLower ? column + stride : column, isLower ? row + stride : row, isLower, normal[1] / length, start);
         for (let axis = 0; axis < 3; axis++) {
           positions[start + axis] = positions[at + axis];
           normals[start + axis] = Math.round((normal[axis] / length) * 32767);
@@ -1097,19 +1101,22 @@ function paintFacets({ positions, normals, colors, inside }, stride, paint) {
  * neighbour's vertices, so both sides share the same edge and no gap can open.
  * @param {number} stride this tile's stride
  * @param {number[]} edges stride to match along the north, south, west and east borders
+ * @param {number} finest the first detail level the tile has
  */
-export function buildTileIndex(stride, edges) {
+export function buildTileIndex(stride, edges, finest) {
+  const { step, side, starts } = TILE_LAYOUTS[finest];
+  const toVertex = (/** @type {number} */ column, /** @type {number} */ row) => (row / step) * side + column / step;
   const [north, south, west, east] = edges;
   const vertexAt = (/** @type {number} */ column, /** @type {number} */ row) => {
     if (row === 0) column = slideTo(column, north);
     else if (row === TILE_QUADS) column = slideTo(column, south);
     else if (column === 0) row = slideTo(row, west);
     else if (column === TILE_QUADS) row = slideTo(row, east);
-    return row * TILE_SIDE + column;
+    return toVertex(column, row);
   };
   /** @type {number[]} */
   const index = [];
-  let facet = FACET_STARTS[stride];
+  let facet = starts[stride];
   for (let row = 0; row < TILE_QUADS; row += stride) {
     for (let column = 0; column < TILE_QUADS; column += stride) {
       const a = vertexAt(column, row);
@@ -1117,8 +1124,8 @@ export function buildTileIndex(stride, edges) {
       const c = vertexAt(column, row + stride);
       const d = vertexAt(column + stride, row + stride);
       // The last corner colours the whole triangle, so it is the facet's own vertex, unless that corner slid away.
-      const ownA = a === row * TILE_SIDE + column ? facet : a;
-      const ownD = d === (row + stride) * TILE_SIDE + column + stride ? facet + 1 : d;
+      const ownA = a === toVertex(column, row) ? facet : a;
+      const ownD = d === toVertex(column + stride, row + stride) ? facet + 1 : d;
       // Sliding can squash a triangle flat.
       if (a !== b && b !== c && c !== a) index.push(c, b, ownA);
       if (b !== c && c !== d && d !== b) index.push(b, c, ownD);
@@ -1134,19 +1141,22 @@ const slideTo = (step, stride) =>
 
 /**
  * Height of the full-detail triangle at a spot, so the camera never dips under the ground it sees.
- * @param {ArrayLike<number>} positions of one tile @param {number} x @param {number} z metres from the tile's north-west corner
+ * @param {ArrayLike<number>} positions of one tile @param {number} finest its first detail level
+ * @param {number} x @param {number} z metres from the tile's north-west corner
  */
-export function readTileHeight(positions, x, z) {
-  const column = clamp(Math.floor(x / CHUNK.vertexSpacing), 0, TILE_QUADS - 1);
-  const row = clamp(Math.floor(z / CHUNK.vertexSpacing), 0, TILE_QUADS - 1);
+export function readTileHeight(positions, finest, x, z) {
+  const { step, side } = TILE_LAYOUTS[finest];
+  const last = side - 2;
+  const column = clamp(Math.floor(x / (CHUNK.vertexSpacing * step)), 0, last);
+  const row = clamp(Math.floor(z / (CHUNK.vertexSpacing * step)), 0, last);
   // Corners are nudged by less than one square, so the triangle belongs to this square or one right beside it.
   let best = 0;
   let closest = -Infinity;
-  for (let squareZ = Math.max(0, row - 1); squareZ <= Math.min(TILE_QUADS - 1, row + 1); squareZ++) {
-    for (let squareX = Math.max(0, column - 1); squareX <= Math.min(TILE_QUADS - 1, column + 1); squareX++) {
-      const a = squareZ * TILE_SIDE + squareX;
-      const [b, c] = [(a + 1) * 3, (a + TILE_SIDE) * 3];
-      for (const own of [a * 3, (a + TILE_SIDE + 1) * 3]) {
+  for (let squareZ = Math.max(0, row - 1); squareZ <= Math.min(last, row + 1); squareZ++) {
+    for (let squareX = Math.max(0, column - 1); squareX <= Math.min(last, column + 1); squareX++) {
+      const a = squareZ * side + squareX;
+      const [b, c] = [(a + 1) * 3, (a + side) * 3];
+      for (const own of [a * 3, (a + side + 1) * 3]) {
         // How much each corner counts at this spot. All three are above 0 only inside the triangle.
         const [bx, bz] = [positions[b] - positions[own], positions[b + 2] - positions[own + 2]];
         const [cx, cz] = [positions[c] - positions[own], positions[c + 2] - positions[own + 2]];

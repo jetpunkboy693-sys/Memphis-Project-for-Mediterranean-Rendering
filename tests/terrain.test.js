@@ -109,11 +109,13 @@ test('ground has no sudden steps, even under a cliff', () => {
 test('neighbouring chunks and tiles meet exactly', async () => {
   const west = (await buildChunkShape(terrain, 0, 0)).tiles;
   const east = (await buildChunkShape(terrain, 1, 0)).tiles;
-  const side = TILE_QUADS + 1;
   for (const [left, right, shift] of /** @type {const} */ ([[west[3], east[0], 2048], [west[0], west[1], 0]])) {
-    for (let row = 0; row < side; row++) {
-      const a = (row * side + side - 1) * 3;
-      const b = row * side * 3;
+    // Tiles can have grids of different detail; compare the spots that both have.
+    const [leftStep, rightStep] = [left, right].map(({ finest }) => DETAIL_LEVELS[finest].stride);
+    const [leftSide, rightSide] = [leftStep, rightStep].map((step) => TILE_QUADS / step + 1);
+    for (let row = 0; row <= TILE_QUADS; row += Math.max(leftStep, rightStep)) {
+      const a = ((row / leftStep) * leftSide + leftSide - 1) * 3;
+      const b = (row / rightStep) * rightSide * 3;
       assert.equal(left.positions[a], right.positions[b] + shift);
       for (const axis of [1, 2]) assert.equal(left.positions[a + axis], right.positions[b + axis]);
     }
@@ -122,31 +124,34 @@ test('neighbouring chunks and tiles meet exactly', async () => {
 
 test('every mix of detail levels joins without gaps, overlaps or flipped triangles', async () => {
   const { tiles } = await buildChunkShape(terrain, 0, 0);
-  const side = TILE_QUADS + 1;
-  const { positions } = /** @type {typeof tiles[0]} */ (tiles.find(({ finest }) => finest === 0));
-  /** Which grid spot a vertex sits on. */
-  const spots = new Map(Array.from({ length: side * side }, (_, i) => [`${positions[i * 3]},${positions[i * 3 + 2]}`, i]));
-  const spotOf = (/** @type {number} */ vertex) => /** @type {number} */ (spots.get(`${positions[vertex * 3]},${positions[vertex * 3 + 2]}`));
-  const strides = DETAIL_LEVELS.map((level) => level.stride);
-  for (const stride of strides) {
-    const options = strides.filter((other) => other >= stride);
-    for (const north of options) for (const south of options) for (const west of options) for (const east of options) {
-      const index = buildTileIndex(stride, [north, south, west, east]);
-      let area = 0;
-      for (let i = 0; i < index.length; i += 3) {
-        const [a, b, c] = [index[i], index[i + 1], index[i + 2]].map((v) => [positions[v * 3], positions[v * 3 + 2]]);
-        const triangle = (c[0] - a[0]) * (b[1] - a[1]) - (b[0] - a[0]) * (c[1] - a[1]);
-        assert.ok(triangle > 0, `flat or flipped triangle at stride ${stride}, edges ${[north, south, west, east]}`);
-        area += triangle / 2;
-      }
-      assert.ok(Math.abs(area - TILE_SIZE ** 2) < 1e-6);
-      // Border vertices used must be exactly the ones the neighbour uses.
-      const used = new Set(Array.from(index, spotOf));
-      for (let step = 0; step <= TILE_QUADS; step++) {
-        assert.equal(used.has(step), step % north === 0);
-        assert.equal(used.has(TILE_QUADS * side + step), step % south === 0);
-        assert.equal(used.has(step * side), step % west === 0);
-        assert.equal(used.has(step * side + TILE_QUADS), step % east === 0);
+  for (const finest of [0, 1]) {
+    const { positions } = /** @type {typeof tiles[0]} */ (tiles.find((tile) => tile.finest === finest));
+    const step = DETAIL_LEVELS[finest].stride;
+    const side = TILE_QUADS / step + 1;
+    /** Which grid spot a vertex sits on. */
+    const spots = new Map(Array.from({ length: side * side }, (_, i) => [`${positions[i * 3]},${positions[i * 3 + 2]}`, i]));
+    const spotOf = (/** @type {number} */ vertex) => /** @type {number} */ (spots.get(`${positions[vertex * 3]},${positions[vertex * 3 + 2]}`));
+    const strides = DETAIL_LEVELS.slice(finest).map((level) => level.stride);
+    for (const stride of strides) {
+      const options = strides.filter((other) => other >= stride);
+      for (const north of options) for (const south of options) for (const west of options) for (const east of options) {
+        const index = buildTileIndex(stride, [north, south, west, east], finest);
+        let area = 0;
+        for (let i = 0; i < index.length; i += 3) {
+          const [a, b, c] = [index[i], index[i + 1], index[i + 2]].map((v) => [positions[v * 3], positions[v * 3 + 2]]);
+          const triangle = (c[0] - a[0]) * (b[1] - a[1]) - (b[0] - a[0]) * (c[1] - a[1]);
+          assert.ok(triangle > 0, `flat or flipped triangle at stride ${stride}, edges ${[north, south, west, east]}`);
+          area += triangle / 2;
+        }
+        assert.ok(Math.abs(area - TILE_SIZE ** 2) < 1e-6);
+        // Border vertices used must be exactly the ones the neighbour uses.
+        const used = new Set(Array.from(index, spotOf));
+        for (let i = 0; i < side; i++) {
+          assert.equal(used.has(i), (i * step) % north === 0);
+          assert.equal(used.has((side - 1) * side + i), (i * step) % south === 0);
+          assert.equal(used.has(i * side), (i * step) % west === 0);
+          assert.equal(used.has(i * side + side - 1), (i * step) % east === 0);
+        }
       }
     }
   }
@@ -157,7 +162,7 @@ test('every triangle has its own true slope and one colour', async () => {
   for (const { positions, normals, finest } of tiles) {
     for (let level = finest; level < DETAIL_LEVELS.length; level++) {
       const { stride } = DETAIL_LEVELS[level];
-      const index = buildTileIndex(stride, [stride, stride, stride, stride]);
+      const index = buildTileIndex(stride, [stride, stride, stride, stride], finest);
       const owners = new Set();
       for (let i = 0; i < index.length; i += 3) {
         const [a, b, c] = [index[i] * 3, index[i + 1] * 3, index[i + 2] * 3];
@@ -234,12 +239,12 @@ test('a straight profile gives sharp corners', () => {
 test('camera ground height matches the drawn triangles', async () => {
   for (const { positions, finest } of (await buildChunkShape(terrain, 0, 0)).tiles) {
     const { stride } = DETAIL_LEVELS[finest];
-    const index = buildTileIndex(stride, [stride, stride, stride, stride]);
+    const index = buildTileIndex(stride, [stride, stride, stride, stride], finest);
     for (let i = 0; i < index.length; i += 3 * 37) {
       // Three spots inside each triangle, near its corners.
       for (const shares of [[0.8, 0.1, 0.1], [0.1, 0.8, 0.1], [0.3, 0.3, 0.4]]) {
         const [x, y, z] = [0, 1, 2].map((axis) => shares.reduce((sum, share, corner) => sum + share * positions[index[i + corner] * 3 + axis], 0));
-        const found = readTileHeight(positions, x - positions[0], z - positions[2]);
+        const found = readTileHeight(positions, finest, x - positions[0], z - positions[2]);
         assert.ok(Math.abs(found - y) < 1e-2, `${found} vs ${y}`);
       }
     }
