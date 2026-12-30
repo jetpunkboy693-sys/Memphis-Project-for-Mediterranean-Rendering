@@ -102,12 +102,15 @@ export const ALONG_REPEAT = 16; // metres; shapes count their length in steps of
 /** @type {Place[]} */
 export const PLACES = [
   { name: 'Saqqara, from the fields', x: -4600, z: -4000, y: 95, yaw: 1.1, pitch: -0.06 },
-  { name: 'Memphis', x: 0, z: 0, y: 60, yaw: 1.1, pitch: -0.05 },
+  { name: 'Saqqara plateau', x: -5300, z: -5200, y: 240, yaw: 1.06, pitch: -0.2 },
+  { name: 'Memphis', x: 500, z: 400, y: 220, yaw: 1.1, pitch: -0.3 },
   { name: 'Nile', x: 1500, z: 2200, y: 150, yaw: -0.2, pitch: -0.3 },
   { name: 'Western branch of the Nile', x: -1400, z: -2000, y: 110, yaw: 0.2, pitch: -0.25 },
-  { name: 'Giza', x: -20600, z: -29600, y: 130, yaw: 1.4, pitch: -0.08 },
+  { name: 'Giza plateau', x: -21200, z: -29300, y: 330, yaw: 1.17, pitch: -0.2 },
+  { name: 'Tallest mountain', x: 11700, z: -18700, y: 620, yaw: -0.84, pitch: -0.12 },
   { name: 'Muqattam cliffs', x: 11800, z: -17000, y: 640, yaw: -0.8, pitch: -0.12 },
-  { name: '4,000 km away', x: 4e6, z: -4e6, y: 330, yaw: 0, pitch: -0.12 },
+  { name: 'Western desert', x: -21300, z: -4500, y: 460, yaw: 0.9, pitch: -0.18 },
+  { name: '4,000 km away (test)', x: 4e6, z: -4e6, y: 330, yaw: 0, pitch: -0.12 },
 ];
 
 // Flat colours with square blots on them, like the pixel art in cairostreets.png.

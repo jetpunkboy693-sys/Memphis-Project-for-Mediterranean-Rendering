@@ -200,6 +200,6 @@ const vec4 SURFACES[${SURFACES.length}] = vec4[](${SURFACES.map(({ color, stretc
     },
     fragment: {
       common: `${BLOTS_FRAGMENT}\nflat varying vec4 vSurface;`,
-      color_fragment: 'diffuseColor.rgb = addAllBlots(vSurface.rgb, vSurface.a);',
+      color_fragment: 'diffuseColor.rgb *= addAllBlots(vSurface.rgb, vSurface.a);',
     },
   });

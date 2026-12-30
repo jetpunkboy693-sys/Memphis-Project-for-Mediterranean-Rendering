@@ -50,7 +50,6 @@ export async function createDebugPanel({ scene, renderer, chunkManager, origin, 
     curves: false,
     wireframe: false,
     detailColors: false,
-    place: '',
   };
   gui.add(player, 'walking').name('walk (F)').listen();
   gui.add(switches, 'curves').name('show curves + points').onChange((/** @type {boolean} */ on) => {
@@ -61,8 +60,13 @@ export async function createDebugPanel({ scene, renderer, chunkManager, origin, 
   gui.add(switches, 'detailColors').name('colour by detail').onChange((/** @type {boolean} */ on) =>
     chunkManager.materials.forEach((/** @type {THREE.MeshLambertMaterial[]} */ pair, /** @type {number} */ level) =>
       pair.forEach((material) => material.color.set(on ? DETAIL_TINTS[level] : 0xffffff))));
-  gui.add(switches, 'place', PLACES.map(({ name }) => name)).name('jump to').onChange((/** @type {string} */ name) =>
-    player.goTo(PLACES.find((place) => place.name === name)));
+  const places = gui.addFolder('Go to');
+  for (const place of PLACES) {
+    places.add({ go: () => {
+      player.walking = false; // the views are from the air
+      player.goTo(place);
+    } }, 'go').name(place.name);
+  }
 
   // --- Live numbers, refreshed twice a second ---
   let frames = 0;
