@@ -2,7 +2,9 @@
 // Order of work: trim three.js's shaders -> drop unused code -> (Vite shortens the code) -> pack everything into one file.
 // It reads our own code to see what is used, so it needs no upkeep. The game while developing is untouched.
 import { readFileSync, readdirSync } from 'node:fs';
-import { parseAst } from 'vite';
+import { crc32, deflateSync, inflateSync } from 'node:zlib';
+import { build, parseAst } from 'vite';
+import { packBytes, unpackBytes } from '../script/bitPacker.js';
 
 // ============================================================================
 // SHADERS
@@ -315,6 +317,92 @@ export function dropUnused(code) {
 }
 
 // ============================================================================
+// PACKING
+// Puts every file of the finished game into game.bin, and a small loader into index.html.
+// ============================================================================
+
+const PNG_KEPT = ['IHDR', 'PLTE', 'tRNS', 'IDAT', 'IEND']; // the picture itself; the rest is notes from the paint program
+
+/** Takes the notes out of a PNG. Its pixels stay the same, but are left unpacked: game.bin packs them better.
+ * @param {Uint8Array} file */
+export function slimPng(file) {
+  const png = Buffer.from(file);
+  const chunks = [];
+  for (let at = 8; at < png.length;) {
+    const size = png.readUInt32BE(at);
+    const name = png.toString('latin1', at + 4, at + 8);
+    if (PNG_KEPT.includes(name)) chunks.push({ name, data: png.subarray(at + 8, at + 8 + size) });
+    at += size + 12;
+  }
+  const pixels = deflateSync(inflateSync(Buffer.concat(chunks.filter(({ name }) => name === 'IDAT').map(({ data }) => data))), { level: 0 });
+  const rest = chunks.filter(({ name }) => name !== 'IDAT');
+  const parts = [...rest.slice(0, -1), { name: 'IDAT', data: pixels }, rest[rest.length - 1]].map(({ name, data }) => {
+    const chunk = Buffer.alloc(data.length + 12);
+    chunk.writeUInt32BE(data.length);
+    chunk.write(name, 4, 'latin1');
+    chunk.set(data, 8);
+    chunk.writeUInt32BE(crc32(chunk.subarray(4, -4)), chunk.length - 4);
+    return chunk;
+  });
+  return Buffer.concat([png.subarray(0, 8), ...parts]);
+}
+
+/** Packs files into game.bin, as script/gameLoader.js reads it. @param {{ name: string, bytes: Uint8Array }[]} files @returns {Uint8Array} */
+export function packFiles(files) {
+  const isPacked = (/** @type {{ name: string }} */ { name }) => name.endsWith('.bin'); // terrain.bin gets bigger if it is packed twice
+  const asIs = files.filter(isPacked);
+  const others = files.filter((file) => !isPacked(file));
+  const list = Buffer.from(`${[...others, ...asIs].map(({ name, bytes }) => `${name} ${bytes.length}`).join(' ')}\n`);
+  const all = Buffer.concat([list, ...others.map(({ bytes }) => bytes)]);
+  const packed = packBytes(all);
+  if (!all.equals(unpackBytes(packed, all.length))) throw new Error('packFiles: game.bin does not unpack to the same bytes');
+  const sizes = Buffer.alloc(8);
+  sizes.writeUInt32BE(all.length);
+  sizes.writeUInt32BE(asIs.reduce((sum, { bytes }) => sum + bytes.length, 0), 4);
+  return Buffer.concat([sizes, ...asIs.map(({ bytes }) => bytes), packed]);
+}
+
+/** @returns {Promise<string>} the loader as one short script */
+async function buildLoader() {
+  const entry = new URL('../script/gameLoader.js', import.meta.url).pathname;
+  const result = /** @type {any} */ (await build({
+    configFile: false, logLevel: 'silent', publicDir: false,
+    build: { write: false, target: 'es2023', modulePreload: false, rolldownOptions: { input: decodeURIComponent(entry) } },
+  }));
+  return result.output[0].code.trim();
+}
+
+/** Replaces the files of a finished build by game.bin. @param {Record<string, any>} bundle */
+async function packBundle(bundle) {
+  const outputs = Object.values(bundle).filter(({ fileName }) => fileName !== 'index.html');
+  const main = outputs.find(({ isEntry }) => isEntry);
+  const others = outputs.filter((output) => output !== main);
+  // Code first, then what does not look like code. Short names, because the originals carry a checksum.
+  const names = new Map([[main.fileName, 'main.js'], ...others.map(({ fileName }, i) => /** @type {[string, string]} */ ([fileName, `${i}.${fileName.split('.').pop()}`]))]);
+  const readName = (/** @type {string} */ name) => names.get(others.concat(main).find(({ fileName }) => fileName.endsWith(name))?.fileName);
+  /** Asks the loader's list for a file instead of the server. @param {string} code */
+  const relink = (code) => code.replace(/new URL\((["'`])([^"'`]+)\1,\s*import\.meta\.url\)\.href/g, (_, quote, name) => {
+    if (!readName(name)) throw new Error(`packBundle: ${name} is not in the build`);
+    return `packedFiles[\`${readName(name)}\`]`;
+  });
+  const files = [main, ...others.sort((a, b) => Number(b.fileName.endsWith('.js')) - Number(a.fileName.endsWith('.js')))].map((output) => {
+    const { fileName } = output;
+    const name = /** @type {string} */ (names.get(fileName));
+    const content = output.code ?? output.source;
+    if (name.endsWith('.js')) return { name, bytes: Buffer.from(relink(typeof content === 'string' ? content : Buffer.from(content).toString()).trim()) };
+    return { name, bytes: name.endsWith('.png') ? slimPng(content) : content };
+  });
+  for (const { fileName } of outputs) delete bundle[fileName];
+  const page = bundle['index.html'];
+  const loader = await buildLoader();
+  page.source = String(page.source)
+    .replace(/\s*<script type="module"[^>]*><\/script>/, '')
+    .replace(/\s*<\/body>/, () => `<script type="module">${loader.replaceAll('</script', '<\\/script')}</script></body>`)
+    .replace(/\n\s*/g, '\n');
+  return packFiles(files);
+}
+
+// ============================================================================
 // VITE
 // ============================================================================
 
@@ -327,4 +415,10 @@ export const shrinkBuildPlugin = () => ({
     return { code: trimShaders(code, readOurCode(new URL('../script/', import.meta.url))).code, map: null };
   },
   renderChunk: (code) => ({ code: dropUnused(code).code, map: null }),
+  generateBundle: {
+    order: 'post',
+    async handler(_, bundle) {
+      this.emitFile({ type: 'asset', fileName: 'game.bin', source: await packBundle(bundle) });
+    },
+  },
 });

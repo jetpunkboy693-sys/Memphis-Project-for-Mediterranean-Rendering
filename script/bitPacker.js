@@ -83,7 +83,7 @@ export function createBitCoder({ memories, slotBits, mixers, trust, learning, pa
       const place = (sum < -7.99 ? -7.99 : sum > 7.99 ? 7.99 : sum) * 2 + 16;
       const part = place - (place | 0);
       corrected = check * 33 + (place | 0);
-      share = (share + 3 * (corrections[corrected] * (1 - part) + corrections[corrected + 1] * part)) / 4;
+      share = (share + corrections[corrected] * (1 - part) + corrections[corrected + 1] * part) / 2;
     }
     share |= 0;
     share = share < 32 ? 32 : share > 65504 ? 65504 : share;
@@ -201,7 +201,7 @@ const MATCH_BITS = 18;
 function codeBytes(length, source, input) {
   const memories = RECENT.length + 3;
   const { slots, code, finish } = createBitCoder({
-    memories, slotBits: BYTE_SLOT_BITS, mixers: 256 * 3, trust: 0.2, learning: 0.006, patience: 12, haste: 1.3, checks: 65536,
+    memories, slotBits: BYTE_SLOT_BITS, mixers: 256 * 3, trust: 0.2, learning: 0.004, patience: 6, haste: 1.3, checks: 65536,
   }, input);
   const bytes = new Uint8Array(length);
   const situations = new Int32Array(memories - 1);
