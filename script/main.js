@@ -3,10 +3,9 @@ import * as THREE from 'three';
 import terrainUrl from '../assets/terrain/prototypeArea.mpt?url';
 import { SCREEN, VIEW } from './config.js';
 import { createPlayer } from './player.js';
-import { createRenderer } from './render/renderPipeline.js';
-import { loadSurfaceTextures } from './render/surfaceTextures.js';
-import { createChunkManager } from './world/chunkManager.js';
-import { createWorldOrigin } from './world/worldOrigin.js';
+import { createRenderer, loadSurfaceTextures } from './renderer.js';
+import { createChunkManager } from './chunkManager.js';
+import { createWorldOrigin } from './worldOrigin.js';
 
 const MAX_FRAME_TIME = 0.1; // seconds; stops huge jumps after a pause
 

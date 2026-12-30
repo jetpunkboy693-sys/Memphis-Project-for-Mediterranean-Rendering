@@ -1,8 +1,8 @@
 // Compiles hand-made terrain (assets/terrain/source/*.json) into packed .mpt files.
 // Run with: npm run points
-import { readFile, readdir, writeFile } from 'node:fs/promises';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { TEXTURE_NAMES } from '../script/config.js';
-import { packTerrain, unpackTerrain } from '../script/terrain/pointCodec.js';
+import { packTerrain, unpackTerrain } from '../script/proceduralGenerator.js';
 
 const terrainDir = new URL('../assets/terrain/', import.meta.url);
 const sourceDir = new URL('source/', terrainDir);
@@ -38,7 +38,7 @@ function expandShapes({ styles = {}, shapes = [] }) {
  * @param {{ chains: { color: string, roughness: number, closed?: boolean, points: number[][] }[] }} source
  */
 function expandChains(source) {
-  /** @type {import('../script/terrain/pointCodec.js').TerrainPoint[]} */
+  /** @type {import('../script/proceduralGenerator.js').TerrainPoint[]} */
   const points = [];
   for (const chain of source.chains) {
     const first = points.length;

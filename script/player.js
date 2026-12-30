@@ -10,7 +10,7 @@ const LOOK_SPEED = 0.0022;
 
 /**
  * @param {THREE.PerspectiveCamera} camera @param {HTMLElement} canvas
- * @param {ReturnType<typeof import('./world/worldOrigin.js').createWorldOrigin>} origin
+ * @param {ReturnType<typeof import('./worldOrigin.js').createWorldOrigin>} origin
  * @param {(x: number, z: number) => number | null} getGroundHeight local position in, height out
  */
 export function createPlayer(camera, canvas, origin, getGroundHeight) {

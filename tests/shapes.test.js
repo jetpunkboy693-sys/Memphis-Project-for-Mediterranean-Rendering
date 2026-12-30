@@ -3,10 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { CHUNK, DETAIL_LEVELS, SHAPE, TEXTURE_NAMES } from '../script/config.js';
-import { buildChunkShape, readTileHeight, TILE_SIZE } from '../script/terrain/chunkShape.js';
-import { packTerrain, unpackTerrain } from '../script/terrain/pointCodec.js';
-import { buildPartIndex, buildPartShape, findOwner, readPartHeight } from '../script/terrain/shapeMesh.js';
-import { loadTerrain } from '../script/terrain/terrainData.js';
+import { buildChunkShape, buildPartIndex, buildPartShape, findOwner, loadTerrain, packTerrain, readPartHeight, readTileHeight, TILE_SIZE, unpackTerrain } from '../script/proceduralGenerator.js';
 
 const terrain = await loadTerrain(new Uint8Array(await readFile(new URL('../assets/terrain/prototypeArea.mpt', import.meta.url))));
 const makePoint = (/** @type {number} */ x, /** @type {number} */ z) => ({ x, z, y: 4.25, width: 1.2, depth: 0.85 });

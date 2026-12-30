@@ -2,9 +2,9 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CHUNK, DETAIL_MARGIN, DETAIL_LEVELS } from '../script/config.js';
-import { pickDetail } from '../script/world/pickDetail.js';
-import { createWorldOrigin } from '../script/world/worldOrigin.js';
+import { CHUNK, DETAIL_LEVELS, DETAIL_MARGIN } from '../script/config.js';
+import { pickDetail } from '../script/chunkManager.js';
+import { createWorldOrigin } from '../script/worldOrigin.js';
 
 test('crossing a chunk edge re-centres the world and keeps true positions', () => {
   const origin = createWorldOrigin();

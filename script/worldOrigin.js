@@ -1,6 +1,6 @@
 // World origin: keeps the player near (0 0 0) by moving the world instead.
 // The origin always sits at the centre of a chunk. ANYTHING placed in the world must be registered here.
-import { CHUNK } from '../config.js';
+import { CHUNK } from './config.js';
 
 /** @typedef {(shiftX: number, shiftZ: number) => void} ShiftHandler  subtract the shift from your position */
 

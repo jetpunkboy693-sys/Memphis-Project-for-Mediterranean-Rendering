@@ -1,6 +1,6 @@
-// Chunk worker: builds chunks in the background so the game never stutters.
-import { buildChunkShape } from './chunkShape.js';
-import { loadTerrain } from './terrainData.js';
+// Chunk worker: runs the procedural generator in the background, so the game never stutters.
+// It stays a separate file on purpose: inside the generator, the finished game would hold all of that code twice.
+import { buildChunkShape, loadTerrain } from './proceduralGenerator.js';
 
 /** @type {ReturnType<typeof loadTerrain>} */
 let terrainReady;

@@ -3,11 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { DETAIL_LEVELS, TERRAIN } from '../script/config.js';
-import { buildChunkShape, buildTileIndex, readTileHeight, TILE_QUADS } from '../script/terrain/chunkShape.js';
-import { buildCurves, sampleLink } from '../script/terrain/curveNetwork.js';
-import { packTerrain, unpackTerrain } from '../script/terrain/pointCodec.js';
-import { loadTerrain } from '../script/terrain/terrainData.js';
-import { createTerrainSampler } from '../script/terrain/terrainSampler.js';
+import { buildChunkShape, buildCurves, buildTileIndex, createTerrainSampler, loadTerrain, packTerrain, readTileHeight, sampleLink, TILE_QUADS, unpackTerrain } from '../script/proceduralGenerator.js';
 
 const file = new Uint8Array(await readFile(new URL('../assets/terrain/prototypeArea.mpt', import.meta.url)));
 const terrain = await loadTerrain(file);

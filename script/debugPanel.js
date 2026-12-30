@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import GUI from 'lil-gui';
 import { DETAIL_LEVELS } from './config.js';
-import { loadTerrain } from './terrain/terrainData.js';
+import { loadTerrain } from './proceduralGenerator.js';
 
 const DETAIL_TINTS = [0x66ff66, 0xffdd55, 0xff6666];
 
