@@ -299,8 +299,8 @@ function createShapeParts(looks, fader) {
     parts,
 
     /** @param {import('./proceduralGenerator.js').PartShape[]} shapes @param {import('three').Group} group */
-    add: (shapes, group) => shapes.map(({ positions, normals, surface, strips, steps, centre, radius }) => {
-      const mesh = createLandMesh({ position: [positions, 3], normal: [normals, 3], surface: [surface, 1] }, centre, radius);
+    add: (shapes, group) => shapes.map(({ positions, normals, surface, flow, strips, steps, centre, radius }) => {
+      const mesh = createLandMesh({ position: [positions, 3], normal: [normals, 3], surface: [surface, 1], flow: [flow, 2] }, centre, radius);
       const part = { mesh, strips, steps, level: -1, centre, radius };
       parts.add(part);
       group.add(mesh);

@@ -2,21 +2,26 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { GROVES } from '../script/config.js';
+import { listStyles, makeCharacter, randomLook } from '../script/characterMaker.js';
+import { GROVES, PLAYER_LOOK, SHADOWS } from '../script/config.js';
+import { CASTER, casterUniforms, setCasters } from '../script/light.js';
 import { placeGrove } from '../script/plants.js';
-import { poseModel, readModel } from '../script/playerModel.js';
+import { createPerson, poseModel, readModel } from '../script/playerModel.js';
+import { createRandom } from '../script/scatter.js';
 
 const file = await readFile(new URL('../assets/models/player.model', import.meta.url));
 const model = readModel(file.buffer.slice(file.byteOffset, file.byteOffset + file.length));
 const [IDLE, WALK, RUN] = [0, 1, 2];
+const player = makeCharacter(model, PLAYER_LOOK);
 
-/** Heights of the lowest and highest point, and the middle of the hips, in one pose. @param {number} clip @param {number} phase */
-function measure(clip, phase) {
+/** Heights of the lowest and highest point, and the middle of the hips, in one pose. @param {number} clip @param {number} phase
+ * @param {import('../script/characterMaker.js').Character} [person] */
+function measure(clip, phase, person = player) {
   const matrices = new Float32Array(model.parents.length * 16);
-  poseModel(model, model.clips.map((_, i) => ({ phase, weight: Number(i === clip) })), matrices);
+  poseModel(model, person.joints, model.clips.map((_, i) => ({ phase, weight: Number(i === clip) })), matrices);
   let [lowest, highest] = [Infinity, -Infinity];
-  model.owners.forEach((bone, i) => {
-    const [x, y, z] = model.points.slice(i * 3, i * 3 + 3);
+  person.owners.forEach((bone, i) => {
+    const [x, y, z] = person.points.slice(i * 3, i * 3 + 3);
     const height = matrices[bone * 16 + 1] * x + matrices[bone * 16 + 5] * y + matrices[bone * 16 + 9] * z + matrices[bone * 16 + 13];
     [lowest, highest] = [Math.min(lowest, height), Math.max(highest, height)];
   });
@@ -32,8 +37,8 @@ const bobbing = (clip) => {
 test('the player is a person of about 1.9 m who stands on the ground', () => {
   const { lowest, highest } = measure(IDLE, 0);
   assert.ok(Math.abs(lowest) < 0.01 && Math.abs(highest - 1.9) < 0.05, `${lowest} to ${highest}`);
-  assert.ok(model.triangles.length < 600);
-  assert.ok(model.owners.every((bone) => bone >= 0 && bone < model.parents.length));
+  assert.ok(player.triangles.length < 600);
+  assert.ok(player.owners.every((bone) => bone >= 0 && bone < model.parents.length));
   assert.ok(model.parents.every((parent, i) => parent < i), 'parents come first');
 });
 
@@ -61,6 +66,40 @@ test('the second half of a step mirrors the first', () => {
   }
 });
 
+test('people of every kind come out whole, at their own height', () => {
+  const random = createRandom(5);
+  const seen = new Set();
+  for (let i = 0; i < 120; i++) {
+    const look = randomLook(model, random);
+    const person = makeCharacter(model, look);
+    seen.add(look.hair).add(look.clothes).add(look.gender);
+    assert.ok(person.points.every(Number.isFinite) && person.points.length === person.owners.length * 3);
+    assert.ok(person.triangles.length > 250 && person.triangles.length < 800, `${person.triangles.length} triangles`);
+    assert.ok(person.triangles.every(([a, b, c, color]) => Math.max(a, b, c) < person.owners.length && person.colors[color]?.length === 3));
+    const { lowest, highest } = measure(IDLE, 0, person);
+    assert.ok(Math.abs(lowest) < 0.01, `feet at ${lowest}`);
+    assert.ok(Math.abs((highest - lowest) * person.size - look.height) < 0.09, `${highest * person.size} m instead of ${look.height}`);
+  }
+  for (const style of [...listStyles(model, 'hair'), ...listStyles(model, 'clothes')]) assert.ok(seen.has(style), `never saw ${style}`);
+});
+
+test('attributes change the body the way they say', () => {
+  /** Width of the waist and the shoulders. @param {object} change */
+  const measureBody = (change) => {
+    const { points, size } = makeCharacter(model, { ...PLAYER_LOOK, hair: 'none', collar: false, bracelets: false, ...change });
+    const width = (/** @type {number} */ low, /** @type {number} */ high) => {
+      const xs = points.filter((_, i) => i % 3 === 0 && points[i + 1] > low && points[i + 1] < high && Math.abs(points[i]) < 0.21);
+      return (Math.max(...xs) - Math.min(...xs)) * size;
+    };
+    return { waist: width(1.1, 1.14), shoulders: width(1.43, 1.46) };
+  };
+  const [average, thin, heavy, female] = [{}, { build: -1 }, { build: 1 }, { gender: 'female' }].map(measureBody);
+  assert.ok(thin.waist < average.waist && average.waist < heavy.waist);
+  assert.ok(female.shoulders < average.shoulders);
+  assert.ok(makeCharacter(model, { ...PLAYER_LOOK, clothes: 'robe' }).triangles.filter(([, , , color]) => /skin/.test(model.palette[color].name)).length <
+    makeCharacter(model, PLAYER_LOOK).triangles.filter(([, , , color]) => /skin/.test(model.palette[color].name)).length, 'a robe hides skin');
+});
+
 test('a grove is the same every time, and its plants leave each other room', () => {
   for (const grove of GROVES) {
     const plants = placeGrove(grove);
@@ -69,4 +108,16 @@ test('a grove is the same every time, and its plants leave each other room', () 
     assert.ok(plants.every(({ x, z }) => Math.hypot(x, z) <= grove.radius));
     plants.forEach((a, i) => plants.slice(i + 1).forEach((b) => assert.ok(Math.hypot(a.x - b.x, a.z - b.z) > 1.7)));
   }
+});
+
+test('a person casts a shadow from every limb, and the list for the graphics card never overflows', () => {
+  const caster = { kind: CASTER.limb, a: [0, 0, 0], b: [0, 1, 0], radius: 0.1 };
+  setCasters([[caster], Array(200).fill(caster)]);
+  assert.equal(casterUniforms.casterCount.value, SHADOWS.most);
+  const person = createPerson(model, PLAYER_LOOK);
+  person.mesh.position.set(100, 40, -20);
+  person.update({ x: 0, z: 0 }, true, 1);
+  const limbs = person.getCasters();
+  assert.equal(limbs.length, 11);
+  for (const { a, b } of limbs) for (const [x, y, z] of [a, b]) assert.ok(Math.abs(x - 100) < 0.7 && y > 39.9 && y < 42 && Math.abs(z + 20) < 0.7, `${[x, y, z]}`);
 });

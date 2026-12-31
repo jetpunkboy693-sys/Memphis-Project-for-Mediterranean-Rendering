@@ -1,11 +1,15 @@
 // Plants: palms, tamarisks and bushes. Their shapes are built here from a few numbers, so they take no files.
 // They stand in groves (GROVES in config.js). Each kind has a full shape for close by and a very simple one for far away.
 import * as THREE from 'three';
-import { CHUNK, GROVES, PLANTS } from './config.js';
+import { CHUNK, GROVES, PLANTS, SHADOWS } from './config.js';
+import { CASTER } from './light.js';
 import { makeSolid, toGlsl, WIND_CODE, windTime } from './renderer.js';
 import { lerp, toLinear } from './shorthands.js';
 
-/** @typedef {number[]} Spot x, y, z and how much the wind moves it, 0-1 */
+/** @typedef {number[]} Spot x, y, z and how much the wind moves it, 0-1. Then its place on the pattern: across (0-1) and along (metres) */
+
+/** Patterns that the graphics card draws on a surface. All leaves share one, and all trunks another. */
+const PATTERN = { none: 0, leaf: 1, bark: 2 };
 
 // ============================================================================
 // SHAPES
@@ -19,36 +23,38 @@ function createShape() {
   const colors = [];
   /** @type {number[]} */
   const sways = [];
-  /** Is this point part of a leaf? @type {boolean[]} */
-  const leafy = [];
+  /** Pattern number, across and along, for each point. @type {number[]} */
+  const skins = [];
 
-  /** @param {Spot} a @param {Spot} b @param {Spot} c counter-clockwise, seen from outside @param {number[]} color 0-255 @param {boolean} [isLeaf] seen from both sides
-   * @param {boolean} [isSpray] lit like a leaf */
-  function addTriangle(a, b, c, color, isLeaf = false, isSpray = false) {
+  /** @param {Spot} a @param {Spot} b @param {Spot} c counter-clockwise, seen from outside @param {number[]} color 0-255 @param {number} [pattern] one of PATTERN
+   * @param {boolean} [isFlat] seen from both sides */
+  function addTriangle(a, b, c, color, pattern = PATTERN.none, isFlat = false) {
     const linear = toLinear(color);
-    for (const [x, y, z, sway] of [a, b, c]) {
+    for (const [x, y, z, sway, across = 0, along = 0] of [a, b, c]) {
       positions.push(x, y, z);
       colors.push(...linear);
       sways.push(sway);
-      leafy.push(isLeaf || isSpray);
+      skins.push(pattern, across, along);
     }
-    if (isLeaf) addTriangle(a, c, b, color.map((channel) => channel * 0.86), false, true);
+    if (isFlat) addTriangle(a, c, b, color.map((channel) => channel * 0.86), pattern);
   }
 
   return {
     addTriangle,
 
-    /** A tube through rings, from bottom to top. @param {{ spot: Spot, radius: number }[]} rings @param {number} sides @param {number[]} color @param {boolean} [isSpray] */
-    addTube(rings, sides, color, isSpray = false) {
+    /** A tube through rings, from bottom to top. @param {{ spot: Spot, radius: number }[]} rings @param {number} sides @param {number[]} color @param {number} [pattern] */
+    addTube(rings, sides, color, pattern = PATTERN.none) {
       const place = (/** @type {number} */ ring, /** @type {number} */ side) => {
         const { spot: [x, y, z, sway], radius } = rings[ring];
         const angle = (side / sides) * Math.PI * 2;
-        return [x + Math.cos(angle) * radius, y, z - Math.sin(angle) * radius, sway];
+        // Bark runs around the trunk; on a leaf, every side is half a leaf, with its rib at the edge.
+        const across = pattern === PATTERN.bark ? side / sides : side % 2;
+        return [x + Math.cos(angle) * radius, y, z - Math.sin(angle) * radius, sway, across, y];
       };
       for (let ring = 0; ring < rings.length - 1; ring++) for (let side = 0; side < sides; side++) {
         const shade = color.map((channel) => channel * (ring % 2 ? 0.93 : 1));
-        addTriangle(place(ring, side), place(ring, side + 1), place(ring + 1, side + 1), shade, false, isSpray);
-        if (rings[ring + 1].radius) addTriangle(place(ring, side), place(ring + 1, side + 1), place(ring + 1, side), shade, false, isSpray);
+        addTriangle(place(ring, side), place(ring, side + 1), place(ring + 1, side + 1), shade, pattern);
+        if (rings[ring + 1].radius) addTriangle(place(ring, side), place(ring + 1, side + 1), place(ring + 1, side), shade, pattern);
       }
     },
 
@@ -57,11 +63,12 @@ function createShape() {
       geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
       geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
       geometry.setAttribute('sway', new THREE.Float32BufferAttribute(sways, 1));
+      geometry.setAttribute('skin', new THREE.Float32BufferAttribute(skins, 3));
       geometry.computeVertexNormals();
       // Light shines through leaves, so they are lit mostly from above, whichever way they face.
       const { array } = geometry.attributes.normal;
-      leafy.forEach((isLeaf, i) => {
-        if (!isLeaf) return;
+      sways.forEach((_, i) => {
+        if (skins[i * 3] !== PATTERN.leaf) return;
         const [x, y, z] = [array[i * 3] * 0.55, array[i * 3 + 1] * 0.35 + 0.75, array[i * 3 + 2] * 0.55];
         const length = Math.hypot(x, y, z);
         array.set([x / length, y / length, z / length], i * 3);
@@ -83,7 +90,7 @@ function buildPalm(isFar) {
   shape.addTube(Array.from({ length: steps + 1 }, (_, i) => {
     const share = i / steps;
     return { spot: [lean(share), height * share - (i ? 0 : 0.3), 0, share * share * 0.12], radius: lerp(0.26, 0.17, share) + (i ? 0 : 0.06) };
-  }), isFar ? 3 : 6, trunk);
+  }), isFar ? 3 : 6, trunk, PATTERN.bark);
 
   // A leaf is a roof-shaped strip that rises, bends over and hangs down.
   const leaves = isFar ? 8 : 17;
@@ -98,16 +105,16 @@ function buildPalm(isFar) {
       const share = part / parts;
       const out = long * Math.sin(share * 1.5) * lerp(0.75, 1, 1 - Math.max(0, rise) * 0.5);
       const wide = (isFar ? 0.95 : 0.6) * Math.sin(Math.min(1, share * 1.15 + 0.12) * Math.PI) ** 0.7;
-      return { x: lean(1) + outX * out, y: height + rise * out * 0.62 - 2.1 * share * share * share + 0.1, z: outZ * out, wide: share === 1 ? 0 : wide, sway: 0.12 + 0.55 * share * share };
+      return { x: lean(1) + outX * out, y: height + rise * out * 0.62 - 2.1 * share * share * share + 0.1, z: outZ * out, wide: share === 1 ? 0 : wide, sway: 0.12 + 0.55 * share * share, along: share * long };
     });
     for (let part = 0; part < parts; part++) {
       const [a, b] = [spine[part], spine[part + 1]];
       for (const side of [1, -1]) {
-        const edge = (/** @type {typeof a} */ { x, y, z, wide, sway }) => [x - outZ * wide * side, y - wide * 0.45, z + outX * wide * side, sway];
-        const [middleA, middleB] = [a, b].map(({ x, y, z, sway }) => [x, y, z, sway]);
+        const edge = (/** @type {typeof a} */ { x, y, z, wide, sway, along }) => [x - outZ * wide * side, y - wide * 0.45, z + outX * wide * side, sway, 1, along];
+        const [middleA, middleB] = [a, b].map(({ x, y, z, sway, along }) => [x, y, z, sway, 0, along]);
         const flip = (/** @type {Spot[]} */ [p, q, r]) => /** @type {[Spot, Spot, Spot]} */ (side > 0 ? [p, r, q] : [p, q, r]);
-        shape.addTriangle(...flip([middleA, middleB, edge(a)]), color, true);
-        if (b.wide) shape.addTriangle(...flip([edge(a), middleB, edge(b)]), color, true);
+        shape.addTriangle(...flip([middleA, middleB, edge(a)]), color, PATTERN.leaf, true);
+        if (b.wide) shape.addTriangle(...flip([edge(a), middleB, edge(b)]), color, PATTERN.leaf, true);
       }
     }
   }
@@ -146,7 +153,7 @@ function buildShrub({ height, spread, stems, sprays, thickness, colors }, isFar)
       { spot: [outX * reach * 0.35, foot, outZ * reach * 0.35, 0.08], radius: wide * 0.3 },
       { spot: [outX * reach * 0.8, lerp(foot, tip, 0.7), outZ * reach * 0.8, 0.3], radius: wide },
       { spot: [outX * reach * 1.25, tip, outZ * reach * 1.25, 0.7], radius: 0 },
-    ], 3, color, true);
+    ], 3, color, PATTERN.leaf);
   }
   return shape.build();
 }
@@ -159,12 +166,39 @@ function buildShrub({ height, spread, stems, sprays, thickness, colors }, isFar)
 const createPlantMaterial = (name) => makeSolid(new THREE.MeshLambertMaterial({ vertexColors: true }), name, {
   uniforms: { windTime },
   vertex: {
-    common: `${WIND_CODE}\nattribute float sway;`,
+    common: `${WIND_CODE}
+attribute float sway;
+attribute vec3 skin; // pattern number, across, along
+flat varying float vPattern;
+varying vec2 vSkin;`,
     // The whole plant bends with the gusts, and its leaves tremble on their own.
     begin_vertex: `vec2 root = instanceMatrix[3].xz;
 vec2 push = windPush(root, 0.5) * sway * ${toGlsl(PLANTS.sway)};
 push += sin(windTime * 2.6 + vec2(position.x + root.x, position.z * 1.3 + root.y) * 1.7) * sway * ${toGlsl(PLANTS.tremble)};
-transformed += vec3(push.x, -0.3 * abs(push.x + push.y) * sway, push.y);`,
+transformed += vec3(push.x, -0.3 * abs(push.x + push.y) * sway, push.y);
+vPattern = skin.x;
+vSkin = skin.yz;`,
+  },
+  fragment: {
+    common: `flat varying float vPattern;
+varying vec2 vSkin;
+// Ribs run from the middle of a leaf to its edge and point towards the tip. The middle rib is lighter.
+float drawRibs() {
+  float ribs = vSkin.y * ${toGlsl(PLANTS.ribs)} - vSkin.x * 1.1;
+  float shade = fract(ribs) < 0.42 ? 0.8 : 1.07;
+  if (vSkin.x < 0.13) shade = 1.2;
+  return mix(shade, 1.0, smoothstep(0.35, 0.9, fwidth(ribs)));
+}
+// Old leaves leave a ring of scales on a palm's trunk, each row half a step further round.
+float drawBark() {
+  vec2 place = vec2(vSkin.x * 7.0, vSkin.y * ${toGlsl(PLANTS.scales)});
+  float row = floor(place.y);
+  place.x += mod(row, 2.0) * 0.5;
+  vec2 inside = fract(place);
+  float shade = inside.y < 0.24 ? 0.8 : inside.y > abs(inside.x - 0.5) * 1.2 + 0.36 ? 1.08 : 0.94;
+  return mix(shade, 0.97, smoothstep(0.35, 0.9, fwidth(vSkin.y * ${toGlsl(PLANTS.scales)})));
+}`,
+    color_fragment: 'if (vPattern > 0.5) diffuseColor.rgb *= vPattern < 1.5 ? drawRibs() : drawBark();',
   },
 });
 
@@ -214,7 +248,7 @@ export function createPlants(scene, origin, chunkManager) {
         group.add(mesh);
         return mesh;
       });
-      return { own, meshes, simpleFrom, hiddenFrom };
+      return { kind, own, meshes, simpleFrom, hiddenFrom };
     });
     scene.add(group);
     return { chunk, group, kinds };
@@ -231,22 +265,39 @@ export function createPlants(scene, origin, chunkManager) {
   let lastVersion = -1;
   origin.register(() => last.setX(Infinity));
 
+  /** The simple shapes that rays hit instead of a plant's real triangles.
+   * @param {string} kind @param {{ turn: number, size: number, y: number }} plant @param {number} x @param {number} z local position @returns {import('./light.js').Caster[]} */
+  function toCasters(kind, { turn, size, y }, x, z) {
+    if (kind !== 'palm') {
+      const { height, spread } = PLANTS[/** @type {'tamarisk' | 'bush'} */ (kind)];
+      return [{ kind: CASTER.shrub, a: [x, y + height * size * 0.5, z], b: [0, height * size * 0.52, 0], radius: spread * size * 0.95 }];
+    }
+    const top = [x + Math.cos(turn) * 0.7 * size, y + 7.7 * size, z - Math.sin(turn) * 0.7 * size];
+    return [{ kind: CASTER.crown, a: top, b: [turn, 1.3 * size, 0], radius: 3.2 * size }, { kind: CASTER.limb, a: [x, y - 0.3, z], b: top, radius: 0.21 * size }];
+  }
+  /** Casters of the plants near the camera, nearest first. @type {import('./light.js').Caster[]} */
+  let casters = [];
+
   return {
     groves,
+    getCasters: () => casters,
     /** Puts every plant on the ground, in the shape that fits its distance. @param {THREE.Vector3} eye the camera, local */
     update(eye) {
       const isNewLand = lastVersion !== chunkManager.getVersion();
       if (!isNewLand && last.distanceTo(eye) < 4) return;
       lastVersion = chunkManager.getVersion();
       last.copy(eye);
+      /** @type {{ distance: number, shapes: import('./light.js').Caster[] }[]} */
+      const near = [];
       for (const { group, kinds } of groves) {
-        for (const { own, meshes, simpleFrom, hiddenFrom } of kinds) {
+        for (const { kind, own, meshes, simpleFrom, hiddenFrom } of kinds) {
           const counts = [0, 0];
           for (const plant of own) {
             const [x, z] = [plant.x + group.position.x, plant.z + group.position.z];
             if (isNewLand) plant.y = chunkManager.getGround(x, z)?.height ?? NaN;
             const distance = Math.hypot(x - eye.x, plant.y - eye.y, z - eye.z);
             if (!(distance < hiddenFrom)) continue; // also when its land is still loading
+            if (distance < SHADOWS.reach) near.push({ distance: distance / (kind === 'palm' ? 2 : 1), shapes: toCasters(kind, plant, x, z) }); // big ones first
             const level = distance < simpleFrom ? 0 : 1;
             matrix.makeRotationY(plant.turn).scale(scale.setScalar(plant.size)).setPosition(plant.x, plant.y, plant.z);
             meshes[level].setMatrixAt(counts[level]++, matrix);
@@ -258,6 +309,7 @@ export function createPlants(scene, origin, chunkManager) {
           });
         }
       }
+      casters = near.sort((a, b) => a.distance - b.distance).flatMap(({ shapes }) => shapes);
     },
   };
 }

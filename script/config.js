@@ -85,10 +85,21 @@ export const GRASS = {
   near: { radius: 18, density: 15, width: 0.07, height: 0.55 },
   mid: { radius: 64, density: 1.9, width: 0.3, height: 0.6 },
   overlap: 5, // metres over which one kind shrinks into the ground while the next one grows
-  pattern: [38, 64], // distance at which the drawn pattern starts to show, and shows in full
+  pattern: [34, 62], // distance at which the drawn, waving grass starts to show, and shows in full
+  frames: 8, // pictures per second of that drawn grass, like an old animated texture
+  groundShade: 0.8, // brightness of the ground between the blades, so they stand out
   highestEye: 70, // seen from higher up, blades are smaller than a pixel, so there are none
   patchScale: 240, // size of the patches it grows in
   patchShare: -0.1, // how rare those are: -1 = grass everywhere, 1 = nowhere
+};
+
+// Pebbles: small stones all over the land, near the camera only. Their colour comes from the ground.
+export const PEBBLES = {
+  radius: 32, // metres; further off they are smaller than a pixel
+  density: 0.35, // per square metre, on average
+  onGrass: 0.25, // share of that where grass is thickest
+  size: [0.035, 0.24], // half the width of the smallest and the biggest, in metres
+  most: 4000,
 };
 
 export const WIND = { direction: [0.8, 0.6], sway: 0.16 }; // sway: metres that a tip of grass moves
@@ -98,6 +109,8 @@ export const WIND = { direction: [0.8, 0.6], sway: 0.16 }; // sway: metres that 
 export const PLANTS = {
   sway: 0.55, // metres that the tips move in a gust, and how much they tremble by themselves
   tremble: 0.06,
+  ribs: 5, // per metre of leaf
+  scales: 3.2, // rows per metre of palm trunk
   palm: { room: 2.6, simpleFrom: 90, hiddenFrom: 1300, colors: { trunk: [168, 134, 98], leaf: [122, 150, 78], date: [176, 104, 52] } },
   tamarisk: { room: 2.4, simpleFrom: 60, hiddenFrom: 600, height: 3.6, spread: 2, stems: 4, sprays: 84, thickness: 0.17, colors: { stem: [122, 94, 72], leaf: [134, 152, 106], bloom: [190, 152, 140] } },
   bush: { room: 0.9, simpleFrom: 40, hiddenFrom: 260, height: 1.1, spread: 0.85, stems: 2, sprays: 30, thickness: 0.085, colors: { stem: [122, 94, 72], leaf: [116, 138, 78], bloom: [138, 154, 90] } },
@@ -204,6 +217,13 @@ export const PHYSICS = {
   step: 1 / 60,
 };
 
+// How the player looks. characterMaker.js explains each attribute, and lists the colours.
+/** @type {import('./characterMaker.js').Look} */
+export const PLAYER_LOOK = {
+  gender: 'male', build: 0, height: 1.9, skin: 2, hair: 'wig', hairColor: 0,
+  clothes: 'kilt', clothColor: 0, accent: 0, collar: true, bracelets: true, beard: false,
+};
+
 // Third person (C, in the second player mode). Metres.
 export const PLAYER_VIEW = {
   distance: 5, // from the player to the camera behind them
@@ -211,6 +231,28 @@ export const PLAYER_VIEW = {
   clearance: 0.4, // the camera stays this far above the ground
   keepAround: 64, // land this close to the player is always drawn, also where the camera does not look yet
 };
+
+// The sun in the sky. It stands where LIGHT.sun says. radius: degrees, bigger than the real one. Colours are 0-255.
+export const SUN = { radius: 2.4, color: [255, 250, 226], glowColor: [255, 206, 128], glow: 0.26 };
+
+// Ray-traced shadows of people and plants.
+export const SHADOWS = {
+  most: 48, // shapes that can cast one at the same time
+  reach: 130, // metres from the camera
+  block: 0.125, // they are drawn in squares of this size
+  light: 0.66, // how bright the ground in a shadow still is
+};
+
+// Flowing water. Ripples drift along the river, in a few pictures per second.
+export const WATER = {
+  speed: 1.6, // metres per second
+  frames: 12,
+  ripples: [{ size: 4, height: 0.5 }, { size: 1, height: 0.22 }], // metres wide, and how steep
+  reflection: 0.4, // share of the light that is mirrored at a low angle
+};
+
+// Old TV look (V). 0-1 is how dark each part gets.
+export const CRT = { lines: 0.13, mask: 0.05, corners: 0.27, cornersFrom: 0.82, block: 2, steps: 14 };
 
 export const VIEW = {
   fov: 62,

@@ -1,6 +1,7 @@
 // Atmosphere: the haze and the sky. The haze can have another colour in every region; see FOG in config.js.
 import * as THREE from 'three';
-import { FOG, SKY, VIEW } from './config.js';
+import { FOG, VIEW } from './config.js';
+import { haze, SKY_CODE } from './light.js';
 import { clamp, lerp, smooth } from './shorthands.js';
 
 /** The haze at a place. Where regions overlap, the last one in the list lies on top.
@@ -22,21 +23,22 @@ const setColor = (target, [red, green, blue]) => target.setRGB(red / 255, green 
 /** @param {THREE.Scene} scene */
 export function createAtmosphere(scene) {
   const fog = new THREE.Fog(0, FOG.base.near, VIEW.far);
+  fog.color = haze.value; // water reflects it too
   scene.fog = fog;
 
   // --- Sky: a box around the camera. It is haze up to the horizon, so land fades into it without an edge ---
   const sky = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.ShaderMaterial({
-    uniforms: { haze: { value: fog.color }, clear: { value: setColor(new THREE.Color(), SKY.color) } },
+    uniforms: { haze },
     vertexShader: `varying vec3 vDirection;
 void main() {
   vDirection = position;
   gl_Position = (projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0)).xyww;
 }`,
     fragmentShader: `uniform vec3 haze;
-uniform vec3 clear;
+${SKY_CODE}
 varying vec3 vDirection;
 void main() {
-  gl_FragColor = vec4(mix(haze, clear, smoothstep(0.0, ${SKY.clearFrom.toFixed(4)}, normalize(vDirection).y)), 1.0);
+  gl_FragColor = vec4(min(skyAt(normalize(vDirection), haze), vec3(1.0)), 1.0);
   #include <colorspace_fragment>
 }`,
     side: THREE.BackSide,
