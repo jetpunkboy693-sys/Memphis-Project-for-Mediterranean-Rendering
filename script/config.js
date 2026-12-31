@@ -217,6 +217,13 @@ export const PHYSICS = {
   step: 1 / 60,
 };
 
+// How the player looks. characterMaker.js explains each attribute, and lists the colours.
+/** @type {import('./characterMaker.js').Look} */
+export const PLAYER_LOOK = {
+  gender: 'male', build: 0, height: 1.9, skin: 2, hair: 'wig', hairColor: 0,
+  clothes: 'kilt', clothColor: 0, accent: 0, collar: true, bracelets: true, beard: false,
+};
+
 // Third person (C, in the second player mode). Metres.
 export const PLAYER_VIEW = {
   distance: 5, // from the player to the camera behind them

@@ -63,7 +63,7 @@ async function startGame() {
   async function startDebugging() {
     const { createDebugPanel } = await import('./debugPanel.js');
     Object.assign(window, { memphis: { scene, camera, player, playerCamera, origin, chunkManager, renderer, groundCover, plants } }); // for browser tests
-    return createDebugPanel({ scene, renderer, chunkManager, origin, player, terrainFile: new Uint8Array(terrainFile) });
+    return createDebugPanel({ scene, renderer, chunkManager, origin, player, playerCamera, terrainFile: new Uint8Array(terrainFile) });
   }
 }
 

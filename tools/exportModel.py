@@ -1,4 +1,5 @@
-# Export model: writes a character from Blender in the game's own small format, assets/models/player.model.
+# Export model: writes the skeleton, the parts and the animations of characters from Blender in the game's own small format,
+# assets/models/player.model. Every mesh is a part. A new one called hair.something or clothes.something turns up in the game by itself.
 # Run with: npm run model. script/playerModel.js reads it; the format is described in the specs.
 #
 # The file is one list of 16-bit whole numbers. Blender looks along -Y with Z up; the game looks along -Z with Y up.
@@ -18,7 +19,7 @@ write = lambda *values: numbers.extend(int(round(value)) for value in values)
 toGame = lambda v: (-v[0], v[2], v[1])
 
 skeleton = next(o for o in bpy.data.objects if o.type == 'ARMATURE')
-body = next(o for o in bpy.data.objects if o.type == 'MESH')
+parts = [o for o in bpy.data.objects if o.type == 'MESH']
 bones = []  # parents always come before their children
 
 
@@ -33,35 +34,49 @@ for bone in skeleton.data.bones:
         collect(bone)
 names = [bone.name for bone in bones]
 
-# --- Bones: parent, and the joint they turn around ---
+
+def writeName(name):
+    write(len(name), *name.encode('ascii'))
+
+
+# --- Bones: name, parent, and the joint they turn around ---
 write(len(bones))
 for bone in bones:
+    writeName(bone.name)
     write(names.index(bone.parent.name) if bone.parent else -1, *(value * PLACE for value in toGame(bone.head_local)))
 
-# --- Points: all x, then all y, then all z, then the bone of each. Lists of one kind pack better ---
-data = body.data
-places = [toGame(vertex.co) for vertex in data.vertices]
-write(len(places))
-for axis in range(3):
-    write(*(place[axis] * PLACE for place in places))
-for vertex in data.vertices:
-    strongest = max(vertex.groups, key=lambda group: group.weight, default=None)
-    if strongest is None:
-        raise SystemExit(f'Vertex {vertex.index} follows no bone')
-    write(names.index(body.vertex_groups[strongest.group].name))
+# --- Colours, by name, so the game can give each character its own ---
+materials = list(dict.fromkeys(material.name for part in parts for material in part.data.materials))
+write(len(materials))
+for name in materials:
+    writeName(name)
+    write(*(channel ** (1 / 2.2) * 255 for channel in bpy.data.materials[name].diffuse_color[:3]))
 
-# --- Colours, then triangles: three points and a colour. Each is stored as the difference from the one before ---
-write(len(data.materials))
-for material in data.materials:
-    write(*(channel ** (1 / 2.2) * 255 for channel in material.diffuse_color[:3]))
-data.calc_loop_triangles()
-write(len(data.loop_triangles))
-for corner in range(3):
-    last = 0
-    for triangle in data.loop_triangles:
-        write(triangle.vertices[corner] - last)
-        last = triangle.vertices[corner]
-write(*(triangle.material_index for triangle in data.loop_triangles))
+# --- Parts ---
+write(len(parts))
+for part in parts:
+    data = part.data
+    writeName(part.name)
+    write(*(height * PLACE for height in part.get('covers', (0, 0))))
+    # Points: all x, then all y, then all z, then the bone of each. Lists of one kind pack better.
+    places = [toGame(vertex.co) for vertex in data.vertices]
+    write(len(places))
+    for axis in range(3):
+        write(*(place[axis] * PLACE for place in places))
+    for vertex in data.vertices:
+        strongest = max(vertex.groups, key=lambda group: group.weight, default=None)
+        if strongest is None:
+            raise SystemExit(f'{part.name}: vertex {vertex.index} follows no bone')
+        write(names.index(part.vertex_groups[strongest.group].name))
+    # Triangles: three points and a colour. Each is stored as the difference from the one before.
+    data.calc_loop_triangles()
+    write(len(data.loop_triangles))
+    for corner in range(3):
+        last = 0
+        for triangle in data.loop_triangles:
+            write(triangle.vertices[corner] - last)
+            last = triangle.vertices[corner]
+    write(*(materials.index(data.materials[triangle.material_index].name) for triangle in data.loop_triangles))
 
 # --- Animations ---
 scene = bpy.context.scene

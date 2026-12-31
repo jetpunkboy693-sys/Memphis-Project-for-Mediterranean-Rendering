@@ -1,13 +1,14 @@
 // Debug panel: live numbers and switches for testing the engine.
 import * as THREE from 'three';
 import GUI from 'lil-gui';
-import { CHUNK, DETAIL_LEVELS, PLACES } from './config.js';
+import { ACCENTS, CLOTH_COLORS, HAIR_COLORS, HEIGHTS, listStyles, randomLook, SKINS } from './characterMaker.js';
+import { CHUNK, DETAIL_LEVELS, PLACES, PLAYER_LOOK } from './config.js';
 import { loadTerrain } from './proceduralGenerator.js';
 
 const DETAIL_TINTS = [0x66ff66, 0xffdd55, 0xff6666, 0x6688ff];
 
-/** @param {{ scene: THREE.Scene, renderer: THREE.WebGLRenderer, chunkManager: any, origin: any, player: any, terrainFile: Uint8Array }} game */
-export async function createDebugPanel({ scene, renderer, chunkManager, origin, player, terrainFile }) {
+/** @param {{ scene: THREE.Scene, renderer: THREE.WebGLRenderer, chunkManager: any, origin: any, player: any, playerCamera: any, terrainFile: Uint8Array }} game */
+export async function createDebugPanel({ scene, renderer, chunkManager, origin, player, playerCamera, terrainFile }) {
   const gui = new GUI({ title: 'Engine debug' });
   const stats = { fps: '', position: '', chunk: '', triangles: '', 'tiles per detail': '', 'last chunk built in': '' };
   for (const name of Object.keys(stats)) gui.add(stats, /** @type {any} */ (name)).disable().listen();
@@ -69,6 +70,29 @@ export async function createDebugPanel({ scene, renderer, chunkManager, origin, 
       player.goTo(place);
     } }, 'go').name(place.name);
   }
+
+  // --- The player's look ---
+  const { model, person } = playerCamera;
+  const look = { ...PLAYER_LOOK };
+  const looks = gui.addFolder('Player look (P, then C)').close();
+  const show = () => person.setLook(look);
+  const count = (/** @type {any[]} */ list) => list.map((_, i) => i);
+  looks.add({ random: () => {
+    Object.assign(look, randomLook(model, Math.random));
+    looks.controllersRecursive().forEach((controller) => controller.updateDisplay());
+    show();
+  } }, 'random').name('random person');
+  looks.add(look, 'gender', ['male', 'female']);
+  looks.add(look, 'build', -1, 1, 0.05);
+  looks.add(look, 'height', HEIGHTS.lowest, HEIGHTS.highest, 0.01);
+  looks.add(look, 'skin', count(SKINS));
+  looks.add(look, 'hair', listStyles(model, 'hair'));
+  looks.add(look, 'hairColor', count(HAIR_COLORS)).name('hair colour');
+  looks.add(look, 'clothes', listStyles(model, 'clothes'));
+  looks.add(look, 'clothColor', count(CLOTH_COLORS)).name('cloth colour');
+  looks.add(look, 'accent', count(ACCENTS)).name('accent colour');
+  for (const name of /** @type {const} */ (['collar', 'bracelets', 'beard'])) looks.add(look, name);
+  looks.onChange(show);
 
   // --- Live numbers, refreshed twice a second ---
   let frames = 0;

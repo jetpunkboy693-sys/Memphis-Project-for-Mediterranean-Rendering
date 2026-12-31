@@ -1,6 +1,8 @@
-// Player model: reads a character made in Blender and plays its animations. tools/exportModel.py writes the file.
+// Player model: reads the characters made in Blender and plays their animations. tools/exportModel.py writes the file,
+// and characterMaker.js builds a person from it.
 // Like on the PS1, every point follows exactly one bone, so the graphics card needs one matrix per bone and no blending.
 import * as THREE from 'three';
+import { makeCharacter } from './characterMaker.js';
 import { makeSolid } from './renderer.js';
 import { clamp, lerp, toLinear } from './shorthands.js';
 
@@ -9,8 +11,10 @@ const TURN = 1 / 8192;
 
 /** turns: x, y, z of a quaternion (its w follows from them) and offsets: metres. Both hold 3 numbers per key per bone.
  * @typedef {{ seconds: number, metres: number, keys: number, turns: Float32Array, offsets: Float32Array }} Clip */
-/** joints: 3 numbers per bone. points: 3 per point. triangles: 3 points and a colour each. clips: idle, walk, run.
- * @typedef {{ parents: number[], joints: number[], points: number[], owners: number[], colors: number[][], triangles: number[][], clips: Clip[] }} Model */
+/** covers: the heights between which it hides the body. points: 3 numbers each. owners: the bone of each point. triangles: 3 points and a colour each.
+ * @typedef {{ covers: number[], points: number[], owners: number[], triangles: number[][] }} Part */
+/** names, parents and joints: one entry (3 for joints) per bone. clips: idle, walk, run.
+ * @typedef {{ names: string[], parents: number[], joints: number[], palette: { name: string, color: number[] }[], parts: Record<string, Part>, clips: Clip[] }} Model */
 
 // ============================================================================
 // READING
@@ -23,28 +27,38 @@ export function readModel(file) {
   const next = () => numbers[at++];
   const list = (/** @type {number} */ count, scale = 1) => Array.from({ length: count }, () => next() * scale);
 
-  // --- Bones and points ---
+  const readName = () => String.fromCharCode(...list(next()));
+
+  // --- Bones and parts ---
   const bones = next();
+  /** @type {string[]} */
+  const names = [];
   /** @type {number[]} */
   const parents = [];
   /** @type {number[]} */
   const joints = [];
   for (let i = 0; i < bones; i++) {
+    names.push(readName());
     parents.push(next());
     joints.push(...list(3, PLACE));
   }
-  const pointCount = next();
-  const axes = [0, 1, 2].map(() => list(pointCount, PLACE));
-  const points = Array.from({ length: pointCount * 3 }, (_, i) => axes[i % 3][Math.floor(i / 3)]);
-  const owners = list(pointCount);
-  const colors = Array.from({ length: next() }, () => list(3));
-  const triangleCount = next();
-  const corners = [0, 1, 2].map(() => {
-    let last = 0;
-    return list(triangleCount).map((step) => (last += step));
-  });
-  const paints = list(triangleCount);
-  const triangles = paints.map((paint, i) => [corners[0][i], corners[1][i], corners[2][i], paint]);
+  const palette = Array.from({ length: next() }, () => ({ name: readName(), color: list(3) }));
+  /** @type {Record<string, Part>} */
+  const parts = {};
+  for (let left = next(); left > 0; left--) {
+    const name = readName();
+    const covers = list(2, PLACE);
+    const pointCount = next();
+    const axes = [0, 1, 2].map(() => list(pointCount, PLACE));
+    const points = Array.from({ length: pointCount * 3 }, (_, i) => axes[i % 3][Math.floor(i / 3)]);
+    const owners = list(pointCount);
+    const triangleCount = next();
+    const corners = [0, 1, 2].map(() => {
+      let last = 0;
+      return list(triangleCount).map((step) => (last += step));
+    });
+    parts[name] = { covers, points, owners, triangles: list(triangleCount).map((paint, i) => [corners[0][i], corners[1][i], corners[2][i], paint]) };
+  }
 
   // --- Animations. A step stores half a loop: the other half is the same with left and right swapped ---
   const twins = parents.map((_, i) => parents.findIndex((_, j) =>
@@ -67,7 +81,7 @@ export function readModel(file) {
     });
     return { seconds, metres, keys, turns, offsets };
   });
-  return { parents, joints, points, owners, colors, triangles, clips };
+  return { names, parents, joints, palette, parts, clips };
 }
 
 // ============================================================================
@@ -88,9 +102,9 @@ function addSample(values, bone, keys, phase, weight, out, to) {
   }
 }
 
-/** Mixes clips and writes one matrix per bone. @param {Model} model @param {{ phase: number, weight: number }[]} mix one per clip; weights add up to 1
+/** Mixes clips and writes one matrix per bone. @param {Model} model @param {number[]} joints the person's own @param {{ phase: number, weight: number }[]} mix one per clip; weights add up to 1
  * @param {Float32Array} matrices 16 numbers per bone, column by column */
-export function poseModel({ parents, joints, clips }, mix, matrices) {
+export function poseModel({ parents, clips }, joints, mix, matrices) {
   for (let bone = 0; bone < parents.length; bone++) {
     const pose = [0, 0, 0, 0, 0, 0]; // turn, offset
     clips.forEach(({ turns, offsets, keys }, i) => {
@@ -127,7 +141,7 @@ export function poseModel({ parents, joints, clips }, mix, matrices) {
 // DRAWING
 // ============================================================================
 
-/** Three own points per triangle, so each can have one colour and one slope. @param {Model} model */
+/** Three own points per triangle, so each can have one colour and one slope. @param {import('./characterMaker.js').Character} character */
 function buildGeometry({ points, owners, colors, triangles }) {
   const count = triangles.length * 3;
   const positions = new Float32Array(count * 3);
@@ -157,9 +171,8 @@ const PACE = { walk: 1.6, runFrom: 3, run: 6 };
 const BLEND_SPEED = 9; // how quickly one animation turns into another
 const TURN_SPEED = 12;
 
-/** @param {ArrayBuffer} file */
-export function createPlayerModel(file) {
-  const model = readModel(file);
+/** One person in the world. Any number of them can share one model. @param {Model} model @param {import('./characterMaker.js').Look} look */
+export function createPerson(model, look) {
   const matrices = new Float32Array(model.parents.length * 16);
   const material = makeSolid(new THREE.MeshLambertMaterial({ vertexColors: true }), 'model', {
     uniforms: { bones: { value: matrices } },
@@ -169,7 +182,16 @@ export function createPlayerModel(file) {
       begin_vertex: 'transformed = (ownBone * vec4(transformed, 1.0)).xyz;',
     },
   });
-  const mesh = new THREE.Mesh(buildGeometry(model), material);
+  const mesh = new THREE.Mesh(new THREE.BufferGeometry(), material);
+  let person = makeCharacter(model, look);
+  /** Changes how the person looks, at any time. @param {import('./characterMaker.js').Look} next */
+  function setLook(next) {
+    person = makeCharacter(model, next);
+    mesh.geometry.dispose();
+    mesh.geometry = buildGeometry(person);
+    mesh.scale.setScalar(person.size);
+  }
+  setLook(look);
   mesh.frustumCulled = false; // it is only shown when the camera looks at it
 
   const mix = model.clips.map((_, i) => ({ phase: 0, weight: Number(i === 0) }));
@@ -177,6 +199,8 @@ export function createPlayerModel(file) {
 
   return {
     mesh,
+    matrices,
+    setLook,
 
     /** Plays the animation that fits the movement. Steps follow the distance walked, so the feet do not slide.
      * @param {{ x: number, z: number }} velocity @param {boolean} isOnGround @param {number} seconds */
@@ -193,13 +217,13 @@ export function createPlayerModel(file) {
       const moving = walk.weight + run.weight;
       if (moving > 0.01 && isOnGround) {
         const metres = (walk.weight * model.clips[1].metres + run.weight * model.clips[2].metres) / moving;
-        walk.phase = run.phase = (walk.phase + (speed * seconds) / metres) % 1;
+        walk.phase = run.phase = (walk.phase + (speed * seconds) / (metres * person.size)) % 1; // tall people take longer steps
       }
       if (speed > 0.3) {
         const turn = Math.atan2(-velocity.x, -velocity.z) - mesh.rotation.y;
         mesh.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-TURN_SPEED * seconds));
       }
-      poseModel(model, mix, matrices);
+      poseModel(model, person.joints, mix, matrices);
     },
   };
 }
