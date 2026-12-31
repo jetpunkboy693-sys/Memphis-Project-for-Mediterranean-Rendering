@@ -10,7 +10,7 @@ import { createNumberCoder } from './bitPacker.js';
 // Numbers shared with the compresser. Change them only together with terrainInfo.md.
 // ============================================================================
 
-export const MAGIC = [0x4d, 0x50, 0x54, 0x37]; // "MPT7"
+export const MAGIC = [0x4d, 0x50, 0x54, 0x38]; // "MPT8"
 export const REGION_SIZE = 16384; // metres; must stay a multiple of every grid below
 export const GRIDS = [1, 2, 4, 8, 16]; // metres; how exactly a curve's x and z are stored
 export const CURVE_HEIGHT_STEP = 0.5; // metres
@@ -26,14 +26,14 @@ export const SHAPE_COLUMNS = [['x', 1], ['z', 1], ['y', HEIGHT_STEP], ['width', 
 export const CURVE_FLAGS = { closed: 1, leadIn: 2, leadOut: 4, level: 8, ownLooks: 16, grid: 32 };
 
 /** Optional parts of a look. A look stores one bit for each, then only the ones it has. Only ever add to the end.
- * @type {{ name: 'profile' | 'rockiness' | 'strata' | 'grooves' | 'dunes', scale: number }[]} */
-export const LOOK_EXTRAS = [{ name: 'profile', scale: 1 }, { name: 'rockiness', scale: 255 }, { name: 'strata', scale: 255 }, { name: 'grooves', scale: 255 }, { name: 'dunes', scale: 255 }];
+ * @type {{ name: 'profile' | 'rockiness' | 'strata' | 'grooves' | 'dunes' | 'grass', scale: number }[]} */
+export const LOOK_EXTRAS = [{ name: 'profile', scale: 1 }, { name: 'rockiness', scale: 255 }, { name: 'strata', scale: 255 }, { name: 'grooves', scale: 255 }, { name: 'dunes', scale: 255 }, { name: 'grass', scale: 255 }];
 
 /**
  * How the land near a point looks. Many points share one look, so it is stored once.
  * color is 0-255 RGB. The rest is optional: roughness (soft bumps), rockiness (crags and bare rock),
- * strata (rock layers), grooves (streaks down steep rock) and dunes go from 0 to 1. profile is a number from PROFILES in config.js: smooth, stepped and so on.
- * @typedef {{ color: number[], roughness: number, profile?: number, rockiness?: number, strata?: number, grooves?: number, dunes?: number }} Look
+ * strata (rock layers), grooves (streaks down steep rock), dunes and grass go from 0 to 1. profile is a number from PROFILES in config.js: smooth, stepped and so on.
+ * @typedef {{ color: number[], roughness: number, profile?: number, rockiness?: number, strata?: number, grooves?: number, dunes?: number, grass?: number }} Look
  */
 /**
  * x, z, y are metres. links holds the (up to) 2 other points of the same line that this one touches.

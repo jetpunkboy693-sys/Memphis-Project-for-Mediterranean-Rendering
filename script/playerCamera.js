@@ -2,26 +2,27 @@
 import * as THREE from 'three';
 import { PLAYER_VIEW } from './config.js';
 import { EYE_HEIGHT } from './player.js';
+import { createPlayerModel } from './playerModel.js';
 
 /**
  * @param {THREE.Scene} scene @param {THREE.PerspectiveCamera} camera
  * @param {ReturnType<typeof import('./player.js').createPlayer>} player
  * @param {(x: number, z: number) => import('./playerPhysics.js').Ground | null} getGround local position in
+ * @param {ArrayBuffer} modelFile
  */
-export function createPlayerCamera(scene, camera, player, getGround) {
-  const { body: size, distance, rise, clearance } = PLAYER_VIEW;
+export function createPlayerCamera(scene, camera, player, getGround, modelFile) {
+  const { distance, rise, clearance } = PLAYER_VIEW;
   camera.rotation.order = 'YXZ';
   let isBehind = false;
 
-  // --- The player's body. A plain box for now ---
-  const body = new THREE.Mesh(
-    new THREE.BoxGeometry(size.width, size.height, size.width),
-    new THREE.MeshLambertMaterial({ color: size.color }),
-  );
+  // --- The player's body ---
+  const model = createPlayerModel(modelFile);
+  const body = model.mesh;
   scene.add(body); // it is placed next to the player every frame, so it needs no origin tracking
 
   addEventListener('keydown', (event) => {
     if (event.code === 'KeyC' && !event.repeat && player.physics) isBehind = !isBehind;
+    if (event.code === 'KeyC') body.rotation.y = player.yaw;
   });
 
   const back = new THREE.Vector3();
@@ -31,16 +32,16 @@ export function createPlayerCamera(scene, camera, player, getGround) {
     /** Is the camera behind the player now? */
     isBehind: () => isBehind,
 
-    /** Call this after the player moved and the world was re-centred. */
-    update() {
+    /** Call this after the player moved and the world was re-centred. @param {number} seconds since the last frame */
+    update(seconds) {
       if (!player.physics) isBehind = false;
       camera.rotation.set(player.pitch, player.yaw, 0);
       camera.position.copy(player.position);
       body.visible = isBehind;
       if (!isBehind) return;
       body.position.copy(player.position);
-      body.position.y += size.height / 2 - EYE_HEIGHT;
-      body.rotation.y = player.yaw;
+      body.position.y -= EYE_HEIGHT;
+      model.update(player.velocity, player.isOnGround(), seconds); // only when it can be seen
 
       // Move back step by step, and stop before a hill gets in between.
       back.set(0, 0, 1).applyEuler(camera.rotation);

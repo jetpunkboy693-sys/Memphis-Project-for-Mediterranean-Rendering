@@ -76,12 +76,12 @@ const SOURCE_STYLES = {
   nile: {
     edges: [[-200, 0], [-188, -0.6], [-176, -2.6], [-164, -3.8], [-82, -3.8], [0, -3.8], [82, -3.8], [164, -3.8], [176, -2.6], [188, -0.6], [200, 0]],
     textures: ['sand', 'mud', 'mud', 'water', 'water', 'water', 'water', 'mud', 'mud', 'sand'],
-    color: '#839a56', roughness: 0.02, shoulder: 16, blend: 70,
+    color: '#839a56', roughness: 0.02, grass: 1, shoulder: 16, blend: 70,
   },
 };
 const profile = (/** @type {string} */ name) => PROFILES.findIndex((entry) => entry.name === name);
 const SOURCE_LOOKS = {
-  floodplain: { color: '#7f9653', roughness: 0.015 },
+  floodplain: { color: '#7f9653', roughness: 0.015, grass: 1 },
   desertEdge: { color: '#dbc090', roughness: 0.12, dunes: 0.5 },
   plateau: { color: '#cfae7c', roughness: 0.2, rockiness: 0.2, strata: 0.2, grooves: 0.3, dunes: 1 },
   scarp: { color: '#c49d6e', roughness: 0.12, rockiness: 0.65, strata: 0.7, grooves: 0.6 },
