@@ -32,6 +32,9 @@ export function createPlayerCamera(scene, camera, player, getGround, modelFile) 
   return {
     model,
     person,
+    /** Shapes that cast the player's shadow. */
+    getCasters: () => (player.physics ? person.getCasters() : []),
+
     /** Is the camera behind the player now? */
     isBehind: () => isBehind,
 
@@ -40,11 +43,12 @@ export function createPlayerCamera(scene, camera, player, getGround, modelFile) 
       if (!player.physics) isBehind = false;
       camera.rotation.set(player.pitch, player.yaw, 0);
       camera.position.copy(player.position);
-      body.visible = isBehind;
-      if (!isBehind) return;
       body.position.copy(player.position);
       body.position.y -= EYE_HEIGHT;
-      person.update(player.velocity, player.isOnGround(), seconds); // only when it can be seen
+      body.visible = isBehind;
+      if (!player.physics) return;
+      person.update(player.velocity, player.isOnGround(), seconds); // in first person too: the shadow shows it
+      if (!isBehind) return;
 
       // Move back step by step, and stop before a hill gets in between.
       back.set(0, 0, 1).applyEuler(camera.rotation);

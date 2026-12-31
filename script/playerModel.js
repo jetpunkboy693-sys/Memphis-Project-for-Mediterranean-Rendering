@@ -3,6 +3,7 @@
 // Like on the PS1, every point follows exactly one bone, so the graphics card needs one matrix per bone and no blending.
 import * as THREE from 'three';
 import { makeCharacter } from './characterMaker.js';
+import { CASTER } from './light.js';
 import { makeSolid } from './renderer.js';
 import { clamp, lerp, toLinear } from './shorthands.js';
 
@@ -197,10 +198,36 @@ export function createPerson(model, look) {
   const mix = model.clips.map((_, i) => ({ phase: 0, weight: Number(i === 0) }));
   const [idle, walk, run] = mix;
 
+  // --- Shapes for shadows and reflections: one between each joint and the next ---
+  const boneNamed = (/** @type {string} */ name) => model.names.indexOf(name);
+  const place = new THREE.Vector3();
+  /** Where a point that follows a bone is now. @param {number} bone @param {number[]} point */
+  function findPoint(bone, [x, y, z]) {
+    const at = bone * 16;
+    const [px, py, pz] = [0, 1, 2].map((row) => matrices[at + row] * x + matrices[at + 4 + row] * y + matrices[at + 8 + row] * z + matrices[at + 12 + row]);
+    return place.set(px, py, pz).applyMatrix4(mesh.matrixWorld).toArray();
+  }
+  const jointOf = (/** @type {number} */ bone) => person.joints.slice(bone * 3, bone * 3 + 3);
+  const LIMBS = [
+    { bone: 'hips', to: 'head', radius: 0.15 }, { bone: 'hips', end: 0.62, radius: 0.17 }, { bone: 'head', end: 1.82, radius: 0.1 },
+    ...['L', 'R'].flatMap((side) => [
+      { bone: `upperArm.${side}`, to: `foreArm.${side}`, radius: 0.045 }, { bone: `foreArm.${side}`, end: 0.84, radius: 0.04 },
+      { bone: `thigh.${side}`, to: `shin.${side}`, radius: 0.07 }, { bone: `shin.${side}`, to: `foot.${side}`, radius: 0.05 },
+    ]),
+  ].map(({ bone, to = '', end = 0, radius }) => ({ bone: boneNamed(bone), to: boneNamed(to), end, radius }));
+
   return {
     mesh,
     matrices,
     setLook,
+    /** Call this after the mesh got its place. @returns {import('./light.js').Caster[]} */
+    getCasters() {
+      mesh.updateMatrixWorld();
+      return LIMBS.map(({ bone, to, end, radius }) => {
+        const start = jointOf(bone);
+        return { kind: CASTER.limb, a: findPoint(bone, start), b: to < 0 ? findPoint(bone, [start[0], end, start[2]]) : findPoint(to, jointOf(to)), radius: radius * person.size };
+      });
+    },
 
     /** Plays the animation that fits the movement. Steps follow the distance walked, so the feet do not slide.
      * @param {{ x: number, z: number }} velocity @param {boolean} isOnGround @param {number} seconds */

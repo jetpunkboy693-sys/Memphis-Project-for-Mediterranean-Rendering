@@ -2,6 +2,7 @@
 // Further away the ground itself draws waving grass (addGrass in renderer.js).
 import * as THREE from 'three';
 import { GRASS, PEBBLES, WIND } from './config.js';
+import { casterUniforms, RAY_CODE, SKY_CODE } from './light.js';
 import { makeSolid, toGlsl, WIND_CODE, windTime } from './renderer.js';
 
 /** @typedef {import('./scatter.js').Kind} Kind */
@@ -22,14 +23,16 @@ function createGrassKind(name, most) {
   // Blades shrink into the ground at the edge of their area. The wide ones also do that near the camera, where the fine ones stand.
   const from = name === 'near' ? '1.0' : `smoothstep(${toGlsl(GRASS.near.radius - GRASS.overlap)}, ${toGlsl(GRASS.near.radius)}, away)`;
   const material = makeSolid(new THREE.MeshLambertMaterial(), `grass ${name}`, {
-    uniforms: { windTime },
+    uniforms: { windTime, ...casterUniforms },
     vertex: {
       common: `${WIND_CODE}
 attribute vec4 place; // where it stands, and a random number from 0 to 1
 attribute vec4 tint;
-varying vec3 vTint;`,
+varying vec3 vTint;
+flat varying vec3 vRoot;`,
       begin_vertex: `vec2 toEye = cameraPosition.xz - (modelMatrix * vec4(place.xyz, 1.0)).xz;
 float away = length(toEye);
+vRoot = (modelMatrix * vec4(place.xyz, 1.0)).xyz;
 float size = (0.65 + 0.7 * place.w) * ${from} * (1.0 - smoothstep(${toGlsl(radius - GRASS.overlap)}, ${toGlsl(radius)}, away));
 // Turned towards the camera, give or take 50 degrees, so no blade is ever seen from its thin side.
 float turn = (fract(place.w * 37.0) - 0.5) * 1.75;
@@ -41,7 +44,7 @@ transformed = place.xyz + vec3(side.x, 0.0, side.y) * position.x * min(1.0, size
 transformed.xz += lean * up * up * size;
 vTint = tint.rgb * (0.76 + up * (0.42 + 0.2 * fract(place.w * 53.0)));`,
     },
-    fragment: { common: 'varying vec3 vTint;', color_fragment: 'diffuseColor.rgb *= min(vTint, vec3(1.0));' },
+    fragment: { common: `varying vec3 vTint;\nflat varying vec3 vRoot;\n${SKY_CODE}\n${RAY_CODE}`, opaque_fragment: 'gl_FragColor.rgb *= shadowAt(vRoot);', color_fragment: 'diffuseColor.rgb *= min(vTint, vec3(1.0));' },
   });
   return {
     shape: {

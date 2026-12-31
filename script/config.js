@@ -232,6 +232,28 @@ export const PLAYER_VIEW = {
   keepAround: 64, // land this close to the player is always drawn, also where the camera does not look yet
 };
 
+// The sun in the sky. It stands where LIGHT.sun says. radius: degrees, bigger than the real one. Colours are 0-255.
+export const SUN = { radius: 2.4, color: [255, 250, 226], glowColor: [255, 206, 128], glow: 0.26 };
+
+// Ray-traced shadows of people and plants.
+export const SHADOWS = {
+  most: 48, // shapes that can cast one at the same time
+  reach: 130, // metres from the camera
+  block: 0.125, // they are drawn in squares of this size
+  light: 0.66, // how bright the ground in a shadow still is
+};
+
+// Flowing water. Ripples drift along the river, in a few pictures per second.
+export const WATER = {
+  speed: 1.6, // metres per second
+  frames: 12,
+  ripples: [{ size: 4, height: 0.5 }, { size: 1, height: 0.22 }], // metres wide, and how steep
+  reflection: 0.4, // share of the light that is mirrored at a low angle
+};
+
+// Old TV look (V). 0-1 is how dark each part gets.
+export const CRT = { lines: 0.13, mask: 0.05, corners: 0.27, cornersFrom: 0.82, block: 2, steps: 14 };
+
 export const VIEW = {
   fov: 62,
   near: 0.5,

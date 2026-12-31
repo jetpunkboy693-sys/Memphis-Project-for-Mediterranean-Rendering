@@ -1,7 +1,8 @@
 // Plants: palms, tamarisks and bushes. Their shapes are built here from a few numbers, so they take no files.
 // They stand in groves (GROVES in config.js). Each kind has a full shape for close by and a very simple one for far away.
 import * as THREE from 'three';
-import { CHUNK, GROVES, PLANTS } from './config.js';
+import { CHUNK, GROVES, PLANTS, SHADOWS } from './config.js';
+import { CASTER } from './light.js';
 import { makeSolid, toGlsl, WIND_CODE, windTime } from './renderer.js';
 import { lerp, toLinear } from './shorthands.js';
 
@@ -247,7 +248,7 @@ export function createPlants(scene, origin, chunkManager) {
         group.add(mesh);
         return mesh;
       });
-      return { own, meshes, simpleFrom, hiddenFrom };
+      return { kind, own, meshes, simpleFrom, hiddenFrom };
     });
     scene.add(group);
     return { chunk, group, kinds };
@@ -264,22 +265,39 @@ export function createPlants(scene, origin, chunkManager) {
   let lastVersion = -1;
   origin.register(() => last.setX(Infinity));
 
+  /** The simple shapes that rays hit instead of a plant's real triangles.
+   * @param {string} kind @param {{ turn: number, size: number, y: number }} plant @param {number} x @param {number} z local position @returns {import('./light.js').Caster[]} */
+  function toCasters(kind, { turn, size, y }, x, z) {
+    if (kind !== 'palm') {
+      const { height, spread } = PLANTS[/** @type {'tamarisk' | 'bush'} */ (kind)];
+      return [{ kind: CASTER.shrub, a: [x, y + height * size * 0.5, z], b: [0, height * size * 0.52, 0], radius: spread * size * 0.95 }];
+    }
+    const top = [x + Math.cos(turn) * 0.7 * size, y + 7.7 * size, z - Math.sin(turn) * 0.7 * size];
+    return [{ kind: CASTER.crown, a: top, b: [turn, 1.3 * size, 0], radius: 3.2 * size }, { kind: CASTER.limb, a: [x, y - 0.3, z], b: top, radius: 0.21 * size }];
+  }
+  /** Casters of the plants near the camera, nearest first. @type {import('./light.js').Caster[]} */
+  let casters = [];
+
   return {
     groves,
+    getCasters: () => casters,
     /** Puts every plant on the ground, in the shape that fits its distance. @param {THREE.Vector3} eye the camera, local */
     update(eye) {
       const isNewLand = lastVersion !== chunkManager.getVersion();
       if (!isNewLand && last.distanceTo(eye) < 4) return;
       lastVersion = chunkManager.getVersion();
       last.copy(eye);
+      /** @type {{ distance: number, shapes: import('./light.js').Caster[] }[]} */
+      const near = [];
       for (const { group, kinds } of groves) {
-        for (const { own, meshes, simpleFrom, hiddenFrom } of kinds) {
+        for (const { kind, own, meshes, simpleFrom, hiddenFrom } of kinds) {
           const counts = [0, 0];
           for (const plant of own) {
             const [x, z] = [plant.x + group.position.x, plant.z + group.position.z];
             if (isNewLand) plant.y = chunkManager.getGround(x, z)?.height ?? NaN;
             const distance = Math.hypot(x - eye.x, plant.y - eye.y, z - eye.z);
             if (!(distance < hiddenFrom)) continue; // also when its land is still loading
+            if (distance < SHADOWS.reach) near.push({ distance: distance / (kind === 'palm' ? 2 : 1), shapes: toCasters(kind, plant, x, z) }); // big ones first
             const level = distance < simpleFrom ? 0 : 1;
             matrix.makeRotationY(plant.turn).scale(scale.setScalar(plant.size)).setPosition(plant.x, plant.y, plant.z);
             meshes[level].setMatrixAt(counts[level]++, matrix);
@@ -291,6 +309,7 @@ export function createPlants(scene, origin, chunkManager) {
           });
         }
       }
+      casters = near.sort((a, b) => a.distance - b.distance).flatMap(({ shapes }) => shapes);
     },
   };
 }

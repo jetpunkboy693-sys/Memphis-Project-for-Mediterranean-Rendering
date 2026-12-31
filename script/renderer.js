@@ -1,6 +1,7 @@
 // Renderer: the 320 x 240 screen, and what the land looks like.
 import * as THREE from 'three';
-import { BLOT_SEED, BLOTS, CHUNK, GRASS, GROOVES, SCREEN, SHAPE, STRATA, SURFACES, VIEW, WIND } from './config.js';
+import { BLOT_SEED, BLOTS, CHUNK, GRASS, GROOVES, SCREEN, SHAPE, STRATA, SURFACES, VIEW, WATER, WIND } from './config.js';
+import { casterUniforms, haze, RAY_CODE, REFLECTED_COLORS, SKY_CODE } from './light.js';
 import { toLinear } from './shorthands.js';
 
 // ============================================================================
@@ -38,8 +39,9 @@ export function fitPixels(width, height) {
   return { wide: shrunk, high: shrunk };
 }
 
-/** @param {HTMLCanvasElement} canvas @param {THREE.PerspectiveCamera} camera */
-export function createRenderer(canvas, camera) {
+/** @param {HTMLCanvasElement} canvas @param {THREE.PerspectiveCamera} camera
+ * @param {(wide: number, high: number) => void} [onFit] called with the size of a game pixel whenever it changes */
+export function createRenderer(canvas, camera, onFit) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
   renderer.setPixelRatio(1);
   renderer.setSize(SCREEN.width, SCREEN.height, false);
@@ -52,6 +54,7 @@ export function createRenderer(canvas, camera) {
     // The camera follows the real shape of the picture, so the stretching never makes things look fat.
     camera.aspect = (SCREEN.width * wide) / (SCREEN.height * high);
     camera.updateProjectionMatrix();
+    onFit?.(wide, high);
   }
   addEventListener('resize', fitWindow);
   fitWindow();
@@ -299,6 +302,60 @@ const FADE_FRAGMENT = `if (fadeRole != 0) {
   if (showsNew != (fadeRole == 1)) discard;
 }`;
 
+// ----------------------------------------------------------------------------
+// Water: ripples that drift down the river. Two copies of the pattern take turns, each moving a little way and starting over
+// while the other one shows. So it follows every bend and is never torn apart. The water mirrors the sky, the sun, plants and people.
+// ----------------------------------------------------------------------------
+
+const RIPPLE_TIME = 4; // seconds that one copy drifts
+
+const WATER_FRAGMENT = `uniform vec3 haze;
+uniform float windTime;
+varying vec2 vFlow;
+flat varying float vWater;
+${REFLECTED_COLORS}
+// How steep a field of soft random bumps is, as x and z.
+vec2 rippleSlope(vec2 place, float size) {
+  vec2 spot = place / size;
+  ivec2 cell = ivec2(floor(spot)) + vChunk * int(${toGlsl(CHUNK.size)} / size);
+  vec2 t = fract(spot);
+  vec4 bumps;
+  for (int i = 0; i < 4; i++) bumps[i] = float(scramble(uvec2(cell + ivec2(i & 1, i >> 1)), 200u) & 255u) / 255.0;
+  vec2 ease = t * t * (3.0 - 2.0 * t);
+  return 6.0 * t * (1.0 - t) * vec2(mix(bumps.y - bumps.x, bumps.w - bumps.z, ease.y), mix(bumps.z - bumps.x, bumps.w - bumps.y, ease.x));
+}
+vec3 addWater(vec3 color) {
+  float away = length(vAway);
+  float time = floor(windTime * ${toGlsl(WATER.frames)}) / ${toGlsl(WATER.frames * RIPPLE_TIME)};
+  // Ripples grow with distance, like the grass, or they would only flicker there.
+  float grow = exp2(floor(max(0.0, log2(away * ${(PIXEL_ANGLE * 5).toFixed(6)}))));
+  vec2 slope = vec2(0.0);
+  for (int copy = 0; copy < 2; copy++) {
+    float phase = fract(time + 0.5 * float(copy));
+    vec2 place = vPlace.xz - vFlow * ${toGlsl(WATER.speed * RIPPLE_TIME)} * (phase - 0.5) * min(grow, 4.0);
+    place = floor(place * 8.0 / grow) / 8.0 * grow + float(copy) * 16.0 * grow; // small squares
+    float share = 1.0 - abs(2.0 * phase - 1.0);
+    ${WATER.ripples.map(({ size, height }) => `slope += share * ${toGlsl(height)} * rippleSlope(place, ${toGlsl(size)} * grow);`).join('\n    ')}
+  }
+  slope /= 1.0 + away / 500.0;
+  vec3 normal = normalize(vec3(-slope.x, 3.0, -slope.y));
+  vec3 view = normalize(vAway);
+  vec3 ray = reflect(view, normal);
+  ray.y = max(ray.y, 0.01);
+  vec3 seen = min(skyAt(normalize(ray), haze), vec3(1.0));
+  if (away < 160.0) {
+    int hit = hitCaster(vAway + cameraPosition, normalize(ray), false);
+    if (hit >= 0) seen = CASTER_COLORS[hit];
+  }
+  float low = 1.0 - clamp(-dot(view, normal), 0.0, 1.0);
+  color *= 1.0 + 0.35 * dot(normal.xz, SUN.xz); // the sunny side of each ripple
+  return mix(color, seen, 0.05 + ${toGlsl(WATER.reflection)} * low * low * low);
+}`;
+
+/** Shader code of everything that shadows fall on. The spot is in the world's own metres. */
+const SHADOW_FRAGMENT = `${SKY_CODE}\n${RAY_CODE}`;
+const ADD_SHADOW = 'gl_FragColor.rgb *= shadowAt(vAway + cameraPosition);';
+
 /**
  * Ground: one colour per triangle, with rock layers, grooves and blots. Under a shape, the ground is pushed to the very back of the scene:
  * the shape always shows, and if it misses a pixel, that pixel is ground instead of a gap.
@@ -306,34 +363,41 @@ const FADE_FRAGMENT = `if (fadeRole != 0) {
  * @param {number} role one of FADE */
 export const createGroundMaterial = (role) =>
   makeSolid(new THREE.MeshLambertMaterial({ vertexColors: true }), 'ground', {
-    uniforms: { originChunk, fadeProgress, windTime, fadeRole: { value: role } },
+    uniforms: { originChunk, fadeProgress, windTime, ...casterUniforms, fadeRole: { value: role } },
     vertex: {
       common: `${BLOTS_VERTEX.common}\nattribute float inside;\nattribute vec4 marks;\nvarying float vInside;\nflat varying vec4 vMarks;`,
       begin_vertex: `${BLOTS_VERTEX.begin_vertex}\nvInside = inside;\nvMarks = marks;`,
     },
     fragment: {
-      common: `${FADE_COMMON}\n${BLOTS_FRAGMENT}\n${ROCK_FRAGMENT}\n${GRASS_FRAGMENT}\nvarying float vInside;`,
+      common: `${FADE_COMMON}\n${BLOTS_FRAGMENT}\n${ROCK_FRAGMENT}\n${GRASS_FRAGMENT}\n${SHADOW_FRAGMENT}\nvarying float vInside;`,
+      opaque_fragment: ADD_SHADOW,
       color_fragment: 'diffuseColor.rgb = addGrass(addAllBlots(addRock(diffuseColor.rgb), 1.0));',
       clipping_planes_fragment: `${FADE_FRAGMENT}\ngl_FragDepth = vInside > ${SHAPE.rimOverlap.toFixed(2)} ? 0.999999 : gl_FragCoord.z;`,
     },
   });
 
+const WATER_SURFACE = SURFACES.findIndex(({ name }) => name === 'water');
+
 /** Shapes: strips that each have one of the SURFACES. @param {number} role one of FADE */
 export const createShapeMaterial = (role) =>
   makeSolid(new THREE.MeshLambertMaterial(), 'shape', {
     solid: ['normal'], // fog stays smooth: shape triangles can be wide enough for steps to show
-    uniforms: { originChunk, fadeProgress, fadeRole: { value: role } },
+    uniforms: { originChunk, fadeProgress, windTime, haze, ...casterUniforms, fadeRole: { value: role } },
     vertex: {
       common: `${BLOTS_VERTEX.common}
 attribute float surface;
+attribute vec2 flow;
+varying vec2 vFlow;
+flat varying float vWater;
 flat varying vec4 vSurface;
 const vec4 SURFACES[${SURFACES.length}] = vec4[](${SURFACES.map(({ color, stretch }) => `vec4(${[...toLinear(color), stretch].map(toGlsl)})`)});`,
-      begin_vertex: `${BLOTS_VERTEX.begin_vertex}\nvSurface = SURFACES[int(surface)];`,
+      begin_vertex: `${BLOTS_VERTEX.begin_vertex}\nvSurface = SURFACES[int(surface)];\nvFlow = flow;\nvWater = float(int(surface) == ${WATER_SURFACE});`,
       // Same place on screen, slightly nearer, so rough distant ground never pokes through.
       project_vertex: `gl_Position = projectionMatrix * vec4(mvPosition.xyz * ${(1 - SHAPE.depthPull).toFixed(4)}, 1.0);`,
     },
     fragment: {
-      common: `${FADE_COMMON}\n${BLOTS_FRAGMENT}\nflat varying vec4 vSurface;`,
+      common: `${FADE_COMMON}\n${BLOTS_FRAGMENT}\n${SHADOW_FRAGMENT}\n${WATER_FRAGMENT}\nflat varying vec4 vSurface;`,
+      opaque_fragment: `if (vWater > 0.5) gl_FragColor.rgb = addWater(gl_FragColor.rgb);\n${ADD_SHADOW}`,
       clipping_planes_fragment: FADE_FRAGMENT,
       color_fragment: 'diffuseColor.rgb *= addAllBlots(vSurface.rgb, vSurface.a);',
     },

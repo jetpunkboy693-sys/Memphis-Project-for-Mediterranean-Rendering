@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { listStyles, makeCharacter, randomLook } from '../script/characterMaker.js';
-import { GROVES, PLAYER_LOOK } from '../script/config.js';
+import { GROVES, PLAYER_LOOK, SHADOWS } from '../script/config.js';
+import { CASTER, casterUniforms, setCasters } from '../script/light.js';
 import { placeGrove } from '../script/plants.js';
-import { poseModel, readModel } from '../script/playerModel.js';
+import { createPerson, poseModel, readModel } from '../script/playerModel.js';
 import { createRandom } from '../script/scatter.js';
 
 const file = await readFile(new URL('../assets/models/player.model', import.meta.url));
@@ -107,4 +108,16 @@ test('a grove is the same every time, and its plants leave each other room', () 
     assert.ok(plants.every(({ x, z }) => Math.hypot(x, z) <= grove.radius));
     plants.forEach((a, i) => plants.slice(i + 1).forEach((b) => assert.ok(Math.hypot(a.x - b.x, a.z - b.z) > 1.7)));
   }
+});
+
+test('a person casts a shadow from every limb, and the list for the graphics card never overflows', () => {
+  const caster = { kind: CASTER.limb, a: [0, 0, 0], b: [0, 1, 0], radius: 0.1 };
+  setCasters([[caster], Array(200).fill(caster)]);
+  assert.equal(casterUniforms.casterCount.value, SHADOWS.most);
+  const person = createPerson(model, PLAYER_LOOK);
+  person.mesh.position.set(100, 40, -20);
+  person.update({ x: 0, z: 0 }, true, 1);
+  const limbs = person.getCasters();
+  assert.equal(limbs.length, 11);
+  for (const { a, b } of limbs) for (const [x, y, z] of [a, b]) assert.ok(Math.abs(x - 100) < 0.7 && y > 39.9 && y < 42 && Math.abs(z + 20) < 0.7, `${[x, y, z]}`);
 });

@@ -4,6 +4,8 @@ import modelUrl from '../assets/models/player.model?url';
 import terrainUrl from '../assets/terrain/terrain.bin?url';
 import { createAtmosphere } from './atmosphere.js';
 import { LIGHT, PLACES, VIEW } from './config.js';
+import { createCrt } from './crt.js';
+import { setCasters } from './light.js';
 import { createGroundCover } from './grass.js';
 import { createPlants } from './plants.js';
 import { createPlayer } from './player.js';
@@ -33,7 +35,7 @@ async function startGame() {
 
   // --- Systems ---
   const canvas = /** @type {HTMLCanvasElement} */ (document.querySelector('#game'));
-  const renderer = createRenderer(canvas, camera);
+  const renderer = createRenderer(canvas, camera, createCrt(canvas).fit);
   const origin = createWorldOrigin();
   const chunkManager = createChunkManager(scene, origin, new Uint8Array(terrainFile), showError);
   const player = createPlayer(canvas, origin, chunkManager.getGround);
@@ -55,6 +57,7 @@ async function startGame() {
     windTime.value += seconds;
     groundCover.update(camera.position);
     plants.update(camera.position);
+    setCasters([playerCamera.getCasters(), plants.getCasters()]);
     atmosphere.update(origin.toWorld(player.position));
     renderer.render(scene, camera);
     debugPanel?.update(seconds);

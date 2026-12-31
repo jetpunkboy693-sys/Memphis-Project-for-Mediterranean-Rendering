@@ -258,7 +258,7 @@ export function traceRims(shapes) {
 // ============================================================================
 
 /** surface holds the number of each vertex's surface, from SURFACES.
- * @typedef {{ positions: Float32Array, normals: Float32Array, surface: Float32Array, strips: number, steps: number,
+ * @typedef {{ positions: Float32Array, normals: Float32Array, surface: Float32Array, flow: Float32Array, strips: number, steps: number,
  *   centre: number[], radius: number }} PartShape */
 
 // Vertices sit on a 1/64 m grid. Graphics cards hold those numbers exactly, so parts in
@@ -279,6 +279,7 @@ export function buildPartShape({ style }, part, chunkX, chunkZ, isFull = true) {
   const positions = new Float32Array(count * 3);
   const normals = new Float32Array(count * 3);
   const surface = new Float32Array(count);
+  const flow = new Float32Array(count * 2); // direction of travel, for water
   let at = 0;
   for (const station of stations) {
     const section = edges.map(([across, height]) => [across * station.width, station.y + height * station.depth]);
@@ -298,11 +299,13 @@ export function buildPartShape({ style }, part, chunkX, chunkZ, isFull = true) {
         positions[at + 2] = snap(station.z + station.rightZ * across) - chunkZ * CHUNK.size;
         normal.forEach((value, axis) => (normals[at + axis] = value / length));
         surface[at / 3] = textures[strip];
+        flow[(at / 3) * 2] = station.rightZ;
+        flow[(at / 3) * 2 + 1] = -station.rightX;
         at += 3;
       }
     }
   }
-  return { positions, normals, surface, strips, steps: stations.length - 1, ...measureBall(positions) };
+  return { positions, normals, surface, flow, strips, steps: stations.length - 1, ...measureBall(positions) };
 }
 
 /** @param {Float32Array} positions */
