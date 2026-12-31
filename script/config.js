@@ -62,7 +62,7 @@ export const ROCK = {
 };
 
 // Strata: rock layers, bottom to top, then repeating. Hard layers (hardness near 1) stand as small cliffs.
-// shade makes a layer lighter or darker.
+// shade makes a layer lighter or darker. Their colours are drawn by the graphics card, so they stay sharp on wide triangles.
 export const STRATA = {
   layers: [
     { thickness: 14, hardness: 0.2, shade: 0.92 },
@@ -75,7 +75,16 @@ export const STRATA = {
   ],
   drift: 24, // metres the layers rise and sink across the land
   driftScale: 3000,
+  seam: { height: 1, shade: 0.8 }, // the dark line at the foot of each layer, in metres
+  beds: { height: 2, amount: 0.07 }, // thin beds inside a layer, each a little lighter or darker
 };
+
+// Grooves: streaks that run straight down steep rock, as if water had washed it. One entry per size, in metres.
+// width must divide the chunk size evenly. amount: share of the rock that has a streak, 0-1. length: how far one runs down.
+export const GROOVES = [
+  { width: 8, length: 64, amount: 0.4, dark: 0.88, light: 1.06 },
+  { width: 2, length: 32, amount: 0.45, dark: 0.82, light: 1.08 },
+];
 
 export const SHAPE = {
   partSteps: 16, // a part is this many steps long; must divide evenly by every stride above
@@ -134,6 +143,16 @@ export const VIEW = {
   fov: 62,
   near: 0.5,
   far: 2000, // must stay below chunk size minus swapMargin, or the edge shows
-  fogNear: 1100,
-  skyColor: 0xa9cad8,
 };
+
+// Haze. Colours are 0-255. Every region can have its own: inside its radius the haze has that colour, and over the next
+// `blend` metres it turns back into the base colour. near: metres where haze starts. It always ends at VIEW.far.
+// Example region: { name: 'delta', x: 0, z: -90000, radius: 20000, blend: 8000, color: [150, 170, 160], near: 1500 }
+/** @typedef {{ name: string, x: number, z: number, radius: number, blend: number, color: number[], near: number }} FogRegion */
+export const FOG = {
+  base: { color: [186, 150, 110], near: 1100 },
+  /** @type {FogRegion[]} */
+  regions: [],
+};
+// The sky is haze at the horizon and turns into its own colour at this height: 0 = the horizon, 1 = straight up.
+export const SKY = { color: [169, 202, 216], clearFrom: 0.3 };
