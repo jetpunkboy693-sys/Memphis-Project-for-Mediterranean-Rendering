@@ -253,6 +253,12 @@ export const PLACES = [
   { name: 'Saqqara plateau', x: -2650, z: -2600, y: 128, yaw: 1.06, pitch: -0.2 },
   { name: 'Memphis', x: 250, z: 200, y: 118, yaw: 1.1, pitch: -0.3 },
   { name: 'Nile', x: 3650, z: 750, y: 75, yaw: -0.5, pitch: -0.25 },
+  { name: 'River bank, from the water', x: 3900, z: 400, y: 20, yaw: 0.6, pitch: -0.03 },
+  { name: 'Island in the Nile', x: 2850, z: -6650, y: 150, yaw: 0, pitch: -0.3 },
+  { name: 'Fork of the Nile, north', x: -1700, z: -13400, y: 200, yaw: -0.2, pitch: -0.3 },
+  { name: 'Nile, far south', x: 2300, z: 15500, y: 130, yaw: 0, pitch: -0.25 },
+  { name: 'Edge of the desert', x: -2690, z: -2000, y: 32, yaw: 1.0, pitch: -0.1 },
+  { name: 'Eastern desert', x: 11000, z: 3000, y: 420, yaw: -1.2, pitch: -0.15 },
   { name: 'Giza plateau', x: -10600, z: -14650, y: 173, yaw: 1.17, pitch: -0.2 },
   { name: 'Tallest mountain', x: 5850, z: -9350, y: 318, yaw: -0.84, pitch: -0.12 },
   { name: 'Muqattam cliffs', x: 5900, z: -8500, y: 328, yaw: -0.8, pitch: -0.12 },
@@ -314,9 +320,13 @@ export const PHYSICS = {
 
 // Sounds. Loudness of each from 0 to 1; sounds.js makes them.
 export const SOUNDS = {
-  volume: 0.9, wind: 0.2, leaves: 0.2, river: 0.55, sand: 0.22, steps: 0.6,
+  volume: 0.9, wind: 0.2, leaves: 0.2, river: 0.55, sand: 0.22, steps: 0.24,
   loop: 9, // seconds until a sound starts over, about. Each has its own length, so they never repeat together
-  versions: 5, // of every footstep
+  versions: 3, // of every footstep. Each one played also gets its own pitch, brightness and loudness, which costs nothing
+  pitch: 0.13, // how much higher or lower a footstep can sound, as a share
+  // As rough as sound chips of the time: fewer samples per second, and each rounded to so many bits.
+  rate: 11025,
+  bits: 7,
   stride: [0.875, 1.8], // metres per step, walking and running: the same as in the animations
 };
 

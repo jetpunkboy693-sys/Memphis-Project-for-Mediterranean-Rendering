@@ -63,14 +63,17 @@ export async function createDebugPanel({ scene, renderer, atmosphere, chunkManag
   gui.add(switches, 'detailColors').name('colour by detail').onChange((/** @type {boolean} */ on) =>
     chunkManager.materials.forEach((/** @type {THREE.MeshLambertMaterial[]} */ pair, /** @type {number} */ level) =>
       pair.forEach((material) => material.color.set(on ? DETAIL_TINTS[level] : 0xffffff))));
-  const places = gui.addFolder('Go to');
-  for (const place of PLACES) {
-    places.add({ go: () => {
-      player.walking = false; // the views are from the air
-      player.setPhysics(false);
-      player.goTo(place);
-    } }, 'go').name(place.name);
-  }
+  const CHOOSE = 'choose a place';
+  const goTo = { place: CHOOSE };
+  const places = gui.add(goTo, 'place', [CHOOSE, ...PLACES.map(({ name }) => name)]).name('go to').onChange((/** @type {string} */ name) => {
+    const place = PLACES.find((other) => other.name === name);
+    if (!place) return;
+    player.walking = false; // the views are from the air
+    player.setPhysics(false);
+    player.goTo(place);
+    places.setValue(CHOOSE); // so the same place can be chosen again
+    /** @type {HTMLElement | null} */ (document.activeElement)?.blur(); // or the movement keys would go through the list
+  });
 
   // --- The player's look ---
   const { model, person } = playerCamera;

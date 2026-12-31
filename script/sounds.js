@@ -4,7 +4,7 @@
 import { SOUNDS } from './config.js';
 import { clamp, createRandom, lerp } from './shorthands.js';
 
-export const SAMPLE_RATE = 22050; // per second; half of a CD's, as many PS1 games had
+export const SAMPLE_RATE = SOUNDS.rate;
 
 // ============================================================================
 // MAKING SOUND
@@ -61,11 +61,12 @@ function addBubbles(sound, count, low, high, when, random, wraps) {
 /** Grains that crack at random moments: 0 between them. @param {number} count @param {number} perSecond @param {Random} random */
 function makeGrains(count, perSecond, random) {
   const out = new Float32Array(count);
+  const fade = Math.exp(-333 / SAMPLE_RATE); // each crack is over after a few milliseconds
   let ring = 0;
   for (let i = 0; i < count; i++) {
     if (random() < perSecond / SAMPLE_RATE) ring += random() ** 2;
     out[i] = ring;
-    ring *= 0.985;
+    ring *= fade;
   }
   return out;
 }
@@ -169,13 +170,19 @@ const LOOPS = {
   },
 };
 
+/** Rounds every sample to a few steps, like the sound chips of the time. @param {Float32Array} sound */
+function crush(sound) {
+  const steps = 2 ** (SOUNDS.bits - 1);
+  return sound.map((value) => Math.round(value * steps) / steps);
+}
+
 /** One sound by name. @param {'step' | 'loop'} kind @param {string} name @param {number} seed another one gives another version */
 export function makeSound(kind, name, seed) {
   const random = createRandom(seed * 7919 + name.length * 31 + name.charCodeAt(0));
-  if (kind === 'loop') return LOOPS[name](random);
+  if (kind === 'loop') return crush(LOOPS[name](random));
   const sound = level(STEPS[name](random), 0.09);
   const end = toCount(0.03); // no click at the end
-  return sound.map((value, i) => clamp(value, -0.95, 0.95) * Math.min(1, (sound.length - i) / end));
+  return crush(sound.map((value, i) => clamp(value, -0.95, 0.95) * Math.min(1, (sound.length - i) / end)));
 }
 export const STEP_NAMES = Object.keys(STEPS);
 export const LOOP_NAMES = Object.keys(LOOPS);
@@ -255,12 +262,17 @@ export function createSounds() {
     lastStep = version;
     const source = audio.createBufferSource();
     source.buffer = versions[version];
-    source.playbackRate.value = lerp(0.9, 1.1, Math.random()) * (speed > 4 ? 1.12 : 1);
+    // Three things change a little with every step, so no two sound alike: pitch, brightness and loudness.
+    source.playbackRate.value = (1 + (Math.random() * 2 - 1) * SOUNDS.pitch) * (speed > 4 ? 1.1 : 1) * (foot > 0 ? 1.03 : 0.97);
+    const tone = audio.createBiquadFilter();
+    tone.type = 'lowpass';
+    tone.Q.value = 0.3;
+    tone.frequency.value = lerp(1800, 5500, Math.random());
     const gain = audio.createGain();
-    gain.gain.value = SOUNDS.steps * lerp(0.75, 1, Math.random()) * clamp(0.6 + speed * 0.09, 0, 1.25);
+    gain.gain.value = SOUNDS.steps * lerp(0.6, 1, Math.random()) * clamp(0.6 + speed * 0.09, 0, 1.25);
     const side = audio.createStereoPanner();
     side.pan.value = (foot = -foot) * 0.16;
-    source.connect(gain).connect(side).connect(master);
+    source.connect(tone).connect(gain).connect(side).connect(master);
     source.start();
   }
 
