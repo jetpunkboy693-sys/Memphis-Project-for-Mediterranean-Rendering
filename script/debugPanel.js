@@ -52,6 +52,7 @@ export async function createDebugPanel({ scene, renderer, chunkManager, origin, 
     detailColors: false,
   };
   gui.add(player, 'walking').name('walk (F)').listen();
+  gui.add(player, 'physics').name('physics (P)').listen().onChange(player.setPhysics);
   gui.add(switches, 'curves').name('show curves + points').onChange((/** @type {boolean} */ on) => {
     overlay.visible = on;
     drawOverlay();
@@ -64,6 +65,7 @@ export async function createDebugPanel({ scene, renderer, chunkManager, origin, 
   for (const place of PLACES) {
     places.add({ go: () => {
       player.walking = false; // the views are from the air
+      player.setPhysics(false);
       player.goTo(place);
     } }, 'go').name(place.name);
   }

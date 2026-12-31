@@ -336,10 +336,10 @@ export function buildPartIndex(strips, stride) {
   return Uint16Array.from(index);
 }
 
-/** Height of a part at a spot, or null when the spot is not on it.
+/** A part's triangle at a spot, as in readTileGround, or null when the spot is not on it.
  * @param {ArrayLike<number>} positions @param {ArrayLike<number>} index full-detail triangles
  * @param {number} x @param {number} z chunk position */
-export function readPartHeight(positions, index, x, z) {
+export function readPartGround(positions, index, x, z) {
   for (let i = 0; i < index.length; i += 3) {
     const [a, b, c] = [index[i] * 3, index[i + 1] * 3, index[i + 2] * 3];
     const bx = positions[b] - positions[a];
@@ -353,7 +353,8 @@ export function readPartHeight(positions, index, x, z) {
     const u = (px * cz - cx * pz) / area;
     const v = (bx * pz - px * bz) / area;
     if (u < 0 || v < 0 || u + v > 1) continue;
-    return positions[a + 1] + u * (positions[b + 1] - positions[a + 1]) + v * (positions[c + 1] - positions[a + 1]);
+    const [riseB, riseC] = [positions[b + 1] - positions[a + 1], positions[c + 1] - positions[a + 1]];
+    return { height: positions[a + 1] + u * riseB + v * riseC, slopeX: (riseB * cz - riseC * bz) / area, slopeZ: (riseC * bx - riseB * cx) / area };
   }
   return null;
 }
@@ -1182,17 +1183,18 @@ const slideTo = (step, stride) =>
   (step < TILE_QUADS / 2 ? Math.ceil(step / stride - 0.5) : Math.floor(step / stride + 0.5)) * stride;
 
 /**
- * Height of the full-detail triangle at a spot, so the camera never dips under the ground it sees.
+ * The full-detail triangle at a spot: its height there, and how much it climbs per metre east and south.
+ * So the camera never dips under the ground it sees, and physics knows how steep it is.
  * @param {ArrayLike<number>} positions of one tile @param {number} finest its first detail level
  * @param {number} x @param {number} z metres from the tile's north-west corner
  */
-export function readTileHeight(positions, finest, x, z) {
+export function readTileGround(positions, finest, x, z) {
   const { step, side } = TILE_LAYOUTS[finest];
   const last = side - 2;
   const column = clamp(Math.floor(x / (CHUNK.vertexSpacing * step)), 0, last);
   const row = clamp(Math.floor(z / (CHUNK.vertexSpacing * step)), 0, last);
   // Corners are nudged by less than one square, so the triangle belongs to this square or one right beside it.
-  let best = 0;
+  let best = { height: 0, slopeX: 0, slopeZ: 0 };
   let closest = -Infinity;
   for (let squareZ = Math.max(0, row - 1); squareZ <= Math.min(last, row + 1); squareZ++) {
     for (let squareX = Math.max(0, column - 1); squareX <= Math.min(last, column + 1); squareX++) {
@@ -1209,7 +1211,12 @@ export function readTileHeight(positions, finest, x, z) {
         const within = Math.min(shareB, shareC, 1 - shareB - shareC);
         if (within <= closest) continue;
         closest = within;
-        best = positions[own + 1] * (1 - shareB - shareC) + positions[b + 1] * shareB + positions[c + 1] * shareC;
+        const [riseB, riseC] = [positions[b + 1] - positions[own + 1], positions[c + 1] - positions[own + 1]];
+        best = {
+          height: positions[own + 1] + riseB * shareB + riseC * shareC,
+          slopeX: (riseB * cz - riseC * bz) / area,
+          slopeZ: (riseC * bx - riseB * cx) / area,
+        };
       }
     }
   }

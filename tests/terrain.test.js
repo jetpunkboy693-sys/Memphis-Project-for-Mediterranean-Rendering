@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DETAIL_LEVELS, PROFILES, TERRAIN } from '../script/config.js';
-import { buildChunkShape, buildCurves, buildTileIndex, createTerrainSampler, loadTerrain, readTileHeight, sampleLink, TILE_QUADS, TILE_SIZE } from '../script/proceduralGenerator.js';
+import { buildChunkShape, buildCurves, buildTileIndex, createTerrainSampler, loadTerrain, readTileGround, sampleLink, TILE_QUADS, TILE_SIZE } from '../script/proceduralGenerator.js';
 import { linkTo, openTerrain, REGION_SIZE } from '../script/terrainDecompresser.js';
 import { joinSources, packTerrain, readSource } from '../tools/compilePoints.js';
 
@@ -263,7 +263,7 @@ test('camera ground height matches the drawn triangles', async () => {
       // Three spots inside each triangle, near its corners.
       for (const shares of [[0.8, 0.1, 0.1], [0.1, 0.8, 0.1], [0.3, 0.3, 0.4]]) {
         const [x, y, z] = [0, 1, 2].map((axis) => shares.reduce((sum, share, corner) => sum + share * positions[index[i + corner] * 3 + axis], 0));
-        const found = readTileHeight(positions, finest, x - positions[0], z - positions[2]);
+        const found = readTileGround(positions, finest, x - positions[0], z - positions[2]).height;
         assert.ok(Math.abs(found - y) < 1e-2, `${found} vs ${y}`);
       }
     }

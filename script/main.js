@@ -29,7 +29,7 @@ async function startGame() {
   const renderer = createRenderer(canvas, camera);
   const origin = createWorldOrigin();
   const chunkManager = createChunkManager(scene, origin, terrainFile, showError);
-  const player = createPlayer(camera, canvas, origin, chunkManager.getGroundHeight);
+  const player = createPlayer(camera, canvas, origin, chunkManager.getGround);
   player.goTo(PLACES[0]);
   const debugPanel = import.meta.env.DEV ? await startDebugging() : null; // left out of the finished build
 

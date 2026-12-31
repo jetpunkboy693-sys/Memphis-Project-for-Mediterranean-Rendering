@@ -142,6 +142,20 @@ export const LIGHT = {
   sky: { color: 0xe4f4ff, ground: 0xf0dcc0, strength: 1.5 },
 };
 
+// The second player mode (P). Metres, seconds and degrees.
+export const PHYSICS = {
+  gravity: 9.81,
+  jumpSpeed: 5, // reaches about 1.3 m
+  steepestWalk: 45, // polygons steeper than this cannot be climbed, and the player slides down them
+  slideFriction: 0.35,
+  fastestSlide: 30,
+  fastestFall: 90,
+  grip: 12, // how quickly the player gets up to speed on the ground, and in the air
+  airControl: 1.5,
+  stepDown: 0.6, // a drop bigger than this is a fall
+  step: 1 / 60,
+};
+
 export const VIEW = {
   fov: 62,
   near: 0.5,

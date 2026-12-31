@@ -1,7 +1,7 @@
 // Chunk manager: keeps the land around the player loaded, at the right detail, in the right place.
 import * as THREE from 'three';
 import { CHUNK, DETAIL_FADE, DETAIL_LEVELS, DETAIL_MARGIN } from './config.js';
-import { buildPartIndex, buildTileIndex, readPartHeight, readTileHeight, TILE_SIZE } from './proceduralGenerator.js';
+import { buildPartIndex, buildTileIndex, readPartGround, readTileGround, TILE_SIZE } from './proceduralGenerator.js';
 import { createGroundMaterial, createShapeMaterial, FADE, fadeProgress, originChunk } from './renderer.js';
 import { distToSquare, gridKey } from './shorthands.js';
 
@@ -213,8 +213,8 @@ function createGroundTiles(looks, fader) {
       bordersChanged = false;
     },
 
-    /** Height of the ground, or null while that tile loads. @param {{ x: number, z: number }} spot world position */
-    getHeight({ x, z }) {
+    /** The ground triangle at a spot, or null while that tile loads. @param {{ x: number, z: number }} spot world position */
+    getGround({ x, z }) {
       const cornerX = x + CHUNK.size / 2;
       const cornerZ = z + CHUNK.size / 2;
       const tileX = Math.floor(cornerX / TILE_SIZE);
@@ -222,7 +222,7 @@ function createGroundTiles(looks, fader) {
       const tile = tiles.get(gridKey(tileX, tileZ));
       if (!tile) return null;
       const { array } = tile.mesh.geometry.attributes.position;
-      return readTileHeight(array, tile.finest, cornerX - tileX * TILE_SIZE, cornerZ - tileZ * TILE_SIZE);
+      return readTileGround(array, tile.finest, cornerX - tileX * TILE_SIZE, cornerZ - tileZ * TILE_SIZE);
     },
 
     /** Makes three.js rebuild its wires. */
@@ -287,13 +287,13 @@ function createShapeParts(looks, fader) {
       }
     },
 
-    /** Height of a shape at a spot, or null when no shape is there. @param {{ x: number, z: number }} spot local position */
-    getHeight(spot) {
+    /** A shape's triangle at a spot, or null when no shape is there. @param {{ x: number, z: number }} spot local position */
+    getGround(spot) {
       for (const part of parts) {
         const { x, z, distance } = seeFrom(part, spot);
         if (distance > part.radius) continue;
-        const height = readPartHeight(part.mesh.geometry.attributes.position.array, getPartTriangles(part.strips, 1).array, x, z);
-        if (height !== null) return height;
+        const ground = readPartGround(part.mesh.geometry.attributes.position.array, getPartTriangles(part.strips, 1).array, x, z);
+        if (ground) return ground;
       }
       return null;
     },
@@ -460,8 +460,8 @@ export function createChunkManager(scene, origin, terrainFile, onError) {
     /** Milliseconds the worker spent on the last full chunk. */
     getBuildTime: () => buildTime,
 
-    /** Height of whatever is underfoot, or null while that chunk loads. @param {number} x @param {number} z local position */
-    getGroundHeight: (x, z) => shapeParts.getHeight({ x, z }) ?? groundTiles.getHeight(origin.toWorld({ x, z })),
+    /** The triangle underfoot, or null while that chunk loads. @param {number} x @param {number} z local position */
+    getGround: (x, z) => shapeParts.getGround({ x, z }) ?? groundTiles.getGround(origin.toWorld({ x, z })),
 
     /** Ground and shape materials of each detail level. */
     materials: DETAIL_LEVELS.map((_, level) => [...Object.values(groundLooks[level]), ...Object.values(shapeLooks[level])]),

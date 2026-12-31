@@ -1,10 +1,11 @@
-// Player: a free camera for now. Fly around, or walk on the ground.
+// Player: input and movement. Fly around, walk on the ground, or switch physics on (see playerPhysics.js).
 import * as THREE from 'three';
 import { CHUNK } from './config.js';
+import { createPlayerPhysics } from './playerPhysics.js';
 import { clamp, lerp } from './shorthands.js';
 
 // Metres, and metres per second. The player is a person of about 2 m, so the land feels as big as it is.
-const EYE_HEIGHT = 1.85;
+export const EYE_HEIGHT = 1.85;
 const WALK_SPEED = 2.5;
 const RUN_SPEED = 6;
 const FLY_SPEED = 200;
@@ -16,17 +17,21 @@ const LOOK_SPEED = 0.0022;
 /**
  * @param {THREE.PerspectiveCamera} camera @param {HTMLElement} canvas
  * @param {ReturnType<typeof import('./worldOrigin.js').createWorldOrigin>} origin
- * @param {(x: number, z: number) => number | null} getGroundHeight local position in, height out
+ * @param {(x: number, z: number) => import('./playerPhysics.js').Ground | null} getGround local position in; null while that land is loading
  */
-export function createPlayer(camera, canvas, origin, getGroundHeight) {
+export function createPlayer(camera, canvas, origin, getGround) {
   const keys = new Set();
-  const player = { position: camera.position, yaw: 0, pitch: -0.12, walking: false, update, goTo };
+  /** position is where the eyes are. */
+  const player = { position: camera.position, yaw: 0, pitch: -0.12, walking: false, physics: false, update, goTo, setPhysics };
+  const physics = createPlayerPhysics(getGround);
   camera.rotation.order = 'YXZ';
   origin.trackObject(camera);
 
   // --- Input ---
   addEventListener('keydown', (event) => {
-    if (event.code === 'KeyF' && !event.repeat) player.walking = !player.walking;
+    if (event.code === 'KeyF' && !event.repeat && !player.physics) player.walking = !player.walking;
+    if (event.code === 'KeyP' && !event.repeat) setPhysics(!player.physics);
+    if (event.code === 'Space') event.preventDefault(); // or it would press the last button clicked
     keys.add(event.code);
   });
   addEventListener('keyup', (event) => keys.delete(event.code));
@@ -41,26 +46,44 @@ export function createPlayer(camera, canvas, origin, getGroundHeight) {
   const axis = (/** @type {string} */ plus, /** @type {string} */ minus) => Number(keys.has(plus)) - Number(keys.has(minus));
   const step = new THREE.Vector3();
 
+  /** Switches gravity, jumping and steep slopes on or off. @param {boolean} on */
+  function setPhysics(on) {
+    player.physics = on;
+    physics.reset();
+  }
+
+  /** Share of the walking speed that is left when going uphill. @param {number} climb metres up per metre ahead */
+  const slowUphill = (climb) => Math.max(SLOWEST_CLIMB, Math.exp(-CLIMB_EFFORT * Math.max(0, climb)));
+
   /** @param {number} seconds since the last frame */
   function update(seconds) {
     camera.rotation.set(player.pitch, player.yaw, 0);
     const isFast = keys.has('ShiftLeft');
-    let speed = player.walking ? (isFast ? RUN_SPEED : WALK_SPEED) : isFast ? FAST_FLY_SPEED : FLY_SPEED;
+    const onFoot = player.walking || player.physics;
+    let speed = onFoot ? (isFast ? RUN_SPEED : WALK_SPEED) : isFast ? FAST_FLY_SPEED : FLY_SPEED;
     step.set(axis('KeyD', 'KeyA'), 0, axis('KeyS', 'KeyW'));
-    if (player.walking) step.applyAxisAngle(THREE.Object3D.DEFAULT_UP, player.yaw);
+    if (onFoot) step.applyAxisAngle(THREE.Object3D.DEFAULT_UP, player.yaw);
     else step.applyEuler(camera.rotation).add({ x: 0, y: axis('KeyE', 'KeyQ'), z: 0 });
     if (step.lengthSq() > 1) step.normalize();
+    if (player.physics) {
+      const under = getGround(camera.position.x, camera.position.z);
+      if (under && physics.isOnGround()) speed *= slowUphill(step.x * under.slopeX + step.z * under.slopeZ);
+      camera.position.y -= EYE_HEIGHT;
+      physics.update(camera.position, step.multiplyScalar(speed), keys.has('Space'), seconds);
+      camera.position.y += EYE_HEIGHT;
+      return;
+    }
     if (player.walking && step.lengthSq()) {
       const { x, z } = camera.position;
-      const here = getGroundHeight(x, z);
-      const ahead = getGroundHeight(x + step.x, z + step.z);
-      if (here !== null && ahead !== null) speed *= Math.max(SLOWEST_CLIMB, Math.exp(-CLIMB_EFFORT * Math.max(0, ahead - here)));
+      const here = getGround(x, z);
+      const ahead = getGround(x + step.x, z + step.z);
+      if (here && ahead) speed *= slowUphill(ahead.height - here.height);
     }
     camera.position.addScaledVector(step, speed * seconds);
 
-    const ground = getGroundHeight(camera.position.x, camera.position.z);
-    if (ground === null) return; // that chunk is still loading
-    const floor = ground + EYE_HEIGHT;
+    const ground = getGround(camera.position.x, camera.position.z);
+    if (!ground) return; // that chunk is still loading
+    const floor = ground.height + EYE_HEIGHT;
     if (player.walking) camera.position.y = lerp(camera.position.y, floor, 1 - Math.exp(-14 * seconds));
     camera.position.y = Math.max(camera.position.y, floor);
   }
@@ -71,6 +94,7 @@ export function createPlayer(camera, canvas, origin, getGroundHeight) {
     origin.moveTo(chunkX, chunkZ);
     camera.position.set(x - chunkX * CHUNK.size, y, z - chunkZ * CHUNK.size);
     Object.assign(player, { yaw, pitch });
+    physics.reset();
   }
   return player;
 }
