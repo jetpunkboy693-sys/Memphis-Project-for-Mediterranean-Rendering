@@ -110,6 +110,14 @@ test('blobs shrink towards the desert, and grass is gone at the border', async (
   console.log(`neighbours of the same kind within 25 m: ${edge.toFixed(1)} at the edge, ${inland.toFixed(1)} inland`);
 });
 
+test('towns in the survey leave no little deserts in the fields', async () => {
+  for (const [x, z] of [[2552, -692], [-136, 4684], [2744, 7628], [1528, -5364], [760, -7412]]) {
+    await terrain.prepare(x, z, 300);
+    const { greens } = terrain.sampler.sampleGrid({ side: 9, spacing: 64, startX: x - 256, startZ: z - 256 }, 'far');
+    assert.ok(greens.every((metres) => metres > 0), `desert in the fields at ${x}, ${z}`);
+  }
+});
+
 test('two workers that load different places agree on their shared border', async () => {
   const other = await loadTerrain(file);
   await buildChunkShape(other, 3, -4); // give it a different history
