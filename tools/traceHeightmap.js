@@ -473,8 +473,35 @@ function spacePoints({ spots, closed }) {
 // Chooses what the land looks like from its height and steepness.
 // ============================================================================
 
+const FIELDS = { highest: 25, narrowest: 5 }; // metres, and pixels to each side (about 150 m)
+
+/** Marks the valley floor, where the Nile brought water and mud: low land that is broad and joined to Memphis.
+ * Hollows in the desert and narrow wadis can be just as low, but nothing grows there. @param {Sheet} land @returns {Sheet} 1 = valley floor */
+function findValley(land) {
+  const { width, height } = land;
+  const low = mapSheet(land, (value) => Number(value < FIELDS.highest));
+  const core = slide(low, FIELDS.narrowest, lowest).values; // only its broad parts are left
+  const joined = new Float32Array(core.length);
+  const start = toPixel(0, 0);
+  const queue = [Math.round(start.row) * width + Math.round(start.column)];
+  if (!core[queue[0]]) throw new Error('Memphis is not on the valley floor');
+  joined[queue[0]] = 1;
+  for (let spot = queue.pop(); spot !== undefined; spot = queue.pop()) {
+    const column = spot % width;
+    for (const [next, isInside] of /** @type {[number, boolean][]} */ ([
+      [spot - 1, column > 0], [spot + 1, column < width - 1], [spot - width, spot >= width], [spot + width, spot < width * (height - 1)],
+    ])) {
+      if (!isInside || !core[next] || joined[next]) continue;
+      joined[next] = 1;
+      queue.push(next);
+    }
+  }
+  return slide({ ...land, values: joined }, FIELDS.narrowest + 1, highest); // back to its full width
+}
+
 /** @param {Sheet} land */
 function createPainter(land) {
+  const valley = findValley(land);
   const calm = blur(land, 2);
   const slope = mapSheet(calm, (_, spot) => {
     const column = clamp(spot % land.width, 1, land.width - 2);
@@ -487,8 +514,8 @@ function createPainter(land) {
     const height = readSheet(land, column, row);
     const steep = readSheet(slope, column, row);
     if (steep > 0.17) return 'cliff';
-    if (steep > 0.06 && height > 25) return 'scarp';
-    if (height < 25) return 'floodplain';
+    if (steep > 0.06 && height > FIELDS.highest) return 'scarp';
+    if (height < FIELDS.highest && readSheet(valley, column, row) > 0.5) return 'floodplain';
     return height < 55 ? 'desertEdge' : 'plateau';
   };
 }
