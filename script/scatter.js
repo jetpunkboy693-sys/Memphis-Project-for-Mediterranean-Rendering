@@ -7,9 +7,11 @@ const STEP = 3; // metres the camera moves before the things are chosen again
 
 /** One kind of thing. density: how many per square metre on a triangle. nearest: things closer than this are left out.
  * highestEye: seen from higher up, there are none. shape: the triangles of one of them.
- * shadow: a second, flat shape that is drawn at the same places.
+ * shadow: a second, flat shape that is drawn at the same places, for things closer than shadowReach.
+ * range: the distances at which one thing comes and goes, from its own random number. Without it, all go at the radius.
  * @typedef {{ shape: { positions: number[], normals: number[] }, material: THREE.Material, most: number, radius: number, nearest: number, highestEye: number,
  *   shadow?: { shape: { positions: number[], normals: number[] }, material: THREE.Material },
+ *   shadowReach?: number, range?: (value: number) => number[],
  *   sink: number, density: (facet: import('./chunkManager.js').Facet) => number }} Kind */
 
 /** Random numbers from 0 to 1 that are the same every time. @param {number} seed */
@@ -51,7 +53,7 @@ function spreadOver(facet, kind, salt) {
 }
 
 /** One mesh with a list of places, and the colour and grass of the ground at each. @param {Kind} kind */
-function createField({ shape, material, shadow, most, radius, nearest }) {
+function createField({ shape, material, shadow, shadowReach = 0, range, most, radius, nearest }) {
   const places = new THREE.InstancedBufferAttribute(new Float32Array(most * 4), 4);
   const tints = new THREE.InstancedBufferAttribute(new Uint16Array(most * 4), 4, true);
   // The things and their shadows share one list of places.
@@ -73,14 +75,25 @@ function createField({ shape, material, shadow, most, radius, nearest }) {
      * @param {(add: (things: Float32Array, colors: ArrayLike<number>, color: number, grass: number, shiftX: number, shiftZ: number) => void) => void} collect */
     fill(eye, collect) {
       let count = 0;
+      let withShadow = 0; // these come first in the list, so their shadows are simply its first part
       const furthest = (radius + STEP) ** 2;
       const closest = Math.max(0, nearest - STEP) ** 2;
+      const shadowSq = (shadowReach + STEP) ** 2;
       collect((things, colors, color, grass, shiftX, shiftZ) => {
         for (let at = 0; at < things.length && count < most; at += 4) {
           const [x, z] = [things[at] + shiftX, things[at + 2] + shiftZ];
           const awaySq = (x - eye.x) ** 2 + (z - eye.z) ** 2;
           if (awaySq > furthest || awaySq < closest) continue;
-          const to = count++ * 4;
+          if (range) {
+            const [from, until] = range(things[at + 3]);
+            if (awaySq > (until + STEP) ** 2 || awaySq < Math.max(0, from - STEP) ** 2) continue;
+          }
+          let to = count++ * 4;
+          if (awaySq < shadowSq) {
+            const front = withShadow++ * 4;
+            for (const { array } of [places, tints]) for (let i = 0; i < 4; i++) array[to + i] = array[front + i];
+            to = front;
+          }
           places.array[to] = x;
           places.array[to + 1] = things[at + 1];
           places.array[to + 2] = z;
@@ -91,10 +104,11 @@ function createField({ shape, material, shadow, most, radius, nearest }) {
           tints.array[to + 3] = grass * 257;
         }
       });
-      for (const mesh of meshes) {
-        mesh.geometry.instanceCount = count;
-        mesh.visible = count > 0;
-      }
+      meshes.forEach((mesh, layer) => {
+        const shown = layer ? withShadow : count;
+        mesh.geometry.instanceCount = shown;
+        mesh.visible = shown > 0;
+      });
       for (const list of [places, tints]) {
         list.clearUpdateRanges();
         list.addUpdateRange(0, count * 4); // only send what is used

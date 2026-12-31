@@ -41,20 +41,49 @@ export const CASTER = { limb: 0, crown: 1, shrub: 2 };
 
 const from = Array.from({ length: SHADOWS.most }, () => new THREE.Vector4());
 const to = Array.from({ length: SHADOWS.most }, () => new THREE.Vector4());
-/** All materials share these. */
-export const casterUniforms = { casterFrom: { value: from }, casterTo: { value: to }, casterCount: { value: 0 } };
+/** For each group: the area its shadows can fall on, as lowest x, lowest z, highest x, highest z. */
+const areas = Array.from({ length: SHADOWS.groups }, () => new THREE.Vector4());
+/** Where each group ends in the list. */
+const ends = new Int32Array(SHADOWS.groups);
+/** All materials share these. Nothing is ever drawn into a shadow picture: every shadow is worked out from these few numbers. */
+export const casterUniforms = {
+  casterFrom: { value: from }, casterTo: { value: to }, casterCount: { value: 0 },
+  casterAreas: { value: areas }, casterEnds: { value: ends },
+};
 
 /** One shape in local metres. A limb runs from a to b. A crown or shrub sits around a, and b holds its turn (x) and half its height (y).
  * @typedef {{ kind: number, a: number[], b: number[], radius: number }} Caster */
 
-/** Gives the shaders the shapes for this frame, the most important first. @param {Caster[][]} lists */
-export function setCasters(lists) {
+const SLOPE = 6; // metres that the ground may lie below the foot of a caster, on which its shadow still counts
+
+/** Gives the shaders the shapes for this frame, the most important first. Each list is a group that stands together. @param {Caster[][]} groups */
+export function setCasters(groups) {
   let count = 0;
-  for (const list of lists) for (const { kind, a, b, radius } of list) {
-    if (count === SHADOWS.most) break;
-    from[count].set(a[0], a[1], a[2], radius);
-    to[count++].set(b[0], b[1], b[2], kind);
+  let group = 0;
+  for (const list of groups) {
+    if (!list.length || count === SHADOWS.most || group === SHADOWS.groups) continue;
+    const area = [Infinity, Infinity, -Infinity, -Infinity];
+    const shown = list.slice(0, SHADOWS.most - count);
+    const lowest = Math.min(...shown.map(({ a, b, kind }) => Math.min(a[1], kind === CASTER.limb ? b[1] : a[1]))) - SLOPE;
+    for (const { kind, a, b, radius } of shown) {
+      from[count].set(a[0], a[1], a[2], radius);
+      to[count++].set(b[0], b[1], b[2], kind);
+      for (const end of kind === CASTER.limb ? [a, b] : [a]) {
+        // From right below the shape to where the sun throws its shadow on the lowest ground.
+        const fall = (end[1] + radius - lowest) / SUN_DIRECTION.y;
+        for (const far of [0, fall]) {
+          const [x, z] = [end[0] - SUN_DIRECTION.x * far, end[2] - SUN_DIRECTION.z * far];
+          area[0] = Math.min(area[0], x - radius);
+          area[1] = Math.min(area[1], z - radius);
+          area[2] = Math.max(area[2], x + radius);
+          area[3] = Math.max(area[3], z + radius);
+        }
+      }
+    }
+    areas[group].fromArray(area);
+    ends[group++] = count;
   }
+  for (; group < SHADOWS.groups; group++) ends[group] = count; // empty
   casterUniforms.casterCount.value = count;
 }
 
@@ -62,8 +91,10 @@ export function setCasters(lists) {
 export const RAY_CODE = `uniform vec4 casterFrom[${SHADOWS.most}];
 uniform vec4 casterTo[${SHADOWS.most}];
 uniform int casterCount;
-int hitCaster(vec3 spot, vec3 ray, bool isShadow) {
-  for (int i = 0; i < casterCount; i++) {
+uniform vec4 casterAreas[${SHADOWS.groups}];
+uniform int casterEnds[${SHADOWS.groups}];
+int hitCaster(vec3 spot, vec3 ray, bool isShadow, int first, int last) {
+  for (int i = first; i < last; i++) {
     vec4 a = casterFrom[i];
     vec4 b = casterTo[i];
     int kind = int(b.w);
@@ -111,7 +142,15 @@ int hitCaster(vec3 spot, vec3 ray, bool isShadow) {
 float shadowAt(vec3 spot) {
   if (casterCount == 0 || distance(spot, cameraPosition) > ${glsl(SHADOWS.reach)}) return 1.0;
   spot.xz = (floor(spot.xz / ${glsl(SHADOWS.block)}) + 0.5) * ${glsl(SHADOWS.block)};
-  return hitCaster(spot, SUN, true) < 0 ? 1.0 : ${glsl(SHADOWS.light)};
+  // Most pixels lie outside every area and are done here, without tracing a single ray.
+  int first = 0;
+  for (int group = 0; group < ${SHADOWS.groups}; group++) {
+    int last = casterEnds[group];
+    vec4 area = casterAreas[group];
+    if (last > first && all(greaterThan(spot.xz, area.xy)) && all(lessThan(spot.xz, area.zw)) && hitCaster(spot, SUN, true, first, last) >= 0) return ${glsl(SHADOWS.light)};
+    first = last;
+  }
+  return 1.0;
 }`;
 
 /** What a ray sees when it hits each kind, for reflections. */

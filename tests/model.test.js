@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { listStyles, makeCharacter, randomLook } from '../script/characterMaker.js';
 import { GROVES, PLAYER_LOOK, SHADOWS } from '../script/config.js';
-import { CASTER, casterUniforms, setCasters } from '../script/light.js';
+import { CASTER, casterUniforms, setCasters, SUN_DIRECTION } from '../script/light.js';
 import { placeGrove } from '../script/plants.js';
 import { createPerson, poseModel, readModel } from '../script/playerModel.js';
 import { createRandom } from '../script/scatter.js';
@@ -114,6 +114,12 @@ test('a person casts a shadow from every limb, and the list for the graphics car
   const caster = { kind: CASTER.limb, a: [0, 0, 0], b: [0, 1, 0], radius: 0.1 };
   setCasters([[caster], Array(200).fill(caster)]);
   assert.equal(casterUniforms.casterCount.value, SHADOWS.most);
+  // A pole of 10 m: its shadow must lie inside the area that pixels check first.
+  setCasters([[], [{ kind: CASTER.limb, a: [5, 0, 5], b: [5, 10, 5], radius: 0.1 }]]);
+  const [area] = casterUniforms.casterAreas.value;
+  const [tipX, tipZ] = [5 - (SUN_DIRECTION.x / SUN_DIRECTION.y) * 10, 5 - (SUN_DIRECTION.z / SUN_DIRECTION.y) * 10];
+  assert.ok(area.x < 5 && area.y < Math.min(5, tipZ) && area.z > tipX && area.w > 5);
+  assert.deepEqual([...casterUniforms.casterEnds.value], Array(SHADOWS.groups).fill(1));
   const person = createPerson(model, PLAYER_LOOK);
   person.mesh.position.set(100, 40, -20);
   person.update({ x: 0, z: 0 }, true, 1);

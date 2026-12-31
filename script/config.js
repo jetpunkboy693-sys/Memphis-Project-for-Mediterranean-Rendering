@@ -80,12 +80,14 @@ export const DUNES = {
 };
 
 // Grass. Near the camera it is made of tapered blades, further off of single wide triangles, and beyond that of a pattern
-// of blades drawn on the ground. Each fades into the next. radius: metres. density: blades per square metre where grass is thickest.
+// of blades drawn on the ground. No change happens at one distance: every blade comes and goes at its own, somewhere in these ranges,
+// and is dithered while it does. from, to: metres in which blades appear and disappear. density: per square metre where grass is thickest.
 export const GRASS = {
-  near: { radius: 18, parts: 2, density: 15, width: 0.07, height: 0.55 },
-  mid: { radius: 64, parts: 1, density: 1.9, width: 0.3, height: 0.6 },
-  overlap: 5, // metres over which one kind shrinks into the ground while the next one grows
-  pattern: [34, 62], // distance at which the drawn, waving grass starts to show, and shows in full
+  near: { from: [0, 0], to: [6, 27], parts: 2, density: 15, width: 0.07, height: 0.55 },
+  mid: { from: [4, 22], to: [32, 68], parts: 1, density: 1.9, width: 0.3, height: 0.6 },
+  fade: 3, // metres over which a single blade is dithered in or out
+  widen: [6, 45], // wide blades start out thin, and reach their full width between these distances
+  pattern: [26, 66], // distance at which the drawn, waving grass starts to show, and shows in full
   frames: 8, // pictures per second of that drawn grass, like an old animated texture
   groundShade: 0.64, // brightness of the ground between the blades, so they stand out
   brightness: 1.2, // of the blades themselves
@@ -243,6 +245,7 @@ export const SUN = { radius: 2.1, distance: 5600, sides: [1, 0.93, 0.85], spin: 
 // Ray-traced shadows of people and plants.
 export const SHADOWS = {
   most: 48, // shapes that can cast one at the same time
+  groups: 4, // of shapes that stand together, such as one person or a grove. Pixels outside a group's area skip it
   reach: 130, // metres from the camera
   block: 0.125, // they are drawn in squares of this size
   light: 0.66, // how bright the ground in a shadow still is

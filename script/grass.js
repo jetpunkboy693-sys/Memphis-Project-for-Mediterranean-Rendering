@@ -3,9 +3,9 @@
 import * as THREE from 'three';
 import { GRASS, ROCKS, WIND } from './config.js';
 import { casterUniforms, RAY_CODE, SKY_CODE, SUN_DIRECTION } from './light.js';
-import { makeSolid, toGlsl, WIND_CODE, windTime } from './renderer.js';
+import { DITHER_CODE, makeSolid, toGlsl, WIND_CODE, windTime } from './renderer.js';
 import { buildBlade, CUBE, CUBE_CODE } from './shapes.js';
-import { toLinear } from './shorthands.js';
+import { lerp, toLinear } from './shorthands.js';
 
 /** @typedef {import('./scatter.js').Kind} Kind */
 
@@ -13,39 +13,52 @@ import { toLinear } from './shorthands.js';
 // GRASS
 // ============================================================================
 
-/** Where blades start to grow or shrink with distance, for a blade that is `away` metres from the camera. @param {'near' | 'mid'} name @param {number} radius */
-const sizeCode = (name, radius) => {
-  // Blades shrink into the ground at the edge of their area. The wide ones also do that near the camera, where the fine ones stand.
-  const from = name === 'near' ? '1.0' : `smoothstep(${toGlsl(GRASS.near.radius - GRASS.overlap)}, ${toGlsl(GRASS.near.radius)}, away)`;
-  return `(0.65 + 0.7 * place.w) * ${from} * (1.0 - smoothstep(${toGlsl(radius - GRASS.overlap)}, ${toGlsl(radius)}, away))`;
+/** Every blade has its own distances to come and go, so grass thins out bit by bit. The same sum as in showCode. @param {'near' | 'mid'} name */
+const createRange = (name) => (/** @type {number} */ value) => {
+  const share = (value * 61) % 1;
+  const { from, to } = GRASS[name];
+  return [lerp(from[0], from[1], share), lerp(to[0], to[1], share)];
 };
+
+/** How much of a blade shows, 0-1. Its pixels are dithered by that. @param {'near' | 'mid'} name @param {number} [reach] nothing shows further off */
+const showCode = (name, reach = Infinity) => {
+  const { from, to } = GRASS[name];
+  const ends = `mix(${toGlsl(Math.min(to[0], reach - GRASS.fade))}, ${toGlsl(Math.min(to[1], reach))}, fract(place.w * 61.0))`;
+  const starts = from[1] ? ` * clamp((away - mix(${toGlsl(from[0])}, ${toGlsl(from[1])}, fract(place.w * 61.0))) / ${toGlsl(GRASS.fade)}, 0.0, 1.0)` : '';
+  return `clamp((${ends} - away) / ${toGlsl(GRASS.fade)}, 0.0, 1.0)${starts}`;
+};
+const DITHER_AWAY = 'if (ditherAt() >= vShow) discard;';
+
+/** Width of a blade as a share of its full one. Wide blades near the camera are thin, so they do not stand out between the fine ones. @param {'near' | 'mid'} name */
+const widthCode = (name) => (name === 'near' ? '1.0' : `mix(${toGlsl((GRASS.near.width * 1.5) / GRASS.mid.width)}, 1.0, smoothstep(${GRASS.widen.map(toGlsl)}, away))`);
 
 /** The shadow of one blade: a single dark triangle on the ground, pointing away from the sun. It sways along with its blade.
  * @param {'near' | 'mid'} name */
 function createGrassShadow(name) {
-  const { radius, width, height } = GRASS[name];
+  const { width, height } = GRASS[name];
   const { light, reach } = GRASS.shadow;
   const slant = [-SUN_DIRECTION.x / SUN_DIRECTION.y, -SUN_DIRECTION.z / SUN_DIRECTION.y].map(toGlsl); // metres of shadow per metre of height
   const material = makeSolid(new THREE.MeshLambertMaterial(), `grass shadow ${name}`, {
     uniforms: { windTime },
     vertex: {
-      common: `${WIND_CODE}\nattribute vec4 place;\nattribute vec4 tint;\nflat varying vec3 vTint;`,
+      common: `${WIND_CODE}\nattribute vec4 place;\nattribute vec4 tint;\nflat varying vec3 vTint;\nflat varying float vShow;`,
       begin_vertex: `float away = distance(cameraPosition.xz, (modelMatrix * vec4(place.xyz, 1.0)).xz);
-float size = ${sizeCode(name, Math.min(radius, reach))};
+vShow = ${showCode(name, reach)};
+float size = vShow > 0.0 ? 0.65 + 0.7 * place.w : 0.0;
 vec2 far = (vec2(${slant}) * ${toGlsl(height)} + windPush(place.xz, place.w) * ${toGlsl(WIND.sway)}) * size;
-vec2 side = normalize(vec2(-far.y, far.x) + vec2(0.00001, 0.0)) * ${toGlsl(width / 2)} * min(1.0, size * 1.5);
+vec2 side = normalize(vec2(-far.y, far.x) + vec2(0.00001, 0.0)) * ${toGlsl(width / 2)} * ${widthCode(name)};
 transformed = place.xyz + vec3(0.0, 0.06, 0.0);
 transformed.xz += side * position.x + far * position.y;
 vTint = tint.rgb * ${toGlsl(GRASS.groundShade * light)};`,
     },
-    fragment: { common: 'flat varying vec3 vTint;', color_fragment: 'diffuseColor.rgb *= vTint;' },
+    fragment: { common: `${DITHER_CODE}\nflat varying vec3 vTint;\nflat varying float vShow;`, color_fragment: `${DITHER_AWAY}\ndiffuseColor.rgb *= vTint;` },
   });
   return { shape: buildBlade(1, 2, 1), material };
 }
 
 /** @param {'near' | 'mid'} name @param {number} most @returns {Kind} */
 function createGrassKind(name, most) {
-  const { radius, parts, width, height, density } = GRASS[name];
+  const { from, to, parts, width, height, density } = GRASS[name];
   const material = makeSolid(new THREE.MeshLambertMaterial(), `grass ${name}`, {
     uniforms: { windTime, ...casterUniforms },
     vertex: {
@@ -53,30 +66,34 @@ function createGrassKind(name, most) {
 attribute vec4 place; // where it stands, and a random number from 0 to 1
 attribute vec4 tint;
 varying vec3 vTint;
+flat varying float vShow;
 flat varying vec3 vRoot;`,
       begin_vertex: `vec2 toEye = cameraPosition.xz - (modelMatrix * vec4(place.xyz, 1.0)).xz;
 float away = length(toEye);
 vRoot = (modelMatrix * vec4(place.xyz, 1.0)).xyz;
-float size = ${sizeCode(name, radius)};
+vShow = ${showCode(name)};
+float size = vShow > 0.0 ? 0.65 + 0.7 * place.w : 0.0;
 // Turned towards the camera, give or take 50 degrees, so no blade is ever seen from its thin side.
 float turn = (fract(place.w * 37.0) - 0.5) * 1.75;
 vec2 facing = normalize(toEye + vec2(0.001, 0.0));
 vec2 side = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * vec2(facing.y, -facing.x);
 float up = position.y / ${toGlsl(height)};
 vec2 lean = side * (fract(place.w * 91.0) - 0.5) * 0.35 + windPush(place.xz, place.w) * ${toGlsl(WIND.sway)};
-transformed = place.xyz + vec3(side.x, 0.0, side.y) * position.x * min(1.0, size * 1.5) + vec3(0.0, position.y * size, 0.0);
+transformed = place.xyz + vec3(side.x, 0.0, side.y) * position.x * ${widthCode(name)} + vec3(0.0, position.y * size, 0.0);
 transformed.xz += lean * up * up * size;
 vTint = tint.rgb * ${toGlsl(GRASS.brightness)} * (0.76 + up * (0.42 + 0.2 * fract(place.w * 53.0)));`,
     },
-    fragment: { common: `varying vec3 vTint;\nflat varying vec3 vRoot;\n${SKY_CODE}\n${RAY_CODE}`, opaque_fragment: 'gl_FragColor.rgb *= shadowAt(vRoot);', color_fragment: 'diffuseColor.rgb *= min(vTint, vec3(1.0));' },
+    fragment: { common: `${DITHER_CODE}\nvarying vec3 vTint;\nflat varying float vShow;\nflat varying vec3 vRoot;\n${SKY_CODE}\n${RAY_CODE}`, opaque_fragment: 'gl_FragColor.rgb *= shadowAt(vRoot);', color_fragment: `${DITHER_AWAY}\ndiffuseColor.rgb *= min(vTint, vec3(1.0));` },
   });
   return {
     shape: buildBlade(parts, width, height),
     material,
     shadow: createGrassShadow(name),
     most,
-    radius,
-    nearest: name === 'near' ? 0 : GRASS.near.radius - GRASS.overlap,
+    radius: to[1],
+    nearest: from[0],
+    range: createRange(name),
+    shadowReach: GRASS.shadow.reach,
     highestEye: GRASS.highestEye,
     sink: 0.03,
     density: ({ tile, own }) => density * (tile.mesh.geometry.attributes.marks.array[own * 4 + 3] / 255),

@@ -123,6 +123,13 @@ export const toGlsl = (value) => value.toFixed(4);
 /** The chunk the world is centred on, shared by all land materials. */
 export const originChunk = { value: new THREE.Vector2() };
 
+/** ditherAt: a fixed pattern of 4 x 4 screen pixels with 16 steps from 0 to 1. Showing the pixels below some share gives a dithered fade. */
+export const DITHER_CODE = `const int DITHER[16] = int[](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
+float ditherAt() {
+  ivec2 spot = ivec2(gl_FragCoord.xy) & 3;
+  return (float(DITHER[spot.y * 4 + spot.x]) + 0.5) / 16.0;
+}`;
+
 // ----------------------------------------------------------------------------
 // Wind: gusts that roll over the land. Grass, plants and the grass pattern on the ground all ask the same gusts.
 // ----------------------------------------------------------------------------
@@ -251,7 +258,8 @@ const GRASS_FRAGMENT = `${WIND_CODE}
 vec3 addGrass(vec3 color) {
   if (vMarks.w < 0.02) return color;
   float away = length(vAway);
-  float share = smoothstep(${toGlsl(GRASS.pattern[0])}, ${toGlsl(GRASS.pattern[1])}, away);
+  // Dithered as well: each pixel is either ground between real blades or drawn grass, never a mix.
+  float share = ditherAt() < smoothstep(${toGlsl(GRASS.pattern[0])}, ${toGlsl(GRASS.pattern[1])}, away) ? 1.0 : 0.0;
   float slant = max(fwidth(vPlace.x), fwidth(vPlace.z)) * 3.0;
   color *= mix(1.0, ${toGlsl(GRASS.groundShade)}, vMarks.w * (1.0 - share)); // the ground between real blades
   if (share < 0.01) return color;
@@ -295,10 +303,9 @@ export const FADE = { steady: 0, entering: 1, leaving: 2 };
 
 const FADE_COMMON = `uniform float fadeProgress;
 uniform int fadeRole;
-const int DITHER[16] = int[](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);`;
+${DITHER_CODE}`;
 const FADE_FRAGMENT = `if (fadeRole != 0) {
-  ivec2 dot = ivec2(gl_FragCoord.xy) & 3;
-  bool showsNew = (float(DITHER[dot.y * 4 + dot.x]) + 0.5) / 16.0 < fadeProgress;
+  bool showsNew = ditherAt() < fadeProgress;
   if (showsNew != (fadeRole == 1)) discard;
 }`;
 
@@ -354,7 +361,7 @@ vec3 addWater(vec3 color) {
   float bright = dot(seen, vec3(0.3, 0.6, 0.1));
   seen = mix(seen, ${`vec3(${toLinear(WATER.tint.color).map(toGlsl)})`} * bright * 2.4, ${toGlsl(WATER.tint.share)} * (1.0 - smoothstep(0.75, 0.95, bright))); // but the sun stays bright
   if (away < 160.0) {
-    int hit = hitCaster(vAway + cameraPosition, normalize(ray), false);
+    int hit = hitCaster(vAway + cameraPosition, normalize(ray), false, 0, casterCount);
     if (hit >= 0) seen = CASTER_COLORS[hit];
   }
   float low = 1.0 - clamp(-dot(view, normal), 0.0, 1.0);
