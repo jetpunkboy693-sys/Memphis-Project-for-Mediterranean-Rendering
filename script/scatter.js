@@ -7,7 +7,9 @@ const STEP = 3; // metres the camera moves before the things are chosen again
 
 /** One kind of thing. density: how many per square metre on a triangle. nearest: things closer than this are left out.
  * highestEye: seen from higher up, there are none. shape: the triangles of one of them.
+ * shadow: a second, flat shape that is drawn at the same places.
  * @typedef {{ shape: { positions: number[], normals: number[] }, material: THREE.Material, most: number, radius: number, nearest: number, highestEye: number,
+ *   shadow?: { shape: { positions: number[], normals: number[] }, material: THREE.Material },
  *   sink: number, density: (facet: import('./chunkManager.js').Facet) => number }} Kind */
 
 /** Random numbers from 0 to 1 that are the same every time. @param {number} seed */
@@ -49,20 +51,24 @@ function spreadOver(facet, kind, salt) {
 }
 
 /** One mesh with a list of places, and the colour and grass of the ground at each. @param {Kind} kind */
-function createField({ shape, material, most, radius, nearest }) {
-  const geometry = new THREE.InstancedBufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(shape.positions, 3));
-  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(shape.normals, 3));
+function createField({ shape, material, shadow, most, radius, nearest }) {
   const places = new THREE.InstancedBufferAttribute(new Float32Array(most * 4), 4);
   const tints = new THREE.InstancedBufferAttribute(new Uint16Array(most * 4), 4, true);
-  geometry.setAttribute('place', places);
-  geometry.setAttribute('tint', tints);
-  geometry.instanceCount = 0;
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.frustumCulled = false; // it surrounds the camera
+  // The things and their shadows share one list of places.
+  const meshes = [{ shape, material }, ...(shadow ? [shadow] : [])].map((layer) => {
+    const geometry = new THREE.InstancedBufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(layer.shape.positions, 3));
+    geometry.setAttribute('normal', new THREE.Float32BufferAttribute(layer.shape.normals, 3));
+    geometry.setAttribute('place', places);
+    geometry.setAttribute('tint', tints);
+    geometry.instanceCount = 0;
+    const mesh = new THREE.Mesh(geometry, layer.material);
+    mesh.frustumCulled = false; // it surrounds the camera
+    return mesh;
+  });
 
   return {
-    mesh,
+    meshes,
     /** Only takes things that can show before the next choice. @param {THREE.Vector3} eye
      * @param {(add: (things: Float32Array, colors: ArrayLike<number>, color: number, grass: number, shiftX: number, shiftZ: number) => void) => void} collect */
     fill(eye, collect) {
@@ -85,8 +91,10 @@ function createField({ shape, material, most, radius, nearest }) {
           tints.array[to + 3] = grass * 257;
         }
       });
-      geometry.instanceCount = count;
-      mesh.visible = count > 0;
+      for (const mesh of meshes) {
+        mesh.geometry.instanceCount = count;
+        mesh.visible = count > 0;
+      }
       for (const list of [places, tints]) {
         list.clearUpdateRanges();
         list.addUpdateRange(0, count * 4); // only send what is used
@@ -102,7 +110,7 @@ export function createScatter(scene, origin, chunkManager, kinds) {
   const fields = kinds.map((kind, number) => ({ ...createField(kind), kind, salt: number * 7907,
     /** Things spread lately, by tile and triangle. They go when their tile does. @type {WeakMap<object, Map<number, Float32Array>>} */
     known: new WeakMap() }));
-  scene.add(...fields.map(({ mesh }) => mesh)); // chosen again on every origin move, so no tracking is needed
+  scene.add(...fields.flatMap(({ meshes }) => meshes)); // chosen again on every origin move, so no tracking is needed
 
   const last = new THREE.Vector3(Infinity, 0, 0);
   let lastVersion = -1;

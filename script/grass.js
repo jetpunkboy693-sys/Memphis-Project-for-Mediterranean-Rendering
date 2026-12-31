@@ -2,7 +2,7 @@
 // Further away the ground itself draws waving grass (addGrass in renderer.js).
 import * as THREE from 'three';
 import { GRASS, ROCKS, WIND } from './config.js';
-import { casterUniforms, RAY_CODE, SKY_CODE } from './light.js';
+import { casterUniforms, RAY_CODE, SKY_CODE, SUN_DIRECTION } from './light.js';
 import { makeSolid, toGlsl, WIND_CODE, windTime } from './renderer.js';
 import { buildBlade, CUBE, CUBE_CODE } from './shapes.js';
 import { toLinear } from './shorthands.js';
@@ -13,11 +13,39 @@ import { toLinear } from './shorthands.js';
 // GRASS
 // ============================================================================
 
+/** Where blades start to grow or shrink with distance, for a blade that is `away` metres from the camera. @param {'near' | 'mid'} name @param {number} radius */
+const sizeCode = (name, radius) => {
+  // Blades shrink into the ground at the edge of their area. The wide ones also do that near the camera, where the fine ones stand.
+  const from = name === 'near' ? '1.0' : `smoothstep(${toGlsl(GRASS.near.radius - GRASS.overlap)}, ${toGlsl(GRASS.near.radius)}, away)`;
+  return `(0.65 + 0.7 * place.w) * ${from} * (1.0 - smoothstep(${toGlsl(radius - GRASS.overlap)}, ${toGlsl(radius)}, away))`;
+};
+
+/** The shadow of one blade: a single dark triangle on the ground, pointing away from the sun. It sways along with its blade.
+ * @param {'near' | 'mid'} name */
+function createGrassShadow(name) {
+  const { radius, width, height } = GRASS[name];
+  const { light, reach } = GRASS.shadow;
+  const slant = [-SUN_DIRECTION.x / SUN_DIRECTION.y, -SUN_DIRECTION.z / SUN_DIRECTION.y].map(toGlsl); // metres of shadow per metre of height
+  const material = makeSolid(new THREE.MeshLambertMaterial(), `grass shadow ${name}`, {
+    uniforms: { windTime },
+    vertex: {
+      common: `${WIND_CODE}\nattribute vec4 place;\nattribute vec4 tint;\nflat varying vec3 vTint;`,
+      begin_vertex: `float away = distance(cameraPosition.xz, (modelMatrix * vec4(place.xyz, 1.0)).xz);
+float size = ${sizeCode(name, Math.min(radius, reach))};
+vec2 far = (vec2(${slant}) * ${toGlsl(height)} + windPush(place.xz, place.w) * ${toGlsl(WIND.sway)}) * size;
+vec2 side = normalize(vec2(-far.y, far.x) + vec2(0.00001, 0.0)) * ${toGlsl(width / 2)} * min(1.0, size * 1.5);
+transformed = place.xyz + vec3(0.0, 0.06, 0.0);
+transformed.xz += side * position.x + far * position.y;
+vTint = tint.rgb * ${toGlsl(GRASS.groundShade * light)};`,
+    },
+    fragment: { common: 'flat varying vec3 vTint;', color_fragment: 'diffuseColor.rgb *= vTint;' },
+  });
+  return { shape: buildBlade(1, 2, 1), material };
+}
+
 /** @param {'near' | 'mid'} name @param {number} most @returns {Kind} */
 function createGrassKind(name, most) {
   const { radius, parts, width, height, density } = GRASS[name];
-  // Blades shrink into the ground at the edge of their area. The wide ones also do that near the camera, where the fine ones stand.
-  const from = name === 'near' ? '1.0' : `smoothstep(${toGlsl(GRASS.near.radius - GRASS.overlap)}, ${toGlsl(GRASS.near.radius)}, away)`;
   const material = makeSolid(new THREE.MeshLambertMaterial(), `grass ${name}`, {
     uniforms: { windTime, ...casterUniforms },
     vertex: {
@@ -29,7 +57,7 @@ flat varying vec3 vRoot;`,
       begin_vertex: `vec2 toEye = cameraPosition.xz - (modelMatrix * vec4(place.xyz, 1.0)).xz;
 float away = length(toEye);
 vRoot = (modelMatrix * vec4(place.xyz, 1.0)).xyz;
-float size = (0.65 + 0.7 * place.w) * ${from} * (1.0 - smoothstep(${toGlsl(radius - GRASS.overlap)}, ${toGlsl(radius)}, away));
+float size = ${sizeCode(name, radius)};
 // Turned towards the camera, give or take 50 degrees, so no blade is ever seen from its thin side.
 float turn = (fract(place.w * 37.0) - 0.5) * 1.75;
 vec2 facing = normalize(toEye + vec2(0.001, 0.0));
@@ -45,6 +73,7 @@ vTint = tint.rgb * ${toGlsl(GRASS.brightness)} * (0.76 + up * (0.42 + 0.2 * frac
   return {
     shape: buildBlade(parts, width, height),
     material,
+    shadow: createGrassShadow(name),
     most,
     radius,
     nearest: name === 'near' ? 0 : GRASS.near.radius - GRASS.overlap,

@@ -89,6 +89,8 @@ export const GRASS = {
   frames: 8, // pictures per second of that drawn grass, like an old animated texture
   groundShade: 0.64, // brightness of the ground between the blades, so they stand out
   brightness: 1.2, // of the blades themselves
+  // Shadows of the blades. Each fine blade has its own; further off only the wide ones have a rougher one, and past `reach` metres there are none.
+  shadow: { light: 0.6, reach: 40 }, // light: brightness of the ground in one
   highestEye: 70, // seen from higher up, blades are smaller than a pixel, so there are none
   patchScale: 240, // size of the patches of thicker and thinner grass
   thinnest: 0.6, // how thick it still is in the thinnest ones: there are no bare spots
