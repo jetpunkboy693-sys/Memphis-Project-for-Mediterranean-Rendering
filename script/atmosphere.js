@@ -6,12 +6,24 @@ import { floodRise, windTime } from './renderer.js';
 import { CUBE, CUBE_CODE } from './shapes.js';
 import { clamp, lerp, smooth } from './shorthands.js';
 
+/** Metres that a place lies outside a region; below 0 is inside. @param {number} x @param {number} z @param {import('./config.js').FogRegion} region */
+function distOutside(x, z, { x: middleX = 0, z: middleZ = 0, radius = 0, path = [[middleX, middleZ, radius]] }) {
+  let best = Infinity;
+  path.forEach(([fromX, fromZ, fromRadius], i) => {
+    const [toX, toZ, toRadius] = path[Math.min(i + 1, path.length - 1)];
+    const [alongX, alongZ] = [toX - fromX, toZ - fromZ];
+    const t = clamp(((x - fromX) * alongX + (z - fromZ) * alongZ) / (alongX ** 2 + alongZ ** 2 || 1), 0, 1);
+    best = Math.min(best, Math.hypot(fromX + alongX * t - x, fromZ + alongZ * t - z) - lerp(fromRadius, toRadius, t));
+  });
+  return best;
+}
+
 /** The haze at a place. Where regions overlap, the last one in the list lies on top.
  * @param {number} x @param {number} z world position @param {typeof FOG} [fog] @returns {{ color: number[], near: number }} */
 export function mixFog(x, z, { base, regions } = FOG) {
   let { color, near } = base;
   for (const region of regions) {
-    const outside = Math.hypot(x - region.x, z - region.z) - region.radius;
+    const outside = distOutside(x, z, region);
     const share = outside <= 0 ? 1 : 1 - smooth(clamp(outside / region.blend, 0, 1));
     color = color.map((channel, i) => lerp(channel, region.color[i], share));
     near = lerp(near, region.near, share);

@@ -385,11 +385,18 @@ export const VIEW = {
 // Haze. Colours are 0-255. Every region can have its own: inside its radius the haze has that colour, and over the next
 // `blend` metres it turns back into the base colour. near: metres where haze starts. It always ends at VIEW.far.
 // Example region: { name: 'delta', x: 0, z: -90000, radius: 20000, blend: 8000, color: [150, 170, 160], near: 1500 }
-/** @typedef {{ name: string, x: number, z: number, radius: number, blend: number, color: number[], near: number }} FogRegion */
+// A long region can have a path instead of one place: points of [x, z, radius], and the haze fills everything along the line.
+/** @typedef {{ name: string, x?: number, z?: number, radius?: number, path?: number[][], blend: number, color: number[], near: number }} FogRegion */
 export const FOG = {
   base: { color: [186, 150, 110], near: 1600 },
   /** @type {FogRegion[]} */
-  regions: [],
+  regions: [
+    // Moist air over the green valley. The points follow its middle, from the survey.
+    { name: 'floodplain', blend: 1400, color: [142, 178, 204], near: 1600, path: [
+      [-5200, -18000, 5000], [-4300, -12600, 5300], [-1770, -8000, 5400], [915, -3400, 3300], [1720, 1250, 3700], [1020, 5900, 3300],
+      [300, 10500, 2900], [1770, 15100, 3600], [1520, 19700, 4300], [1680, 26500, 4500],
+    ] },
+  ],
 };
 // The sky is haze at the horizon and turns into its own colour at this height: 0 = the horizon, 1 = straight up.
 export const SKY = { color: [169, 202, 216], clearFrom: 0.3 };
