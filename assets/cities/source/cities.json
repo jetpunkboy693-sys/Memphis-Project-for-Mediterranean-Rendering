@@ -1,0 +1,24 @@
+{
+  "note": "Cities. x, z: the middle, in world metres. turn: degrees. lot: width and depth of a plot. block: plots per block, across and deep. road, sidewalk: metres wide. planters: metres between two of them. trees, shrubs: what grows in the planters. plan: one letter per plot, north up. '.' is empty, '*' is any house, and a to e are the kinds in BUILDINGS (script/config.js), in that order. Without a height, the city lies at the height of the land.",
+  "cities": [
+    {
+      "name": "Memphis", "x": 0, "z": 0, "turn": 8, "seed": 4,
+      "lot": [14, 14], "block": [3, 2], "road": 7, "sidewalk": 3.5, "planters": 11,
+      "trees": ["sycamore fig", "date palm", "Nile acacia", "olive"], "shrubs": ["henna", "bush"],
+      "plan": [
+        "...***.........",
+        "...*.*.........",
+        "****b*d**......",
+        "**c***c**......",
+        "**bbab*ea***c**",
+        "c**dba*bd*b*.**",
+        "****e****d****.",
+        ".c*b***c***a**.",
+        "...*d*ab****...",
+        "...**b*****....",
+        "......**c......",
+        ".......*......."
+      ]
+    }
+  ]
+}

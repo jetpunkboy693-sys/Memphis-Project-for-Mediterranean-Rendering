@@ -105,6 +105,8 @@ export const casterUniforms = {
   ...lightUniforms,
   casterFrom: { value: from }, casterTo: { value: to }, casterCount: { value: 0 },
   casterAreas: { value: areas }, casterEnds: { value: ends },
+  blockFrame: { value: new THREE.Vector4() }, blockTurn: { value: new THREE.Vector2(1, 0) }, blockCount: { value: 0 },
+  shadowBlocks: { value: Array.from({ length: SHADOWS.blocks }, () => new THREE.Vector4()) }, blockTops: { value: new Float32Array(SHADOWS.blocks) },
   plantShapes: { value: /** @type {THREE.DataTexture | null} */ (null) }, plantSpots: { value: plantSpots }, plantCount: { value: 0 },
 };
 
@@ -207,6 +209,22 @@ export function setShadowPlants(plants) {
   plantSpots.needsUpdate = true;
 }
 
+/** Houses, as boxes that all stand in one city. @param {{ x: number, y: number, z: number, turn: number } | null} frame where that city's middle is, local, and how it is turned
+ * @param {{ x0: number, x1: number, z0: number, z1: number, y1: number }[]} blocks nearest first, in the city's own metres */
+export function setShadowBlocks(frame, blocks) {
+  const count = frame ? Math.min(blocks.length, SHADOWS.blocks) : 0;
+  casterUniforms.blockCount.value = count;
+  if (!frame) return;
+  casterUniforms.blockFrame.value.set(frame.x, frame.y, frame.z, 0);
+  casterUniforms.blockTurn.value.set(Math.cos(frame.turn), Math.sin(frame.turn));
+  const inset = 0.04; // so that a wall does not shade itself
+  for (let i = 0; i < count; i++) {
+    const { x0, x1, z0, z1, y1 } = blocks[i];
+    casterUniforms.shadowBlocks.value[i].set(x0 + inset, z0 + inset, x1 - inset, z1 - inset);
+    casterUniforms.blockTops.value[i] = y1;
+  }
+}
+
 /** hitCaster: the kind of simple shape a ray hits, or -1. shadowAt: how much light is left at a spot. */
 export const RAY_CODE = `uniform vec4 casterFrom[${SHADOWS.most}];
 uniform vec4 casterTo[${SHADOWS.most}];
@@ -216,6 +234,11 @@ uniform int casterEnds[${SHADOWS.groups}];
 uniform highp sampler2D plantShapes;
 uniform highp sampler2D plantSpots;
 uniform int plantCount;
+uniform vec4 blockFrame;
+uniform vec2 blockTurn;
+uniform int blockCount;
+uniform vec4 shadowBlocks[${SHADOWS.blocks}];
+uniform float blockTops[${SHADOWS.blocks}];
 int hitCaster(vec3 spot, vec3 ray, int first, int last) {
   for (int i = first; i < last; i++) {
     vec4 a = casterFrom[i];
@@ -290,6 +313,20 @@ float shadowAt(vec3 spot) {
     vec4 area = casterAreas[group];
     if (last > first && all(greaterThan(spot.xz, area.xy)) && all(lessThan(spot.xz, area.zw)) && hitCaster(spot, SUN, first, last) >= 0) return dark;
     first = last;
+  }
+  if (blockCount > 0) {
+    // Houses: where does the ray enter and leave each box?
+    vec3 off = spot - blockFrame.xyz;
+    vec3 from = vec3(blockTurn.x * off.x - blockTurn.y * off.z, off.y, blockTurn.y * off.x + blockTurn.x * off.z);
+    vec3 ray = vec3(blockTurn.x * SUN.x - blockTurn.y * SUN.z, SUN.y, blockTurn.y * SUN.x + blockTurn.x * SUN.z);
+    vec2 flatRay = 1.0 / (ray.xz + vec2(0.00001));
+    for (int i = 0; i < blockCount; i++) {
+      vec2 a = (shadowBlocks[i].xy - from.xz) * flatRay;
+      vec2 b = (shadowBlocks[i].zw - from.xz) * flatRay;
+      vec2 enter = min(a, b);
+      vec2 leave = max(a, b);
+      if (max(max(enter.x, enter.y), 0.0) < min(min(leave.x, leave.y), (blockTops[i] - from.y) / ray.y)) return dark;
+    }
   }
   // Seen from above, a plant's shadow lies in a strip that points away from the sun. Outside it, its triangles are never touched.
   float flatSun = length(SUN.xz);

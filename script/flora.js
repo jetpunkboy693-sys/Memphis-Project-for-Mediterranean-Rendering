@@ -102,8 +102,9 @@ function measureReach({ rings, isArea, width }, west, north) {
 // ============================================================================
 
 /** Grows the plants of one chunk. @param {import('./proceduralGenerator.js').TileShape[]} tiles @param {import('./plantDecompresser.js').FoundPlanting[]} plantings those that touch the chunk
+ * @param {ReturnType<typeof import('./cityLayout.js').listCityPlants>} cityPlants plants in planters; they stand exactly where the city says
  * @param {number} chunkX @param {number} chunkZ @returns {{ list: Float32Array, starts: Uint16Array }} starts: where the plants of each cell begin */
-export function growPlants(tiles, plantings, chunkX, chunkZ) {
+export function growPlants(tiles, plantings, cityPlants, chunkX, chunkZ) {
   const [west, north] = [(chunkX - 0.5) * CHUNK.size, (chunkZ - 0.5) * CHUNK.size];
   /** @type {number[][][]} */
   const cells = Array.from({ length: CELLS ** 2 }, () => []);
@@ -132,12 +133,23 @@ export function growPlants(tiles, plantings, chunkX, chunkZ) {
     const water = tile.wet?.[spot] ? tile.positions[spot * 3 + 1] - aboveWater(tile.wet[spot]) : -Infinity;
     const rise = Math.min(height - water, 50); // or no water near
     if (rise < above[0] || rise > above[1] || !isFree(x, z, room)) return;
-    const plant = [x, floats ? water : height, z, kind, turn, lerp(size[0], size[1], big), lerp(slim[0], slim[1], thin)];
+    put([x, floats ? water : height, z, kind, turn, lerp(size[0], size[1], big), lerp(slim[0], slim[1], thin)]);
+  }
+
+  /** @param {number[]} plant its PLANT_NUMBERS */
+  function put(plant) {
+    const [x, , z] = plant;
     const key = square(x, z);
     const others = taken.get(key);
     if (others) others.push(plant);
     else taken.set(key, [plant]);
     cells[Math.floor(z / CELL_SIZE) * CELLS + Math.floor(x / CELL_SIZE)].push(plant);
+  }
+
+  for (const { x: worldX, y, z: worldZ, id, size, random } of cityPlants) {
+    const [x, z, kind] = [worldX - west, worldZ - north, KIND_BY_ID.get(id)];
+    if (kind === undefined || x < 0 || z < 0 || x >= CHUNK.size || z >= CHUNK.size) continue; // a neighbour's
+    put([x, y, z, kind, random * Math.PI * 2, size * lerp(0.9, 1.1, (random * 7) % 1), 1]);
   }
 
   // Big trees choose their place first, and small things fill what is left.

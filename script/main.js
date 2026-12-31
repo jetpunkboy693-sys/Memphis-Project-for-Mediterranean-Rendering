@@ -1,10 +1,12 @@
 // Main: loads the terrain, connects the parts and runs the game loop.
 import * as THREE from 'three';
 import modelUrl from '../assets/models/player.model?url';
+import citiesUrl from '../assets/cities/cities.bin?url';
 import plantsUrl from '../assets/plants/plants.bin?url';
 import terrainUrl from '../assets/terrain/terrain.bin?url';
 import { createAtmosphere } from './atmosphere.js';
 import { HEAT, PLACES, VIEW } from './config.js';
+import { createCities } from './cities.js';
 import { createCrt } from './crt.js';
 import { setCasters } from './light.js';
 import { createGroundCover } from './grass.js';
@@ -23,7 +25,7 @@ const MAX_FRAME_TIME = 0.1; // seconds; stops huge jumps after a pause
 
 async function startGame() {
   // --- Files ---
-  const [terrainFile, modelFile, plantFile] = await Promise.all([terrainUrl, modelUrl, plantsUrl].map(async (url) => {
+  const [terrainFile, modelFile, plantFile, cityFile] = await Promise.all([terrainUrl, modelUrl, plantsUrl, citiesUrl].map(async (url) => {
     const response = await fetch(url);
     if (!response.ok) throw new Error(`${url} did not load (${response.status})`);
     return response.arrayBuffer();
@@ -40,10 +42,13 @@ async function startGame() {
   const renderer = createRenderer(canvas, camera, () => crt.fit());
   const heat = createHeat(renderer);
   const origin = createWorldOrigin();
-  const chunkManager = createChunkManager(scene, origin, { terrain: new Uint8Array(terrainFile), plants: new Uint8Array(plantFile) }, showError);
+  const chunkManager = createChunkManager(scene, origin, { terrain: new Uint8Array(terrainFile), plants: new Uint8Array(plantFile), cities: new Uint8Array(cityFile) }, showError);
   const plants = createPlants(scene, origin, chunkManager);
-  const player = createPlayer(canvas, origin, chunkManager.getGround, chunkManager.getWater, plants.getSolids);
-  const playerCamera = createPlayerCamera(scene, camera, player, chunkManager.getGround, modelFile);
+  const cities = createCities(scene, origin, new Uint8Array(cityFile));
+  /** What is underfoot: a street or floor, or else the land. @param {number} x @param {number} z local position @param {number} [feet] floors above these do not count */
+  const getGround = (x, z, feet) => cities.getGround(x, z, feet) ?? chunkManager.getGround(x, z);
+  const player = createPlayer(canvas, origin, getGround, chunkManager.getWater, (x, z) => [...plants.getSolids(x, z), ...cities.getSolids(x, z)]);
+  const playerCamera = createPlayerCamera(scene, camera, player, getGround, cities.isBlocked, modelFile);
   const groundCover = createScatter(scene, origin, chunkManager, createGroundCover());
   const particles = createParticles(scene, origin);
   const surroundings = createSurroundings(player, chunkManager);
@@ -63,6 +68,7 @@ async function startGame() {
     windTime.value += seconds;
     groundCover.update(camera.position);
     plants.update(camera.position);
+    cities.update(camera.position);
     setCasters([playerCamera.getCasters()], plants.getCasters());
     atmosphere.update(origin.toWorld(player.position), camera.position, seconds);
     const { hearing, water } = surroundings.update(seconds);
@@ -74,7 +80,7 @@ async function startGame() {
 
   async function startDebugging() {
     const { createDebugPanel } = await import('./debugPanel.js');
-    Object.assign(window, { memphis: { scene, camera, player, playerCamera, origin, chunkManager, renderer, groundCover, plants, particles, atmosphere, surroundings } }); // for browser tests
+    Object.assign(window, { memphis: { scene, camera, player, playerCamera, origin, chunkManager, renderer, groundCover, plants, cities, particles, atmosphere, surroundings } }); // for browser tests
     return createDebugPanel({ scene, renderer, atmosphere, chunkManager, origin, player, playerCamera, terrainFile: new Uint8Array(terrainFile) });
   }
 }

@@ -228,7 +228,7 @@ vFacing = abs(normal);
 vAway = (modelMatrix * vec4(position, 1.0)).xyz - cameraPosition;
 vChunk = ivec2(floor(modelMatrix[3].xz / ${toGlsl(CHUNK.size)} + 0.5) + originChunk);`,
 };
-const BLOTS_FRAGMENT = `varying vec3 vPlace;
+export const BLOTS_FRAGMENT = `varying vec3 vPlace;
 varying vec3 vAway;
 flat varying vec3 vFacing;
 flat varying ivec2 vChunk;
@@ -482,8 +482,8 @@ vec3 addWater(vec3 color) {
 }`;
 
 /** Shader code of everything that shadows fall on. The spot is in the world's own metres. */
-const SHADOW_FRAGMENT = `${SKY_CODE}\n${RAY_CODE}`;
-const ADD_SHADOW = 'gl_FragColor.rgb *= shadowAt(vAway + cameraPosition);';
+export const SHADOW_FRAGMENT = `${SKY_CODE}\n${RAY_CODE}`;
+export const ADD_SHADOW = 'gl_FragColor.rgb *= shadowAt(vAway + cameraPosition);';
 
 /**
  * Ground: one colour per triangle, with rock layers, grooves and blots. Under a shape, the ground is pushed to the very back of the scene:

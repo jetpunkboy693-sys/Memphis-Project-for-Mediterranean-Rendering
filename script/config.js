@@ -269,6 +269,7 @@ export const PLACES = [
   { name: 'Saqqara, from the fields', x: -2300, z: -2000, y: 62, yaw: 1.1, pitch: -0.06 },
   { name: 'Saqqara plateau', x: -2650, z: -2600, y: 128, yaw: 1.06, pitch: -0.2 },
   { name: 'Memphis', x: 250, z: 200, y: 118, yaw: 1.1, pitch: -0.3 },
+  { name: 'Streets of Memphis', x: 28, z: 74, y: 23, yaw: 0.14, pitch: 0 },
   { name: 'Nile', x: 4250, z: 750, y: 75, yaw: -0.5, pitch: -0.25 },
   { name: 'River bank, from the water', x: 4560, z: 400, y: 20, yaw: 0.6, pitch: -0.03 },
   { name: 'Island in the Nile', x: 2850, z: -6650, y: 150, yaw: 0, pitch: -0.3 },
@@ -296,6 +297,53 @@ export const BLOTS = [
   { pixel: 1, amount: 0.6 },
   { pixel: 8, amount: 0.5 },
 ];
+
+// Cities: streets, sidewalks and planters. Metres; colours are 0-255. Which houses stand where is in assets/cities/source/cities.json. See cityLayout.js.
+export const CITY = {
+  kerb: 0.15, // the sidewalk lies this much above the street
+  kerbWide: 0.22,
+  sink: 0.15, // the ground under a city lies this much below its streets
+  shoulder: 6, // the land stays level for this far around it, and then turns back into itself over `blend` metres
+  blend: 55,
+  depthPull: 0.003, // the same as for shapes: keeps distant ground from poking through
+  roomsUntil: 34, // houses this near have rooms; up to detailUntil they have windows; further off they are plain shapes
+  detailUntil: 260,
+  asphalt: [50, 48, 50], sandstone: [232, 200, 132], kerbColor: [206, 142, 78], lineColor: [214, 178, 96], planterColor: [218, 150, 80], soil: [122, 92, 62],
+  teeth: { every: 0.75, gap: 0.62, long: 0.32 }, // of the coloured band around a roof
+  // Room for a tree in the middle and a shrub on each side.
+  planter: { long: 3, wide: 1.15, high: 0.32, rim: 0.14, fromKerb: 0.45, fromCorner: 4.5, shrubAt: 1, treeSize: 0.62, shrubSize: 0.62 },
+};
+
+// Houses. Every kind is a list of attributes; buildings.js makes the walls, windows and rooms from them. The number in cities.bin follows from the order: only ever add to the end.
+// wide, deep: share of the plot. wall, band, trim: colours 0-255. bandHeight: of the toothed band around the top. parapet: how far it reaches over the roof. stripe: a dashed line under it.
+// plinth: a dark foot and corners. shop: a wide window with goods. window: width, sill and top. spacing: metres between windows.
+/** @typedef {{ name: string, wide: number[], deep: number[], wall: number[], band: number[], trim: number[], bandHeight: number, parapet: number, stripe?: number[], plinth?: boolean, shop?: boolean,
+ *   window: number[], spacing: number }} Building */
+/** @type {Building[]} */
+export const BUILDINGS = [
+  // The two houses in cairostreets.png come first.
+  { name: 'shop', wide: [0.8, 0.9], deep: [0.72, 0.8], wall: [226, 178, 104], band: [222, 150, 88], trim: [158, 84, 40], bandHeight: 1.5, parapet: 0.8, plinth: true, shop: true, window: [1, 1, 2.2], spacing: 3 },
+  { name: 'white house', wide: [0.74, 0.88], deep: [0.68, 0.78], wall: [236, 218, 194], band: [230, 200, 112], trim: [200, 178, 152], bandHeight: 1.4, parapet: 0.8, stripe: [104, 104, 156], window: [0.9, 0.9, 2.2], spacing: 2.6 },
+  { name: 'mud house', wide: [0.6, 0.76], deep: [0.6, 0.72], wall: [202, 160, 112], band: [184, 138, 92], trim: [134, 96, 62], bandHeight: 0.8, parapet: 0.45, window: [0.7, 1.2, 2.1], spacing: 3.4 },
+  { name: 'rose house', wide: [0.7, 0.84], deep: [0.66, 0.76], wall: [222, 172, 136], band: [240, 214, 170], trim: [168, 104, 78], bandHeight: 1.2, parapet: 0.7, stripe: [176, 92, 62], window: [0.85, 0.9, 2.3], spacing: 2.4 },
+  { name: 'sand store', wide: [0.82, 0.92], deep: [0.7, 0.8], wall: [218, 194, 148], band: [196, 122, 74], trim: [120, 86, 58], bandHeight: 1.3, parapet: 0.6, plinth: true, shop: true, window: [1.1, 1, 2.2], spacing: 3.2 },
+];
+export const HOUSE = {
+  wall: 0.28, storey: 3.2, roof: 0.22, yard: 0.9, kerb: CITY.kerb, door: [1.25, 2.35], frame: 0.11, // metres
+  floorColor: [206, 172, 122], dark: [44, 34, 28], wood: [150, 104, 62],
+  goods: [[232, 170, 60], [196, 72, 48], [128, 148, 74], [236, 206, 120], [150, 60, 66]],
+};
+// Rooms. spots: where furniture can stand: a wall, seen from inside, and how far along it, 0-1. filled: how many of them are used.
+export const INTERIOR = {
+  spots: [
+    { wall: 'back', share: 0.18 }, { wall: 'back', share: 0.5 }, { wall: 'back', share: 0.82 }, { wall: 'left', share: 0.3 }, { wall: 'right', share: 0.3 },
+    { wall: 'left', share: 0.72 }, { wall: 'right', share: 0.72 }, { wall: 'front', share: 0.2 }, { wall: 'front', share: 0.8 },
+  ],
+  filled: 0.75,
+  woods: [[156, 108, 66], [128, 84, 52], [176, 132, 84]],
+  jars: [[186, 104, 66], [214, 178, 128], [92, 116, 136], [150, 72, 52]],
+  lamp: [255, 214, 116],
+};
 
 // Day and night. The sun rises in the east at 6 and sets in the west at 18; the moon stands opposite it.
 // Each time of day has its own light. sunHeight: from -1 to 1, how high the sun stands when that light is at its fullest; it fades in between.
@@ -333,7 +381,9 @@ export const PHYSICS = {
   airControl: 3,
   stepDown: 0.6, // a drop bigger than this is a fall
   step: 1 / 60,
-  body: 0.28, // metres around the player that trunks stay out of
+  body: 0.28, // metres around the player that trunks and walls stay out of
+  tall: 1.95, // metres; what hangs higher is over the player's head
+  stepUp: 0.2, // metres; what is lower is simply stepped on
   swimAt: 1.25, // metres of water in which the player starts to float
   wading: 0.5, // share of the speed that is left in water that deep
 };
@@ -378,6 +428,7 @@ export const SHADOWS = {
   leaves: 0.45, // size of the leaves in a shadow: below 1 is bigger than the real ones, so they still show in the squares
   block: 0.0625, // they are drawn in squares of this size
   light: 0.66, // how bright the ground in a shadow still is
+  blocks: 20, // houses that can cast one at the same time, the nearest first
 };
 
 // Flowing water. Ripples drift along the river, in a few pictures per second.

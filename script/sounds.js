@@ -109,6 +109,16 @@ const STEPS = {
       return (value * 0.9 + fine[i] * 0.4) * (heel + toe * 0.75) * (0.55 + 0.35 * grains[i]) + thump[i] * press(t, 0, 0.01, 0.04);
     });
   },
+  street(random) { // a hard sole on stone: two short, dry taps
+    const count = toCount(0.3);
+    const [tap, grit, thump] = [makeNoise(count, 500, 2400, random), makeNoise(count, 2200, 6000, random), makeNoise(count, 70, 260, random)];
+    const toes = lerp(0.09, 0.12, random());
+    return tap.map((value, i) => {
+      const t = i / SAMPLE_RATE;
+      const [heel, toe] = [press(t, 0, 0.004, 0.018), press(t, toes, 0.006, 0.022)];
+      return value * (heel + toe * 0.6) + grit[i] * (heel * 0.25 + press(t, toes, 0.02, 0.03) * 0.3) + thump[i] * press(t, 0, 0.004, 0.03) * 0.8;
+    });
+  },
   mud(random) { // a dull slap, then the foot is pulled out and air gets in
     const count = toCount(0.46);
     const [slap, wet, suck] = [makeNoise(count, 60, 420, random), makeNoise(count, 500, 2400, random), makeNoise(count, 250, 1100, random)];

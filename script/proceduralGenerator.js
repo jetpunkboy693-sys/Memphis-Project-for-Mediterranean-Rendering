@@ -1,8 +1,9 @@
 // Procedural generator: turns terrain info into everything a chunk draws.
 // Order of work: curves -> shapes -> ground -> chunks. terrainDecompresser.js reads the file.
 // There is no three.js here, so it also runs in a background worker and in tests.
-import { ALONG_REPEAT, BIOME_BLEND, BIOMES, CHUNK, DETAIL_LEVELS, DUNE_SEED, DUNES, FACETS, GRASS, GREEN, LIGHT, PROFILES, ROCK, SHAPE, SHORE, STEP_RISER, STRATA, SURFACES, TERRAIN } from './config.js';
+import { ALONG_REPEAT, BIOME_BLEND, BIOMES, CHUNK, CITY, DETAIL_LEVELS, DUNE_SEED, DUNES, FACETS, GRASS, GREEN, LIGHT, PROFILES, ROCK, SHAPE, SHORE, STEP_RISER, STRATA, SURFACES, TERRAIN } from './config.js';
 import { createBiomeMap, fillBiomes } from './biomes.js';
+import { levelGround, listCityPlants } from './cityLayout.js';
 import { growPlants } from './flora.js';
 import { clamp, gridKey, lerp, smooth, toLinear } from './shorthands.js';
 import { linkTo, openTerrain, REGION_SIZE } from './terrainDecompresser.js';
@@ -13,6 +14,7 @@ import { linkTo, openTerrain, REGION_SIZE } from './terrainDecompresser.js';
 /** @typedef {import('./terrainDecompresser.js').ShapeLine} ShapeLine */
 /** @typedef {import('./config.js').Biome} Biome */
 /** @typedef {import('./biomes.js').BiomeMap} BiomeMap */
+/** @typedef {import('./cityDecompresser.js').City} City */
 
 // ============================================================================
 // TRAITS
@@ -1100,9 +1102,10 @@ export const TILE_LAYOUTS = DETAIL_LEVELS.map(({ stride: step }, finest) => {
  * @param {Terrain} terrain @param {number} chunkX @param {number} chunkZ
  * @param {boolean} [isFull] false: only the last detail level, for chunks far away
  * @param {Awaited<ReturnType<typeof import('./plantDecompresser.js').openPlants>> | null} [plantFile] what grows where
+ * @param {ReturnType<typeof import('./cityDecompresser.js').openCities> | null} [cityFile] what is built where
  * @returns {Promise<ChunkShape>}
  */
-export async function buildChunkShape(terrain, chunkX, chunkZ, isFull = true, plantFile = null) {
+export async function buildChunkShape(terrain, chunkX, chunkZ, isFull = true, plantFile = null, cityFile = null) {
   const [centreX, centreZ] = [chunkX * CHUNK.size, chunkZ * CHUNK.size];
   await terrain.prepare(centreX, centreZ, CHUNK.size / 2 + CHUNK.vertexSpacing);
   const shapes = terrain.findShapes(centreX, centreZ, CHUNK.size / 2 + CHUNK.vertexSpacing);
@@ -1113,9 +1116,10 @@ export async function buildChunkShape(terrain, chunkX, chunkZ, isFull = true, pl
         return owner.chunkX === chunkX && owner.chunkZ === chunkZ;
       })
       .map((part) => buildPartShape(shape, part, chunkX, chunkZ, isFull)));
-  if (!isFull) return { tiles: buildFarTiles(terrain.sampler, shapes, chunkX, chunkZ), parts, plants: null };
-  const tiles = buildTiles(terrain.sampler, shapes, chunkX, chunkZ);
-  return { tiles, parts, plants: growPlants(tiles, plantFile?.findPlantings(centreX, centreZ, CHUNK.size / 2) ?? [], chunkX, chunkZ) };
+  const cities = cityFile?.findCities(centreX, centreZ, CHUNK.size / 2 + CITY.shoulder + CITY.blend) ?? [];
+  if (!isFull) return { tiles: buildFarTiles(terrain.sampler, shapes, cities, chunkX, chunkZ), parts, plants: null };
+  const tiles = buildTiles(terrain.sampler, shapes, cities, chunkX, chunkZ);
+  return { tiles, parts, plants: growPlants(tiles, plantFile?.findPlantings(centreX, centreZ, CHUNK.size / 2) ?? [], cities.flatMap(listCityPlants), chunkX, chunkZ) };
 }
 
 /** Nudges facet corners off the grid, the same way for everyone. Corners on a tile's border only move along it, so each
@@ -1173,8 +1177,8 @@ const createTile = (count, finest, hasShape, hasWater, hasBorder, keepDetail) =>
 
 /** Tiles with only the last detail level. Its corners are a few of the full tiles' own, so both kinds meet exactly.
  * @param {ReturnType<typeof createTerrainSampler>} sampler
- * @param {Shape[]} shapes @param {number} chunkX @param {number} chunkZ @returns {TileShape[]} */
-function buildFarTiles(sampler, shapes, chunkX, chunkZ) {
+ * @param {Shape[]} shapes @param {City[]} cities @param {number} chunkX @param {number} chunkZ @returns {TileShape[]} */
+function buildFarTiles(sampler, shapes, cities, chunkX, chunkZ) {
   const finest = DETAIL_LEVELS.length - 1;
   const { stride } = DETAIL_LEVELS[finest];
   const { side, count } = TILE_LAYOUTS[finest];
@@ -1187,6 +1191,7 @@ function buildFarTiles(sampler, shapes, chunkX, chunkZ) {
   const { heights, traits, covers, greens } = sampler.sampleGrid(grid, true);
   const { inside } = fitGround(shapes, heights, grid);
   const wet = wetGround(shapes, heights, grid);
+  levelGround(cities, heights, grid, null); // this far away the streets simply lie on top
 
   return Array.from({ length: CHUNK.tilesPerSide ** 2 }, (_, tile) => {
     const firstColumn = (tile % CHUNK.tilesPerSide) * (side - 1);
@@ -1214,9 +1219,9 @@ function buildFarTiles(sampler, shapes, chunkX, chunkZ) {
 }
 
 /** @param {ReturnType<typeof createTerrainSampler>} sampler
- * @param {Shape[]} shapes @param {number} chunkX @param {number} chunkZ
+ * @param {Shape[]} shapes @param {City[]} cities @param {number} chunkX @param {number} chunkZ
  * @returns {TileShape[]} */
-function buildTiles(sampler, shapes, chunkX, chunkZ) {
+function buildTiles(sampler, shapes, cities, chunkX, chunkZ) {
   const spacing = CHUNK.vertexSpacing;
   const startX = chunkX * CHUNK.size - CHUNK.size / 2;
   const startZ = chunkZ * CHUNK.size - CHUNK.size / 2;
@@ -1242,6 +1247,7 @@ function buildTiles(sampler, shapes, chunkX, chunkZ) {
   fillBetween(dry, CHUNK_SIDE, 1);
   fillBetween(shifts, CHUNK_SIDE, 2);
   const fit = fitGround(shapes, heights, { side: CHUNK_SIDE, spacing, startX, startZ, shifts });
+  levelGround(cities, heights, { side: CHUNK_SIDE, spacing, startX, startZ, shifts }, fit.inside);
 
   const tiles = Array.from({ length: CHUNK.tilesPerSide ** 2 }, (_, tile) => {
     const firstColumn = (tile % CHUNK.tilesPerSide) * TILE_QUADS;
