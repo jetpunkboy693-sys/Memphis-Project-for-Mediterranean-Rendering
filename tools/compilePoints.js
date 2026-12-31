@@ -30,16 +30,16 @@ function shareLook(looks, point) {
     isClose(look.roughness, point.roughness) && LOOK_EXTRAS.every(({ name }) => isClose(look[name], point[name])) &&
     look.color.every((channel, i) => Math.abs(channel - point.color[i]) <= COLOR_TOLERANCE));
   if (found >= 0) return found;
-  const { color, roughness, profile, rockiness, strata } = point;
-  looks.push({ color, roughness, profile, rockiness, strata });
+  const { color, roughness, profile, rockiness, strata, grooves } = point;
+  looks.push({ color, roughness, profile, rockiness, strata, grooves });
   return looks.length - 1;
 }
 
 /** Stops the build on a look that makes no sense. @param {Look} look */
-function checkLook({ color, roughness, profile = 0, rockiness = 0, strata = 0 }) {
+function checkLook({ color, roughness, profile = 0, rockiness = 0, strata = 0, grooves = 0 }) {
   if (!PROFILES[profile]) throw new Error(`There is no profile ${profile}`);
   if (color.length !== 3 || color.some((channel) => !(channel >= 0 && channel <= 255))) throw new Error(`Bad colour: ${color}`);
-  for (const value of [roughness, rockiness, strata]) if (!(value >= 0 && value <= 1)) throw new Error(`${value} should be between 0 and 1`);
+  for (const value of [roughness, rockiness, strata, grooves]) if (!(value >= 0 && value <= 1)) throw new Error(`${value} should be between 0 and 1`);
 }
 
 /** @param {ShapeStyle} style */
@@ -213,7 +213,7 @@ function numberOf(list, name) {
 
 /**
  * Joins source files into one terrain.
- * A look is { color, roughness, profile, rockiness, strata }; only color is required. A file can name its looks under
+ * A look is { color, roughness, profile, rockiness, strata, grooves }; only color is required. A file can name its looks under
  * "looks" and use them by name. A chain can also carry the same values itself.
  * A chain is a named run of points; each point touches the one before and the one after. Its points are
  * [x, z, height], or [x, z, height, look name] where one point looks different.
@@ -230,8 +230,8 @@ export function joinSources(sources) {
   }]))));
   const styleNames = Object.keys(styles);
   const looks = Object.assign({}, ...sources.map((source) => source.looks ?? {}));
-  const readLook = (/** @type {any} */ { look, color, roughness = 0, profile = 0, rockiness = 0, strata = 0 }) => {
-    if (!look) return { color: readColor(color), roughness, profile, rockiness, strata };
+  const readLook = (/** @type {any} */ { look, color, roughness = 0, profile = 0, rockiness = 0, strata = 0, grooves = 0 }) => {
+    if (!look) return { color: readColor(color), roughness, profile, rockiness, strata, grooves };
     if (!looks[look]) throw new Error(`Unknown look: ${look}`);
     return readLook(looks[look]);
   };

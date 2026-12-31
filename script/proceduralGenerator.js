@@ -19,12 +19,12 @@ import { linkTo, openTerrain, REGION_SIZE } from './terrainDecompresser.js';
 
 /** Profiles that cut the land into steps. Each has its own trait, saying how strongly it applies. */
 const STEP_PROFILES = PROFILES.flatMap(({ stepHeight = 0, flatness = 0 }, number) => (stepHeight ? [{ number, stepHeight, flatness }] : []));
-const TRAIT = { roughness: 0, color: 1, rockiness: 4, strata: 5, steps: 6 };
+const TRAIT = { roughness: 0, color: 1, rockiness: 4, strata: 5, grooves: 6, steps: 7 };
 const TRAIT_COUNT = TRAIT.steps + STEP_PROFILES.length;
 
 /** @param {Look} look @returns {number[]} */
-const toTraits = ({ color, roughness, profile = 0, rockiness = 0, strata = 0 }) =>
-  [roughness, ...toLinear(color), rockiness, strata, ...STEP_PROFILES.map(({ number }) => Number(number === profile))];
+const toTraits = ({ color, roughness, profile = 0, rockiness = 0, strata = 0, grooves = 0 }) =>
+  [roughness, ...toLinear(color), rockiness, strata, grooves, ...STEP_PROFILES.map(({ number }) => Number(number === profile))];
 
 const BASE_TRAITS = toTraits(TERRAIN.base);
 const ROCK_COLOR = toLinear(ROCK.color);
@@ -543,8 +543,8 @@ const LAYERS = (() => {
   const wornTotal = worn.reduce((sum, size) => sum + size, 0);
   let from = 0;
   let bottom = 0;
-  return STRATA.layers.map(({ thickness, shade }, i) => {
-    const layer = { from, size: (worn[i] / wornTotal) * total, bottom, thickness, shade };
+  return STRATA.layers.map(({ thickness }, i) => {
+    const layer = { from, size: (worn[i] / wornTotal) * total, bottom, thickness };
     from += layer.size;
     bottom += thickness;
     return layer;
@@ -562,14 +562,6 @@ function wearLayers(height) {
   while (i > 0 && inside < LAYERS[i].from) i--;
   const { from, size, bottom, thickness } = LAYERS[i];
   return bottom + ((inside - from) / size) * thickness - inside;
-}
-
-/** Brightness of the layer that shows at a height. @param {number} height above the drifting layers */
-function shadeLayer(height) {
-  const inside = height - Math.floor(height / LAYERS_TOTAL) * LAYERS_TOTAL;
-  let i = LAYERS.length - 1;
-  while (i > 0 && inside < LAYERS[i].bottom) i--;
-  return LAYERS[i].shade;
 }
 
 /** Final height of a spot. @param {number} x @param {number} z @param {number} height from the curves
@@ -591,19 +583,23 @@ function addDetail(x, z, height, traits, at) {
   return height;
 }
 
-/** Final colour of a spot. Bare rock and its layers only show where the ground is steep.
- * @param {number} x @param {number} z @param {number} height @param {number} upward slope: 1 = level ground, 0 = a wall
- * @param {Float32Array} traits @param {number} at where this spot's traits start @param {Uint16Array} colors 65535 = full brightness @param {number} to */
-function paintGround(x, z, height, upward, traits, at, colors, to) {
+/** Final colour of a spot, and how strongly layers and grooves are drawn over it. They only show where the ground is steep.
+ * @param {number} x @param {number} z @param {number} upward slope: 1 = level ground, 0 = a wall
+ * @param {Float32Array} traits @param {number} at where this spot's traits start @param {{ colors: Uint16Array, marks: Uint16Array }} tile 65535 = full
+ * @param {number} to */
+function paintGround(x, z, upward, traits, at, { colors, marks }, to) {
   const rockiness = traits[at + TRAIT.rockiness];
   const strata = traits[at + TRAIT.strata];
+  const grooves = traits[at + TRAIT.grooves];
   let bare = 0;
   let shade = 1;
   for (const { scale, amount } of TERRAIN.patches) shade += valueNoise(x / scale, z / scale) * amount;
-  if (rockiness > 0.01 || strata > 0.01) {
+  if (rockiness > 0.01 || strata > 0.01 || grooves > 0.01) {
     const steep = smooth(clamp((1 - upward - ROCK.bareFrom) / (ROCK.bareTo - ROCK.bareFrom), 0, 1));
     bare = steep * Math.max(rockiness, strata);
-    if (strata > 0.01) shade *= lerp(1, shadeLayer(height - layerDrift(x, z)), strata * steep);
+    marks[to] = clamp(strata * steep, 0, 1) * 65535;
+    marks[to + 1] = clamp(grooves * steep, 0, 1) * 65535;
+    marks[to + 2] = (layerDrift(x, z) / STRATA.drift + 1) * 0.5 * 65535; // how far the layers have risen here
   }
   for (let c = 0; c < 3; c++) colors[to + c] = clamp(lerp(traits[at + TRAIT.color + c], ROCK_COLOR[c], bare) * shade, 0, 1) * 65535;
 }
@@ -887,9 +883,10 @@ export function createTerrainSampler(findPieces) {
 // The graphics card takes a triangle's colour and slope from its last corner, so that is the facet's own vertex.
 // ============================================================================
 
-/** inside: metres within a shape's rim, where the shape covers the ground; below 0 is outside, null means no shape here.
+/** marks: strength of the layers, strength of the grooves, and how far the layers have risen; see paintGround.
+ * inside: metres within a shape's rim, where the shape covers the ground; below 0 is outside, null means no shape here.
  * finest: the first detail level this tile has. keepDetail: never simplify this tile.
- * @typedef {{ positions: Float32Array, normals: Int16Array, colors: Uint16Array, inside: Float32Array | null, finest: number,
+ * @typedef {{ positions: Float32Array, normals: Int16Array, colors: Uint16Array, marks: Uint16Array, inside: Float32Array | null, finest: number,
  *   keepDetail: boolean, lowest: number, highest: number }} TileShape */
 /** @typedef {{ tiles: TileShape[], parts: PartShape[] }} ChunkShape */
 
@@ -1018,6 +1015,7 @@ function buildTiles(sampler, shapes, chunkX, chunkZ) {
       positions: new Float32Array(count * 3),
       normals: new Int16Array(count * 3),
       colors: new Uint16Array(count * 3),
+      marks: new Uint16Array(count * 3),
       inside: hasShape ? new Float32Array(count) : null,
       finest,
       keepDetail,
@@ -1048,7 +1046,7 @@ function buildTiles(sampler, shapes, chunkX, chunkZ) {
         const at = row * FACET_SIDE + column;
         const x = startX + column * spacing * 2 + corners[at * 2];
         const z = startZ + row * spacing * 2 + corners[at * 2 + 1];
-        paintGround(x, z, cornerHeights[at], upward, traits, at * TRAIT_COUNT, shape.colors, to);
+        paintGround(x, z, upward, traits, at * TRAIT_COUNT, shape, to);
       });
     }
     return shape;
@@ -1059,7 +1057,7 @@ function buildTiles(sampler, shapes, chunkX, chunkZ) {
  * @param {TileShape} tile @param {number} stride
  * @param {(column: number, row: number, isLower: boolean, upward: number, to: number) => void} paint column, row: the grid spot this facet belongs to;
  * isLower: it is the bottom right half of its square; upward: 1 = level, 0 = a wall */
-function paintFacets({ positions, normals, colors, inside, finest }, stride, paint) {
+function paintFacets({ positions, normals, colors, marks, inside, finest }, stride, paint) {
   const { step, side, starts } = TILE_LAYOUTS[finest];
   let vertex = starts[stride];
   for (let row = 0; row < TILE_QUADS; row += stride) {
@@ -1084,6 +1082,7 @@ function paintFacets({ positions, normals, colors, inside, finest }, stride, pai
           // The grid spot itself is only used where a border slides, by a triangle that lost its own corner.
           normals[at + axis] = normals[start + axis];
           colors[at + axis] = colors[start + axis];
+          marks[at + axis] = marks[start + axis];
         }
         if (inside) inside[vertex] = inside[own];
         vertex++;

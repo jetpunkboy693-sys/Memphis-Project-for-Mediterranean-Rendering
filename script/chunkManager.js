@@ -105,12 +105,12 @@ function createGroundTiles(materials) {
      * @param {{ x: number, z: number }} chunk @param {import('three').Group} group */
     add(shapes, chunk, group) {
       bordersChanged = true;
-      return shapes.map(({ positions, normals, colors, inside, finest, keepDetail, lowest, highest }, i) => {
+      return shapes.map(({ positions, normals, colors, marks, inside, finest, keepDetail, lowest, highest }, i) => {
         const column = i % CHUNK.tilesPerSide;
         const row = Math.floor(i / CHUNK.tilesPerSide);
         const mesh = createLandMesh(
           // Without `inside` the graphics card reads 0, which means "not under a shape".
-          { position: [positions, 3], normal: [normals, 3], color: [colors, 3], ...(inside && { inside: [inside, 1] }) },
+          { position: [positions, 3], normal: [normals, 3], color: [colors, 3], marks: [marks, 3], ...(inside && { inside: [inside, 1] }) },
           [tileCentre(column), (lowest + highest) / 2, tileCentre(row)],
           Math.hypot(TILE_SIZE, TILE_SIZE, highest - lowest) / 2,
         );
