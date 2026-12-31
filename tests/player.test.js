@@ -81,6 +81,9 @@ test('each region can have its own haze, blended at its edge', () => {
   assert.deepEqual(mixFog(2000, 0, fog), FOG.base);
   const [red] = mixFog(1500, 0, fog).color;
   assert.ok(Math.abs(red - FOG.base.color[0] / 2) < 1);
+  const [valley] = FOG.regions;
+  for (const [x, z] of [[0, 0], [3900, 400], [1700, 20000], [-3000, -10000]]) assert.deepEqual(mixFog(x, z).color, valley.color, `blue at ${x}, ${z}`);
+  for (const [x, z] of [[-10750, 2300], [11000, 3000], [-10650, -2250]]) assert.deepEqual(mixFog(x, z), FOG.base, `brown at ${x}, ${z}`);
 });
 
 test('nobody walks through a trunk, but everybody gets around it', () => {
