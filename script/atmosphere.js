@@ -1,8 +1,9 @@
 // Atmosphere: the haze and the sky. The haze can have another colour in every region; see FOG in config.js.
 import * as THREE from 'three';
-import { FOG, VIEW } from './config.js';
-import { haze, SKY_CODE } from './light.js';
-import { clamp, lerp, smooth } from './shorthands.js';
+import { FOG, SUN, VIEW } from './config.js';
+import { haze, SKY_CODE, SUN_DIRECTION } from './light.js';
+import { CUBE, CUBE_CODE } from './shapes.js';
+import { clamp, lerp, smooth, toLinear } from './shorthands.js';
 
 /** The haze at a place. Where regions overlap, the last one in the list lies on top.
  * @param {number} x @param {number} z world position @param {typeof FOG} [fog] @returns {{ color: number[], near: number }} */
@@ -49,9 +50,35 @@ void main() {
   sky.renderOrder = -1;
   scene.add(sky);
 
+  // --- Sun: the cube that rocks are made of, far away and glowing. Hills can hide it ---
+  const sun = new THREE.Mesh(
+    new THREE.BufferGeometry()
+      .setAttribute('position', new THREE.Float32BufferAttribute(CUBE.positions, 3))
+      .setAttribute('normal', new THREE.Float32BufferAttribute(CUBE.normals, 3)),
+    new THREE.ShaderMaterial({
+      vertexShader: `${CUBE_CODE}
+flat varying vec3 vLight;
+void main() {
+  vec3 corner = position;
+  vec3 side = normal;
+  vLight = vec3(${toLinear(SUN.color).map((value) => value.toFixed(4))}) * dot(side, vec3(${SUN.sides.map((value) => value.toFixed(4))}));
+  mat3 turn = mat3(modelMatrix);
+  faceCube((cameraPosition - modelMatrix[3].xyz) * turn, corner, side);
+  gl_Position = projectionMatrix * viewMatrix * vec4(modelMatrix[3].xyz + turn * corner, 1.0);
+}`,
+      fragmentShader: 'flat varying vec3 vLight;\nvoid main() {\n  gl_FragColor = vec4(vLight, 1.0);\n  #include <colorspace_fragment>\n}',
+    }),
+  );
+  sun.scale.setScalar(SUN.distance * Math.tan((SUN.radius * Math.PI) / 180) * 0.8); // seen from a corner, a cube is wider than its sides
+  sun.frustumCulled = false;
+  scene.add(sun); // it stands next to the camera, so it needs no origin tracking
+
   return {
-    /** @param {{ x: number, z: number }} place the player's world position */
-    update({ x, z }) {
+    sun,
+    /** @param {{ x: number, z: number }} place the player's world position @param {THREE.Vector3} eye the camera, local @param {number} seconds since the last frame */
+    update({ x, z }, eye, seconds) {
+      sun.position.copy(eye).addScaledVector(SUN_DIRECTION, SUN.distance);
+      sun.rotation.y += seconds * SUN.spin * Math.PI * 2;
       const { color, near } = mixFog(x, z);
       setColor(fog.color, color);
       fog.near = near;

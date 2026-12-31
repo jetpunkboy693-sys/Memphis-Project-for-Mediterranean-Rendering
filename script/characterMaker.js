@@ -18,14 +18,14 @@ export const HEIGHTS = { lowest: 1.45, highest: 2.05 };
 
 export const SKINS = [[212, 158, 112], [190, 130, 86], [165, 104, 63], [138, 84, 50], [108, 66, 42], [80, 50, 36]];
 export const HAIR_COLORS = [[43, 33, 29], [74, 48, 34], [112, 66, 38], [146, 138, 128]];
-export const CLOTH_COLORS = [[230, 220, 195], [206, 178, 128], [176, 116, 78], [122, 138, 104], [96, 124, 142], [150, 78, 62]];
-export const ACCENTS = [[58, 111, 140], [160, 66, 48], [70, 124, 92], [212, 160, 60], [112, 78, 122]];
+export const CLOTH_COLORS = [[236, 230, 214], [206, 178, 128], [176, 116, 78], [122, 138, 104], [96, 124, 142], [150, 78, 62]];
+export const ACCENTS = [[42, 98, 150], [160, 66, 48], [70, 124, 92], [212, 160, 60], [112, 78, 122]];
 
 const SHADE = 0.88; // brightness of the parts that are drawn darker
 
 /** Names of all hairstyles or clothes in the model. @param {import('./playerModel.js').Model} model @param {'hair' | 'clothes'} kind */
 export const listStyles = (model, kind) =>
-  [...(kind === 'hair' ? ['none'] : []), ...Object.keys(model.parts).filter((name) => name.startsWith(`${kind}.`)).map((name) => name.slice(kind.length + 1))];
+  [...(kind === 'hair' ? ['none'] : []), ...Object.keys(model.parts).filter((name) => name.startsWith(`${kind}.`) && name.split('.').length === 2).map((name) => name.slice(kind.length + 1))];
 
 /** A random but believable person. The same random numbers give the same one. @param {import('./playerModel.js').Model} model @param {() => number} random 0-1 @returns {Look} */
 export function randomLook(model, random) {
@@ -42,10 +42,10 @@ export function randomLook(model, random) {
     skin: number(SKINS),
     hair: pick(listStyles(model, 'hair').filter((name) => !isFemale || (name !== 'none' && name !== 'headcloth'))),
     hairColor: random() < 0.75 ? 0 : number(HAIR_COLORS),
-    clothes: pick(isFemale ? styles.filter((name) => name !== 'loincloth') : styles.filter((name) => name !== 'dress')),
-    clothColor: random() < 0.55 ? 0 : number(CLOTH_COLORS), // most linen was never dyed
+    clothes: pick(styles.filter((name) => isFemale || name !== 'dress')),
+    clothColor: random() < 0.55 ? 0 : number(CLOTH_COLORS), // mostly white linen
     accent: number(ACCENTS),
-    collar: random() < 0.35,
+    collar: random() < 0.2,
     bracelets: random() < 0.35,
     beard: !isFemale && random() < 0.3,
   };
@@ -112,11 +112,11 @@ function createShaper({ names, parents, joints }, { gender, build, height }) {
       const [x, y, z] = joint(bone);
       return [x + shifts[bone], y, z];
     },
-    /** @param {number[]} point @param {number} bone @param {boolean} isBody false: clothes and extras */
-    movePoint([x, y, z], bone, isBody) {
+    /** @param {number[]} point @param {number} bone @param {boolean} isFitted does it follow the legs, like skin and trousers, or hang around them, like a skirt? */
+    movePoint([x, y, z], bone, isFitted) {
       const kind = kinds[bone];
       if (kind === 'head') return [headJoint[0] + (x - headJoint[0]) * head * (1 - 0.05 * female), headJoint[1] + (y - headJoint[1]) * head, headJoint[2] + (z - headJoint[2]) * head];
-      if (kind === 'arm' || (kind === 'leg' && isBody)) {
+      if (kind === 'arm' || (kind === 'leg' && isFitted)) {
         if (y < 0.1) return [x + shifts[bone], y, z]; // feet
         const [axisX, axisZ] = findAxis(bone, y);
         return [axisX + shifts[bone] + (x - axisX) * girth[kind], y, axisZ + (z - axisZ) * girth[kind]];
@@ -136,22 +136,26 @@ function createShaper({ names, parents, joints }, { gender, build, height }) {
 
 /** @param {import('./playerModel.js').Model} model @param {Look} look @returns {Character} */
 export function makeCharacter(model, look) {
-  const { gender, hair, clothes, collar, bracelets, beard } = look;
-  const isOpen = /ilt|loincloth/.test(clothes); // clothes that leave the chest free
-  const worn = ['body', `hair.${hair}`, `clothes.${clothes}`, gender === 'female' && isOpen && 'extra.top', collar && 'extra.collar', bracelets && 'extra.bracelets', beard && 'extra.beard'];
+  const { hair, clothes, collar, bracelets, beard } = look;
+  const worn = ['body', `hair.${hair}`, `clothes.${clothes}`, `clothes.${clothes}.legs`, collar && 'extra.collar', bracelets && 'extra.bracelets', beard && 'extra.beard'];
   const parts = worn.flatMap((name) => (name && model.parts[name] ? [{ name, ...model.parts[name] }] : []));
   const shaper = createShaper(model, look);
+
+  /** How far down the sleeves reach. */
+  const sleeve = Math.min(...parts.filter(({ name }) => name.startsWith('clothes.')).flatMap(({ points, owners }) =>
+    owners.flatMap((bone, i) => (shaper.kinds[bone] === 'arm' ? [points[i * 3 + 1]] : []))));
 
   /** @type {Character} */
   const person = { joints: model.names.flatMap((_, bone) => shaper.moveJoint(bone)), points: [], owners: [], colors: paint(model, look), triangles: [], size: shaper.size };
   for (const { name, points, owners, triangles } of parts) {
     const isBody = name === 'body';
+    const isFitted = isBody || name.endsWith('.legs'); // it follows the limbs; other clothes hang around both legs
     /** New number of each point, or -1 for one that nothing uses. */
     const numbers = owners.map(() => -1);
     const heightOf = (/** @type {number} */ point) => points[point * 3 + 1];
     /** Skin under clothes is never seen, and could poke through while running. @param {number[]} corners */
-    const isHidden = (corners) => isBody && corners.every((point) => /trunk|leg/.test(shaper.kinds[owners[point]])) &&
-      parts.some(({ covers: [low, high] }) => corners.every((point) => heightOf(point) >= low && heightOf(point) <= high));
+    const isHidden = (corners) => isBody && (corners.every((point) => shaper.kinds[owners[point]] === 'arm') ? corners.every((point) => heightOf(point) >= sleeve) :
+      corners.every((point) => /trunk|leg/.test(shaper.kinds[owners[point]])) && parts.some(({ covers: [low, high] }) => corners.every((point) => heightOf(point) >= low && heightOf(point) <= high)));
     for (const [a, b, c, color] of triangles) {
       const corners = [a, b, c];
       if (isHidden(corners)) continue;
@@ -159,7 +163,7 @@ export function makeCharacter(model, look) {
         if (numbers[point] < 0) {
           numbers[point] = person.owners.length;
           person.owners.push(owners[point]);
-          person.points.push(...shaper.movePoint(points.slice(point * 3, point * 3 + 3), owners[point], isBody));
+          person.points.push(...shaper.movePoint(points.slice(point * 3, point * 3 + 3), owners[point], isFitted));
         }
         return numbers[point];
       }), color]);

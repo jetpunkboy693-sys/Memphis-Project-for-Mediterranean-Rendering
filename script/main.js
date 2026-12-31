@@ -35,7 +35,8 @@ async function startGame() {
 
   // --- Systems ---
   const canvas = /** @type {HTMLCanvasElement} */ (document.querySelector('#game'));
-  const renderer = createRenderer(canvas, camera, createCrt(canvas).fit);
+  const crt = createCrt(canvas);
+  const renderer = createRenderer(canvas, camera, (_, high) => crt.fit(high));
   const origin = createWorldOrigin();
   const chunkManager = createChunkManager(scene, origin, new Uint8Array(terrainFile), showError);
   const player = createPlayer(canvas, origin, chunkManager.getGround);
@@ -58,7 +59,7 @@ async function startGame() {
     groundCover.update(camera.position);
     plants.update(camera.position);
     setCasters([playerCamera.getCasters(), plants.getCasters()]);
-    atmosphere.update(origin.toWorld(player.position));
+    atmosphere.update(origin.toWorld(player.position), camera.position, seconds);
     renderer.render(scene, camera);
     debugPanel?.update(seconds);
   });

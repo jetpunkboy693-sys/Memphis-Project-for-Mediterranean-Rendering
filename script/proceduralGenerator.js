@@ -660,12 +660,13 @@ function addDetail(x, z, height, traits, at, cover) {
   return height;
 }
 
-/** How thick the grass is, 0-1. It grows in patches, and not on slopes. @param {number} x @param {number} z @param {number} upward 1 = level
- * @param {number} grass the land's own value */
+/** How thick the grass is, 0-1. It covers all fields, thicker in some places than in others, and thins out towards bare land and slopes.
+ * @param {number} x @param {number} z @param {number} upward 1 = level @param {number} grass the land's own value */
 function growGrass(x, z, upward, grass) {
-  if (grass < 0.3 || upward < 0.9) return 0;
+  if (grass < 0.1 || upward < 0.8) return 0;
   const patch = valueNoise(x / GRASS.patchScale + 3.7, z / GRASS.patchScale - 61.2) + 0.5 * valueNoise(x / (GRASS.patchScale * 0.3) - 17.1, z / (GRASS.patchScale * 0.3) + 9.6);
-  return grass * smooth(clamp((patch - GRASS.patchShare) / 0.3, 0, 1));
+  const thickness = lerp(GRASS.thinnest, 1, smooth(clamp(patch * 0.7 + 0.5, 0, 1)));
+  return thickness * smooth(clamp((grass - 0.1) / 0.5, 0, 1)) * clamp((upward - 0.8) / 0.12, 0, 1);
 }
 
 /** Final colour of a spot, and how strongly layers and grooves are drawn over it. They only show where the ground is steep.

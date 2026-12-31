@@ -1,4 +1,4 @@
-// Scatter: spreads many small things over the ground near the camera, such as blades of grass and pebbles.
+// Scatter: spreads many small things over the ground near the camera, such as blades of grass and rocks.
 // They stand on the ground's own triangles, so they always touch it. Where they stand follows from the place in the world.
 import * as THREE from 'three';
 import { CHUNK } from './config.js';
@@ -8,7 +8,7 @@ const STEP = 3; // metres the camera moves before the things are chosen again
 /** One kind of thing. density: how many per square metre on a triangle. nearest: things closer than this are left out.
  * highestEye: seen from higher up, there are none. shape: the triangles of one of them.
  * @typedef {{ shape: { positions: number[], normals: number[] }, material: THREE.Material, most: number, radius: number, nearest: number, highestEye: number,
- *   sink: number, density: (facet: import('./chunkManager.js').Facet, random: () => number) => number }} Kind */
+ *   sink: number, density: (facet: import('./chunkManager.js').Facet) => number }} Kind */
 
 /** Random numbers from 0 to 1 that are the same every time. @param {number} seed */
 export function createRandom(seed) {
@@ -34,7 +34,7 @@ function spreadOver(facet, kind, salt) {
   const [bx, by, bz] = [0, 1, 2].map((axis) => at[b + axis] - at[a + axis]);
   const [cx, cy, cz] = [0, 1, 2].map((axis) => at[c + axis] - at[a + axis]);
   const random = createRandom(Math.imul(tile.x, 73856093) ^ Math.imul(tile.z, 19349663) ^ Math.imul(number, 83492791) ^ salt);
-  const count = Math.floor((Math.abs(bx * cz - cx * bz) / 2) * kind.density(facet, random) + random());
+  const count = Math.floor((Math.abs(bx * cz - cx * bz) / 2) * kind.density(facet) + random());
   const things = new Float32Array(count * 4);
   let kept = 0;
   for (let i = 0; i < count; i++) {
@@ -48,7 +48,7 @@ function spreadOver(facet, kind, salt) {
   return things.subarray(0, kept * 4);
 }
 
-/** One mesh with a list of places, and the colour of the ground at each. @param {Kind} kind */
+/** One mesh with a list of places, and the colour and grass of the ground at each. @param {Kind} kind */
 function createField({ shape, material, most, radius, nearest }) {
   const geometry = new THREE.InstancedBufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(shape.positions, 3));
@@ -64,12 +64,12 @@ function createField({ shape, material, most, radius, nearest }) {
   return {
     mesh,
     /** Only takes things that can show before the next choice. @param {THREE.Vector3} eye
-     * @param {(add: (things: Float32Array, colors: ArrayLike<number>, color: number, shiftX: number, shiftZ: number) => void) => void} collect */
+     * @param {(add: (things: Float32Array, colors: ArrayLike<number>, color: number, grass: number, shiftX: number, shiftZ: number) => void) => void} collect */
     fill(eye, collect) {
       let count = 0;
       const furthest = (radius + STEP) ** 2;
       const closest = Math.max(0, nearest - STEP) ** 2;
-      collect((things, colors, color, shiftX, shiftZ) => {
+      collect((things, colors, color, grass, shiftX, shiftZ) => {
         for (let at = 0; at < things.length && count < most; at += 4) {
           const [x, z] = [things[at] + shiftX, things[at + 2] + shiftZ];
           const awaySq = (x - eye.x) ** 2 + (z - eye.z) ** 2;
@@ -82,6 +82,7 @@ function createField({ shape, material, most, radius, nearest }) {
           tints.array[to] = colors[color];
           tints.array[to + 1] = colors[color + 1];
           tints.array[to + 2] = colors[color + 2];
+          tints.array[to + 3] = grass * 257;
         }
       });
       geometry.instanceCount = count;
@@ -127,7 +128,8 @@ export function createScatter(scene, origin, chunkManager, kinds) {
             if (!things.length) return;
             const chunkX = Math.floor(tile.x / CHUNK.tilesPerSide) - origin.chunkX;
             const chunkZ = Math.floor(tile.z / CHUNK.tilesPerSide) - origin.chunkZ;
-            add(things, tile.mesh.geometry.attributes.color.array, own * 3, chunkX * CHUNK.size, chunkZ * CHUNK.size);
+            const { color, marks } = tile.mesh.geometry.attributes;
+            add(things, color.array, own * 3, marks.array[own * 4 + 3], chunkX * CHUNK.size, chunkZ * CHUNK.size);
           });
         });
       }

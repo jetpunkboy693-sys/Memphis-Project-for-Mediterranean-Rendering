@@ -16,7 +16,6 @@ const vec3 = (/** @type {number[]} */ values) => `vec3(${values.map(glsl)})`;
 export const haze = { value: new THREE.Color() };
 
 export const SUN_DIRECTION = new THREE.Vector3(...LIGHT.sun.direction).normalize();
-const degrees = (/** @type {number} */ angle) => Math.cos((angle * Math.PI) / 180);
 
 /** skyAt: the colour of the sky in a direction, for the sky itself and for its reflection. */
 export const SKY_CODE = `const vec3 SUN = ${vec3(SUN_DIRECTION.toArray())};
@@ -24,7 +23,13 @@ vec3 skyAt(vec3 direction, vec3 haze) {
   vec3 color = mix(haze, ${vec3(toLinear(SKY.color))}, smoothstep(0.0, ${glsl(SKY.clearFrom)}, direction.y));
   float near = max(0.0, dot(direction, SUN));
   color += ${vec3(toLinear(SUN.glowColor))} * (${glsl(SUN.glow)} * pow(near, 90.0) + ${glsl(SUN.glow * 0.45)} * pow(near, 10.0));
-  return near > ${degrees(SUN.radius).toFixed(7)} ? ${vec3(toLinear(SUN.color))} : color;
+  return color;
+}
+// The same with the sun in it, as a square. Only for mirrors: the real one is a cube (atmosphere.js).
+vec3 skyWithSun(vec3 direction, vec3 haze) {
+  vec3 across = normalize(cross(SUN, vec3(0.0, 1.0, 0.0)));
+  vec2 off = abs(vec2(dot(direction, across), dot(direction, cross(across, SUN))));
+  return max(off.x, off.y) < ${Math.sin((SUN.radius * Math.PI) / 180).toFixed(6)} && dot(direction, SUN) > 0.0 ? ${vec3(toLinear(SUN.color))} : skyAt(direction, haze);
 }`;
 
 // ============================================================================
