@@ -82,8 +82,8 @@ const SOURCE_STYLES = {
 const profile = (/** @type {string} */ name) => PROFILES.findIndex((entry) => entry.name === name);
 const SOURCE_LOOKS = {
   floodplain: { color: '#7f9653', roughness: 0.015 },
-  desertEdge: { color: '#dbc090', roughness: 0.12 },
-  plateau: { color: '#cfae7c', roughness: 0.2, rockiness: 0.2, strata: 0.2, grooves: 0.3 },
+  desertEdge: { color: '#dbc090', roughness: 0.12, dunes: 0.5 },
+  plateau: { color: '#cfae7c', roughness: 0.2, rockiness: 0.2, strata: 0.2, grooves: 0.3, dunes: 1 },
   scarp: { color: '#c49d6e', roughness: 0.12, rockiness: 0.65, strata: 0.7, grooves: 0.6 },
   cliff: { color: '#b58c62', roughness: 0.05, rockiness: 0.8, strata: 0.9, grooves: 0.9, profile: profile('cliffs') },
 };

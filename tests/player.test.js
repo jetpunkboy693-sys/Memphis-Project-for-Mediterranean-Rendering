@@ -22,7 +22,7 @@ function play(physics, feet, wish, seconds, jump = false) {
   return highest;
 }
 
-test('the player falls, lands, and jumps about 1.3 m', () => {
+test('the player falls, lands, and jumps about 1.2 m', () => {
   const physics = createPlayerPhysics(makeHill(0));
   const feet = { x: -50, y: 20, z: 0 };
   play(physics, feet, STILL, 1);

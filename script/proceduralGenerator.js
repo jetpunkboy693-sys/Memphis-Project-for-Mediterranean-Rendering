@@ -1,7 +1,7 @@
 // Procedural generator: turns terrain info into everything a chunk draws.
 // Order of work: curves -> shapes -> ground -> chunks. terrainDecompresser.js reads the file.
 // There is no three.js here, so it also runs in a background worker and in tests.
-import { ALONG_REPEAT, CHUNK, DETAIL_LEVELS, FACETS, PROFILES, ROCK, SHAPE, STEP_RISER, STRATA, TERRAIN } from './config.js';
+import { ALONG_REPEAT, CHUNK, DETAIL_LEVELS, DUNES, FACETS, PROFILES, ROCK, SHAPE, STEP_RISER, STRATA, TERRAIN } from './config.js';
 import { clamp, gridKey, lerp, smooth, toLinear } from './shorthands.js';
 import { linkTo, openTerrain, REGION_SIZE } from './terrainDecompresser.js';
 
@@ -19,15 +19,16 @@ import { linkTo, openTerrain, REGION_SIZE } from './terrainDecompresser.js';
 
 /** Profiles that cut the land into steps. Each has its own trait, saying how strongly it applies. */
 const STEP_PROFILES = PROFILES.flatMap(({ stepHeight = 0, flatness = 0 }, number) => (stepHeight ? [{ number, stepHeight, flatness }] : []));
-const TRAIT = { roughness: 0, color: 1, rockiness: 4, strata: 5, grooves: 6, steps: 7 };
+const TRAIT = { roughness: 0, color: 1, rockiness: 4, strata: 5, grooves: 6, dunes: 7, steps: 8 };
 const TRAIT_COUNT = TRAIT.steps + STEP_PROFILES.length;
 
 /** @param {Look} look @returns {number[]} */
-const toTraits = ({ color, roughness, profile = 0, rockiness = 0, strata = 0, grooves = 0 }) =>
-  [roughness, ...toLinear(color), rockiness, strata, grooves, ...STEP_PROFILES.map(({ number }) => Number(number === profile))];
+const toTraits = ({ color, roughness, profile = 0, rockiness = 0, strata = 0, grooves = 0, dunes = 0 }) =>
+  [roughness, ...toLinear(color), rockiness, strata, grooves, dunes, ...STEP_PROFILES.map(({ number }) => Number(number === profile))];
 
 const BASE_TRAITS = toTraits(TERRAIN.base);
 const ROCK_COLOR = toLinear(ROCK.color);
+const DUNE_COLOR = toLinear(DUNES.color);
 
 // ============================================================================
 // CURVES
@@ -565,6 +566,30 @@ function wearLayers(height) {
   return bottom + ((inside - from) / size) * thickness - inside;
 }
 
+/** How much of the ground is covered by dunes here, 0-1. @param {number} x @param {number} z @param {number} dunes the land's own value */
+function coverWithDunes(x, z, dunes) {
+  if (dunes < 0.1) return 0; // a trace that spread from far away, for example onto fields
+  const field = valueNoise(x / DUNES.fieldScale + 71.3, z / DUNES.fieldScale - 44.9);
+  return ((dunes - 0.1) / 0.9) * smooth(clamp((field + 0.35) / 0.5, 0, 1));
+}
+
+/** Where a spot lies between two hollows: 0-1, rising until DUNES.crestAt. @param {number} x @param {number} z */
+function placeOnDune(x, z) {
+  const bend = valueNoise(x / DUNES.bendScale - 13.7, z / DUNES.bendScale + 88.1) * DUNES.bend;
+  const along = (x * DUNES.across[0] + z * DUNES.across[1] + bend) / DUNES.spacing;
+  return along - Math.floor(along);
+}
+
+/** Height of the dunes, in metres. Half of it is below the ground's own height, so the land as a whole stays level.
+ * @param {number} x @param {number} z @param {number} cover 0-1 */
+function duneHeight(x, z, cover) {
+  const part = placeOnDune(x, z);
+  const rise = part < DUNES.crestAt ? (part / DUNES.crestAt) ** 1.4 : (1 - part) / (1 - DUNES.crestAt);
+  // Ridges swell and shrink along their length, so none of them is an endless wall.
+  const size = 0.7 + 0.3 * valueNoise(x / (DUNES.bendScale * 0.6) + 29.4, z / (DUNES.bendScale * 0.6) + 5.8);
+  return (rise * size - 0.35) * cover * DUNES.height;
+}
+
 /** Final height of a spot. @param {number} x @param {number} z @param {number} height from the curves
  * @param {Float32Array} traits @param {number} at where this spot's traits start */
 function addDetail(x, z, height, traits, at) {
@@ -572,10 +597,12 @@ function addDetail(x, z, height, traits, at) {
     const share = traits[at + TRAIT.steps + i];
     if (share > 0.01) height += (stepHeightAt(height, profile) - height) * share;
   });
-  const rockiness = traits[at + TRAIT.rockiness];
+  const cover = coverWithDunes(x, z, traits[at + TRAIT.dunes]); // sand buries the rock
+  const rockiness = traits[at + TRAIT.rockiness] * (1 - cover);
   if (rockiness > 0.01) height += cragHeight(x, z, rockiness);
-  const strata = traits[at + TRAIT.strata];
+  const strata = traits[at + TRAIT.strata] * (1 - cover);
   if (strata > 0.01) height += wearLayers(height - layerDrift(x, z)) * strata;
+  if (cover > 0) height += duneHeight(x, z, cover);
   const roughness = traits[at + TRAIT.roughness];
   if (roughness > 0) {
     height += roughenHeight(x, z, roughness);
@@ -589,12 +616,14 @@ function addDetail(x, z, height, traits, at) {
  * @param {Float32Array} traits @param {number} at where this spot's traits start @param {{ colors: Uint16Array, marks: Uint16Array }} tile 65535 = full
  * @param {number} to */
 function paintGround(x, z, upward, traits, at, { colors, marks }, to) {
-  const rockiness = traits[at + TRAIT.rockiness];
-  const strata = traits[at + TRAIT.strata];
-  const grooves = traits[at + TRAIT.grooves];
+  const cover = coverWithDunes(x, z, traits[at + TRAIT.dunes]);
+  const rockiness = traits[at + TRAIT.rockiness] * (1 - cover);
+  const strata = traits[at + TRAIT.strata] * (1 - cover);
+  const grooves = traits[at + TRAIT.grooves] * (1 - cover);
   let bare = 0;
   let shade = 1;
   for (const { scale, amount } of TERRAIN.patches) shade += valueNoise(x / scale, z / scale) * amount;
+  if (cover > 0 && placeOnDune(x, z) > DUNES.crestAt) shade *= lerp(1, DUNES.steepShade, cover);
   if (rockiness > 0.01 || strata > 0.01 || grooves > 0.01) {
     const steep = smooth(clamp((1 - upward - ROCK.bareFrom) / (ROCK.bareTo - ROCK.bareFrom), 0, 1));
     bare = steep * Math.max(rockiness, strata);
@@ -602,7 +631,7 @@ function paintGround(x, z, upward, traits, at, { colors, marks }, to) {
     marks[to + 1] = clamp(grooves * steep, 0, 1) * 65535;
     marks[to + 2] = (layerDrift(x, z) / STRATA.drift + 1) * 0.5 * 65535; // how far the layers have risen here
   }
-  for (let c = 0; c < 3; c++) colors[to + c] = clamp(lerp(traits[at + TRAIT.color + c], ROCK_COLOR[c], bare) * shade, 0, 1) * 65535;
+  for (let c = 0; c < 3; c++) colors[to + c] = clamp(lerp(lerp(traits[at + TRAIT.color + c], DUNE_COLOR[c], cover * 0.7), ROCK_COLOR[c], bare) * shade, 0, 1) * 65535;
 }
 
 // ============================================================================

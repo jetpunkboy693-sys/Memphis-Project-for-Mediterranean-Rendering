@@ -7,7 +7,7 @@ import { clamp, lerp } from './shorthands.js';
 // Metres, and metres per second. The player is a person of about 2 m, so the land feels as big as it is.
 export const EYE_HEIGHT = 1.85;
 const WALK_SPEED = 2.5;
-const RUN_SPEED = 6;
+const RUN_SPEED = 7.5;
 const FLY_SPEED = 200;
 const FAST_FLY_SPEED = 800;
 const CLIMB_EFFORT = 0.9; // how much steep ground slows you down: a slope of 45 degrees leaves 40%
