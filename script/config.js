@@ -252,13 +252,15 @@ export const PLACES = [
   { name: 'Saqqara, from the fields', x: -2300, z: -2000, y: 62, yaw: 1.1, pitch: -0.06 },
   { name: 'Saqqara plateau', x: -2650, z: -2600, y: 128, yaw: 1.06, pitch: -0.2 },
   { name: 'Memphis', x: 250, z: 200, y: 118, yaw: 1.1, pitch: -0.3 },
-  { name: 'Nile', x: 3650, z: 750, y: 75, yaw: -0.5, pitch: -0.25 },
-  { name: 'River bank, from the water', x: 3900, z: 400, y: 20, yaw: 0.6, pitch: -0.03 },
+  { name: 'Nile', x: 4250, z: 750, y: 75, yaw: -0.5, pitch: -0.25 },
+  { name: 'River bank, from the water', x: 4560, z: 400, y: 20, yaw: 0.6, pitch: -0.03 },
   { name: 'Island in the Nile', x: 2850, z: -6650, y: 150, yaw: 0, pitch: -0.3 },
   { name: 'Fork of the Nile, north', x: -1700, z: -13400, y: 200, yaw: -0.2, pitch: -0.3 },
-  { name: 'Nile, far south', x: 2300, z: 15500, y: 130, yaw: 0, pitch: -0.25 },
-  { name: 'Edge of the desert', x: -2690, z: -2000, y: 32, yaw: 1.0, pitch: -0.1 },
-  { name: 'Eastern desert', x: 11000, z: 3000, y: 420, yaw: -1.2, pitch: -0.15 },
+  { name: 'Nile, far south', x: 4300, z: 15500, y: 130, yaw: 0, pitch: -0.25 },
+  { name: 'Edge of the desert', x: -2640, z: -2000, y: 32, yaw: 1.2, pitch: 0 },
+  { name: 'East bank, desert close to the river', x: 5100, z: 7400, y: 120, yaw: -0.7, pitch: -0.2 },
+  { name: 'Desert plain', x: 6800, z: -3200, y: 90, yaw: -0.9, pitch: -0.08 },
+  { name: 'Eastern desert', x: 11000, z: 3000, y: 200, yaw: -1.2, pitch: -0.15 },
   { name: 'Giza plateau', x: -10600, z: -14650, y: 173, yaw: 1.17, pitch: -0.2 },
   { name: 'Tallest mountain', x: 5850, z: -9350, y: 318, yaw: -0.84, pitch: -0.12 },
   { name: 'Muqattam cliffs', x: 5900, z: -8500, y: 328, yaw: -0.8, pitch: -0.12 },
@@ -393,8 +395,8 @@ export const FOG = {
   regions: [
     // Moist air over the green valley. The points follow its middle, from the survey.
     { name: 'floodplain', blend: 1400, color: [142, 178, 204], near: 1600, path: [
-      [-5200, -18000, 5000], [-4300, -12600, 5300], [-1770, -8000, 5400], [915, -3400, 3300], [1720, 1250, 3700], [1020, 5900, 3300],
-      [300, 10500, 2900], [1770, 15100, 3600], [1520, 19700, 4300], [1680, 26500, 4500],
+      [-5200, -18000, 5000], [-4300, -12600, 5300], [-1770, -8000, 5400], [915, -3400, 3600], [1700, 1250, 3900], [1500, 5900, 3900],
+      [1750, 10500, 4400], [1450, 15100, 4200], [2250, 19700, 4800], [1800, 26500, 4700],
     ] },
   ],
 };
