@@ -5,7 +5,8 @@ export const SCREEN = { width: 320, height: 240, widestPixel: 4 / 3 };
 
 export const CHUNK = {
   size: 2048,
-  loadRadius: 1, // 1 = a 3 x 3 area
+  loadRadius: 3, // 3 = a 7 x 7 area
+  fullRadius: 1, // chunks this near get every detail level (3 x 3); the ones around them only the last one, which is quick to build
   tilesPerSide: 4, // each chunk is culled, and picks its detail, in 4 x 4 tiles
   vertexSpacing: 6.4, // finest grid, only drawn where a shape lies on the ground
   swapMargin: 16, // how far past an edge the player goes before (0 0 0) moves
@@ -16,9 +17,11 @@ export const CHUNK = {
 export const DETAIL_LEVELS = [
   { name: 'high', stride: 1, maxDistance: 320 },
   { name: 'mid', stride: 2, maxDistance: 640 },
-  { name: 'low', stride: 4, maxDistance: Infinity },
+  { name: 'low', stride: 4, maxDistance: 1800 }, // must end before the 3 x 3 full chunks do
+  { name: 'far', stride: 16, maxDistance: Infinity },
 ];
 export const DETAIL_MARGIN = 32; // extra distance before detail drops, stops flickering
+export const DETAIL_FADE = 0.4; // seconds in which old and new detail are dithered into each other
 
 // The land's facets: flat triangles, two grid steps wide. Their corners are moved up to this many metres, so no rows show.
 // Keep it below half a grid step, or facets could turn inside out.
@@ -142,7 +145,7 @@ export const LIGHT = {
 export const VIEW = {
   fov: 62,
   near: 0.5,
-  far: 2000, // must stay below chunk size minus swapMargin, or the edge shows
+  far: 6000, // must stay below chunk size x loadRadius minus swapMargin, or the edge shows
 };
 
 // Haze. Colours are 0-255. Every region can have its own: inside its radius the haze has that colour, and over the next
@@ -150,7 +153,7 @@ export const VIEW = {
 // Example region: { name: 'delta', x: 0, z: -90000, radius: 20000, blend: 8000, color: [150, 170, 160], near: 1500 }
 /** @typedef {{ name: string, x: number, z: number, radius: number, blend: number, color: number[], near: number }} FogRegion */
 export const FOG = {
-  base: { color: [186, 150, 110], near: 1100 },
+  base: { color: [186, 150, 110], near: 1600 },
   /** @type {FogRegion[]} */
   regions: [],
 };

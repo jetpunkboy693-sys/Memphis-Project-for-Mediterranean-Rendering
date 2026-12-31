@@ -213,29 +213,48 @@ vec3 addRock(vec3 color) {
   return min(color, vec3(1.0));
 }`;
 
+// ----------------------------------------------------------------------------
+// Fading: while detail changes, old and new land are both drawn. A dither pattern on the screen gives each pixel to one of
+// them. All land shares one progress, so every pixel shows either the old world or the new one and no gap can open.
+// ----------------------------------------------------------------------------
+
+/** 0 = only the old land shows, 1 = only the new. */
+export const fadeProgress = { value: 1 };
+export const FADE = { steady: 0, entering: 1, leaving: 2 };
+
+const FADE_COMMON = `uniform float fadeProgress;
+uniform int fadeRole;
+const int DITHER[16] = int[](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);`;
+const FADE_FRAGMENT = `if (fadeRole != 0) {
+  ivec2 dot = ivec2(gl_FragCoord.xy) & 3;
+  bool showsNew = (float(DITHER[dot.y * 4 + dot.x]) + 0.5) / 16.0 < fadeProgress;
+  if (showsNew != (fadeRole == 1)) discard;
+}`;
+
 /**
  * Ground: one colour per triangle, with rock layers, grooves and blots. Under a shape, the ground is pushed to the very back of the scene:
  * the shape always shows, and if it misses a pixel, that pixel is ground instead of a gap.
- */
-export const createGroundMaterial = () =>
+
+ * @param {number} role one of FADE */
+export const createGroundMaterial = (role) =>
   makeSolid(new THREE.MeshLambertMaterial({ vertexColors: true }), 'ground', {
-    uniforms: { originChunk },
+    uniforms: { originChunk, fadeProgress, fadeRole: { value: role } },
     vertex: {
       common: `${BLOTS_VERTEX.common}\nattribute float inside;\nattribute vec3 marks;\nvarying float vInside;\nflat varying vec3 vMarks;`,
       begin_vertex: `${BLOTS_VERTEX.begin_vertex}\nvInside = inside;\nvMarks = marks;`,
     },
     fragment: {
-      common: `${BLOTS_FRAGMENT}\n${ROCK_FRAGMENT}\nvarying float vInside;`,
+      common: `${FADE_COMMON}\n${BLOTS_FRAGMENT}\n${ROCK_FRAGMENT}\nvarying float vInside;`,
       color_fragment: 'diffuseColor.rgb = addAllBlots(addRock(diffuseColor.rgb), 1.0);',
-      clipping_planes_fragment: `gl_FragDepth = vInside > ${SHAPE.rimOverlap.toFixed(2)} ? 0.99999 : gl_FragCoord.z;`,
+      clipping_planes_fragment: `${FADE_FRAGMENT}\ngl_FragDepth = vInside > ${SHAPE.rimOverlap.toFixed(2)} ? 0.999999 : gl_FragCoord.z;`,
     },
   });
 
-/** Shapes: strips that each have one of the SURFACES. */
-export const createShapeMaterial = () =>
+/** Shapes: strips that each have one of the SURFACES. @param {number} role one of FADE */
+export const createShapeMaterial = (role) =>
   makeSolid(new THREE.MeshLambertMaterial(), 'shape', {
     solid: ['normal'], // fog stays smooth: shape triangles can be wide enough for steps to show
-    uniforms: { originChunk },
+    uniforms: { originChunk, fadeProgress, fadeRole: { value: role } },
     vertex: {
       common: `${BLOTS_VERTEX.common}
 attribute float surface;
@@ -246,7 +265,8 @@ const vec4 SURFACES[${SURFACES.length}] = vec4[](${SURFACES.map(({ color, stretc
       project_vertex: `gl_Position = projectionMatrix * vec4(mvPosition.xyz * ${(1 - SHAPE.depthPull).toFixed(4)}, 1.0);`,
     },
     fragment: {
-      common: `${BLOTS_FRAGMENT}\nflat varying vec4 vSurface;`,
+      common: `${FADE_COMMON}\n${BLOTS_FRAGMENT}\nflat varying vec4 vSurface;`,
+      clipping_planes_fragment: FADE_FRAGMENT,
       color_fragment: 'diffuseColor.rgb *= addAllBlots(vSurface.rgb, vSurface.a);',
     },
   });

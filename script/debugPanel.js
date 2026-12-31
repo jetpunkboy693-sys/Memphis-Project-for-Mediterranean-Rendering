@@ -4,12 +4,12 @@ import GUI from 'lil-gui';
 import { CHUNK, DETAIL_LEVELS, PLACES } from './config.js';
 import { loadTerrain } from './proceduralGenerator.js';
 
-const DETAIL_TINTS = [0x66ff66, 0xffdd55, 0xff6666];
+const DETAIL_TINTS = [0x66ff66, 0xffdd55, 0xff6666, 0x6688ff];
 
 /** @param {{ scene: THREE.Scene, renderer: THREE.WebGLRenderer, chunkManager: any, origin: any, player: any, terrainFile: Uint8Array }} game */
 export async function createDebugPanel({ scene, renderer, chunkManager, origin, player, terrainFile }) {
   const gui = new GUI({ title: 'Engine debug' });
-  const stats = { fps: '', position: '', chunk: '', triangles: '', 'high / mid / low': '', 'last chunk built in': '' };
+  const stats = { fps: '', position: '', chunk: '', triangles: '', 'tiles per detail': '', 'last chunk built in': '' };
   for (const name of Object.keys(stats)) gui.add(stats, /** @type {any} */ (name)).disable().listen();
 
   // --- Curves and points overlay ---
@@ -30,7 +30,7 @@ export async function createDebugPanel({ scene, renderer, chunkManager, origin, 
   async function drawOverlay() {
     if (!overlay.visible) return;
     const centre = origin.toWorld({ x: 0, z: 0 });
-    const reach = CHUNK.size * (CHUNK.loadRadius + 0.5);
+    const reach = CHUNK.size * (CHUNK.fullRadius + 0.5);
     await terrain.prepare(centre.x, centre.z, reach);
     const now = origin.toWorld({ x: 0, z: 0 });
     if (now.x !== centre.x || now.z !== centre.z) return; // the world moved meanwhile, and a newer call is on its way
@@ -83,7 +83,7 @@ export async function createDebugPanel({ scene, renderer, chunkManager, origin, 
       stats.chunk = `${origin.chunkX}, ${origin.chunkZ}`;
       stats.triangles = renderer.info.render.triangles.toLocaleString('en-US');
       const levels = [...chunkManager.tiles.values()].map((tile) => tile.level);
-      stats['high / mid / low'] = DETAIL_LEVELS.map((_, i) => levels.filter((level) => level === i).length).join(' / ');
+      stats['tiles per detail'] = DETAIL_LEVELS.map((_, i) => levels.filter((level) => level === i).length).join(' / ');
       stats['last chunk built in'] = `${chunkManager.getBuildTime().toFixed(0)} ms`;
       frames = 0;
       elapsed = 0;

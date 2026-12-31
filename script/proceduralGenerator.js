@@ -761,7 +761,7 @@ function spreadPlane(plane, share, strength, targets, basePush, side, passes) {
 // ============================================================================
 
 const BLOCK = TERRAIN.fieldBlock; // distance between block centres; each block reaches this far each way
-const MAX_BLOCKS = 48; // a 3 x 3 chunk area needs 25; finished blocks kept in memory, about 0.2 MB each
+const MAX_BLOCKS = 100; // a 7 x 7 chunk area needs 81; finished blocks kept in memory, about 0.2 MB each
 
 /** How far past a position the sampler may look for curves: two blocks, plus the reach of the coarsest grid. */
 export const FIELD_MARGIN = BLOCK * 2 + TERRAIN.fieldSpacing * SOLVE_STEPS[0].coarseness * 1.5;
@@ -914,9 +914,10 @@ const TILE_LAYOUTS = DETAIL_LEVELS.map(({ stride: step }, finest) => {
  * Everything one chunk draws: its ground, and its own parts of any bigger shapes.
  * Positions are relative to the chunk centre, so numbers stay small.
  * @param {Terrain} terrain @param {number} chunkX @param {number} chunkZ
+ * @param {boolean} [isFull] false: only the last detail level, for chunks far away
  * @returns {Promise<ChunkShape>}
  */
-export async function buildChunkShape(terrain, chunkX, chunkZ) {
+export async function buildChunkShape(terrain, chunkX, chunkZ, isFull = true) {
   const [centreX, centreZ] = [chunkX * CHUNK.size, chunkZ * CHUNK.size];
   await terrain.prepare(centreX, centreZ, CHUNK.size / 2 + CHUNK.vertexSpacing);
   const shapes = terrain.findShapes(centreX, centreZ, CHUNK.size / 2 + CHUNK.vertexSpacing);
@@ -927,7 +928,7 @@ export async function buildChunkShape(terrain, chunkX, chunkZ) {
         return owner.chunkX === chunkX && owner.chunkZ === chunkZ;
       })
       .map((part) => buildPartShape(shape, part, chunkX, chunkZ)));
-  return { tiles: buildTiles(terrain.sampler, shapes, chunkX, chunkZ), parts };
+  return { tiles: (isFull ? buildTiles : buildFarTiles)(terrain.sampler, shapes, chunkX, chunkZ), parts };
 }
 
 /** Nudges facet corners off the grid, the same way for everyone. Corners on a tile's border only move along it, so each
@@ -961,6 +962,62 @@ function fillBetween(values, side, size, wanted) {
       for (let i = 0; i < size; i++) values[spot * size + i] = (values[(spot - step) * size + i] + values[(spot + step) * size + i]) / 2;
     }
   }
+}
+
+/** An empty tile. @param {number} count vertices @param {number} finest @param {boolean} hasShape @param {boolean} keepDetail @returns {TileShape} */
+const createTile = (count, finest, hasShape, keepDetail) => ({
+  positions: new Float32Array(count * 3),
+  normals: new Int16Array(count * 3),
+  colors: new Uint16Array(count * 3),
+  marks: new Uint16Array(count * 3),
+  inside: hasShape ? new Float32Array(count) : null,
+  finest,
+  keepDetail,
+  lowest: Infinity,
+  highest: -Infinity,
+});
+
+/** Tiles with only the last detail level. Its corners are a few of the full tiles' own, so both kinds meet exactly.
+ * @param {ReturnType<typeof createTerrainSampler>} sampler
+ * @param {Shape[]} shapes @param {number} chunkX @param {number} chunkZ @returns {TileShape[]} */
+function buildFarTiles(sampler, shapes, chunkX, chunkZ) {
+  const finest = DETAIL_LEVELS.length - 1;
+  const { stride } = DETAIL_LEVELS[finest];
+  const { side, count } = TILE_LAYOUTS[finest];
+  const spacing = CHUNK.vertexSpacing * stride;
+  const startX = chunkX * CHUNK.size - CHUNK.size / 2;
+  const startZ = chunkZ * CHUNK.size - CHUNK.size / 2;
+  const gridSide = (CHUNK_SIDE - 1) / stride + 1;
+  const corners = nudgeCorners(startX, startZ);
+  const shifts = Float32Array.from({ length: gridSide ** 2 * 2 }, (_, i) => {
+    const spot = i >> 1;
+    return corners[((Math.floor(spot / gridSide) * FACET_SIDE + (spot % gridSide)) * (stride / 2)) * 2 + (i & 1)];
+  });
+  const grid = { side: gridSide, spacing, startX, startZ, shifts };
+  const { heights, traits } = sampler.sampleGrid(grid);
+  const { inside } = fitGround(shapes, heights, grid);
+
+  return Array.from({ length: CHUNK.tilesPerSide ** 2 }, (_, tile) => {
+    const firstColumn = (tile % CHUNK.tilesPerSide) * (side - 1);
+    const firstRow = Math.floor(tile / CHUNK.tilesPerSide) * (side - 1);
+    const spots = Array.from({ length: side ** 2 }, (_, i) => (firstRow + Math.floor(i / side)) * gridSide + firstColumn + (i % side));
+    const shape = createTile(count, finest, spots.some((spot) => inside[spot] > FAR_OUTSIDE), false);
+    spots.forEach((spot, vertex) => {
+      shape.positions[vertex * 3] = (spot % gridSide) * spacing + shifts[spot * 2] - CHUNK.size / 2;
+      shape.positions[vertex * 3 + 1] = heights[spot];
+      shape.positions[vertex * 3 + 2] = Math.floor(spot / gridSide) * spacing + shifts[spot * 2 + 1] - CHUNK.size / 2;
+      if (shape.inside) shape.inside[vertex] = inside[spot];
+      shape.lowest = Math.min(shape.lowest, heights[spot]);
+      shape.highest = Math.max(shape.highest, heights[spot]);
+    });
+    paintFacets(shape, stride, (tileColumn, tileRow, _isLower, upward, to) => {
+      const spot = (firstRow + tileRow / stride) * gridSide + firstColumn + tileColumn / stride;
+      const x = startX + (spot % gridSide) * spacing + shifts[spot * 2];
+      const z = startZ + Math.floor(spot / gridSide) * spacing + shifts[spot * 2 + 1];
+      paintGround(x, z, upward, traits, spot * TRAIT_COUNT, shape, to);
+    });
+    return shape;
+  });
 }
 
 /** @param {ReturnType<typeof createTerrainSampler>} sampler
@@ -1011,17 +1068,7 @@ function buildTiles(sampler, shapes, chunkX, chunkZ) {
 
     const finest = hasShape ? 0 : 1;
     const { step, side, count } = TILE_LAYOUTS[finest];
-    const shape = {
-      positions: new Float32Array(count * 3),
-      normals: new Int16Array(count * 3),
-      colors: new Uint16Array(count * 3),
-      marks: new Uint16Array(count * 3),
-      inside: hasShape ? new Float32Array(count) : null,
-      finest,
-      keepDetail,
-      lowest: Infinity,
-      highest: -Infinity,
-    };
+    const shape = createTile(count, finest, hasShape, keepDetail);
     for (let vertex = 0; vertex < side ** 2; vertex++) {
       const column = firstColumn + (vertex % side) * step;
       const row = firstRow + Math.floor(vertex / side) * step;
@@ -1177,7 +1224,7 @@ export function readTileHeight(positions, finest, x, z) {
 /** @typedef {Awaited<ReturnType<typeof loadTerrain>>} Terrain */
 /** @typedef {{ curves: Curve[], pieces: CurvePiece[], shapes: Shape[] }} Region */
 
-const MAX_REGIONS = 64; // a 3 x 3 chunk area needs about 25
+const MAX_REGIONS = 64;
 
 /** @param {Uint8Array} file */
 export async function loadTerrain(file) {

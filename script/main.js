@@ -40,7 +40,7 @@ async function startGame() {
     lastTime = time;
     player.update(seconds);
     origin.follow(player.position);
-    chunkManager.update(player.position);
+    chunkManager.update(player.position, seconds);
     atmosphere.update(origin.toWorld(player.position));
     renderer.render(scene, camera);
     debugPanel?.update(seconds);
