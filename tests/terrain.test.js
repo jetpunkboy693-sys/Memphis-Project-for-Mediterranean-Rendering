@@ -1,7 +1,7 @@
 // Terrain tests: packing, curves, chunk borders. Run with: npm test
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DETAIL_LEVELS, DUNES, PROFILES, TERRAIN } from '../script/config.js';
+import { DETAIL_LEVELS, PROFILES, TERRAIN } from '../script/config.js';
 import { buildChunkShape, buildCurves, buildTileIndex, createTerrainSampler, loadTerrain, readTileGround, sampleLink, TILE_QUADS, TILE_SIZE } from '../script/proceduralGenerator.js';
 import { linkTo, openTerrain, REGION_SIZE } from '../script/terrainDecompresser.js';
 import { joinSources, packTerrain, readSource } from '../tools/compilePoints.js';
@@ -249,12 +249,19 @@ test('profiles, strata and rockiness change the land, and only where asked', () 
   assert.deepEqual(climbSlope({ profile: profileOf('straight') }), plain, 'a straight profile changes lines, not land');
 });
 
-test('dunes are gentle enough to walk on, and leave the land level', () => {
-  const [plain, sandy] = [climbSlope({}), climbSlope({ dunes: 1 })];
-  const extra = sandy.map((height, i) => height - plain[i]);
-  assert.ok(extra.every((height) => Math.abs(height) <= DUNES.height));
-  const steepest = DUNES.height / (DUNES.spacing * (1 - DUNES.crestAt));
-  assert.ok(Math.atan(steepest) * (180 / Math.PI) < 35);
+test('dunes are soft hills: never steep, with no sharp crest', () => {
+  const flat = { points: [{ ...makePoint(0, 0, 100, []), roughness: 0, dunes: 1 }], first: 0, last: 0 };
+  const pieces = buildCurves([flat]);
+  const { heights } = createTerrainSampler(() => pieces).sampleGrid({ side: 401, spacing: 8, startX: -1600, startZ: -1600 });
+  let [lowest, highest] = [Infinity, -Infinity];
+  heights.forEach((height, i) => {
+    [lowest, highest] = [Math.min(lowest, height), Math.max(highest, height)];
+    if (i % 401 < 1 || i % 401 > 399) return;
+    const [before, after] = [height - heights[i - 1], heights[i + 1] - height];
+    assert.ok(Math.abs(after) / 8 < 0.6, `slope of ${after / 8}`);
+    assert.ok(Math.abs(after - before) < 2, `sharp bend of ${after - before} m`);
+  });
+  assert.ok(highest - lowest > 20, `only ${highest - lowest} m high`);
 });
 
 test('a straight profile gives sharp corners', () => {

@@ -26,9 +26,13 @@ test('known places have the right heights', async () => {
     Saqqara: [-8800, -5800, 118, 16], // 45.8 m in the survey
     'desert in the west': [-24000, 1000, 263.4, 20], // 88.6 m in the survey
   };
+  // Dunes lie on top of the measured land, so leave them out here.
+  const source = await readSource(new URL('source/memphisGiza.json', terrainDir));
+  for (const look of Object.values(source.looks)) look.dunes = 0;
+  const bare = await loadTerrain(await packTerrain(joinSources([source])));
   for (const [name, [x, z, height, slack]] of Object.entries(places)) {
-    await terrain.prepare(x, z, 10);
-    const found = terrain.sampler.sampleHeight(x, z);
+    await bare.prepare(x, z, 10);
+    const found = bare.sampler.sampleHeight(x, z);
     assert.ok(Math.abs(found - height) < slack, `${name} is at ${found.toFixed(1)} m instead of about ${height} m`);
   }
 });
