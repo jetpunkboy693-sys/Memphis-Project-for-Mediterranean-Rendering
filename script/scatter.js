@@ -1,0 +1,136 @@
+// Scatter: spreads many small things over the ground near the camera, such as blades of grass and pebbles.
+// They stand on the ground's own triangles, so they always touch it. Where they stand follows from the place in the world.
+import * as THREE from 'three';
+import { CHUNK } from './config.js';
+
+const STEP = 3; // metres the camera moves before the things are chosen again
+
+/** One kind of thing. density: how many per square metre on a triangle. nearest: things closer than this are left out.
+ * highestEye: seen from higher up, there are none. shape: the triangles of one of them.
+ * @typedef {{ shape: { positions: number[], normals: number[] }, material: THREE.Material, most: number, radius: number, nearest: number, highestEye: number,
+ *   sink: number, density: (facet: import('./chunkManager.js').Facet, random: () => number) => number }} Kind */
+
+/** Random numbers from 0 to 1 that are the same every time. @param {number} seed */
+export function createRandom(seed) {
+  let state = seed | 0;
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let value = Math.imul(state ^ (state >>> 15), 1 | state);
+    value ^= value + Math.imul(value ^ (value >>> 7), 61 | value);
+    return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** @param {ArrayLike<number>} values @param {number[]} corners @param {number} u @param {number} v */
+const lerp3 = (values, [a, b, c], u, v) => values[a] * (1 - u - v) + values[b] * u + values[c] * v;
+
+/** Spreads things over one triangle of the ground. @param {import('./chunkManager.js').Facet} facet @param {Kind} kind @param {number} salt
+ * @returns {Float32Array} x, y, z and a random number for each */
+function spreadOver(facet, kind, salt) {
+  const { tile, corners, number } = facet;
+  const { position, inside } = tile.mesh.geometry.attributes;
+  const [a, b, c] = corners.map((corner) => corner * 3);
+  const at = position.array;
+  const [bx, by, bz] = [0, 1, 2].map((axis) => at[b + axis] - at[a + axis]);
+  const [cx, cy, cz] = [0, 1, 2].map((axis) => at[c + axis] - at[a + axis]);
+  const random = createRandom(Math.imul(tile.x, 73856093) ^ Math.imul(tile.z, 19349663) ^ Math.imul(number, 83492791) ^ salt);
+  const count = Math.floor((Math.abs(bx * cz - cx * bz) / 2) * kind.density(facet, random) + random());
+  const things = new Float32Array(count * 4);
+  let kept = 0;
+  for (let i = 0; i < count; i++) {
+    let [u, v] = [random(), random()];
+    const value = random();
+    if (u + v > 1) [u, v] = [1 - u, 1 - v];
+    if (inside && lerp3(inside.array, corners, u, v) > -0.5) continue; // not where a road or river covers the ground
+    things.set([at[a] + u * bx + v * cx, at[a + 1] + u * by + v * cy - kind.sink, at[a + 2] + u * bz + v * cz, value], kept * 4);
+    kept++;
+  }
+  return things.subarray(0, kept * 4);
+}
+
+/** One mesh with a list of places, and the colour of the ground at each. @param {Kind} kind */
+function createField({ shape, material, most, radius, nearest }) {
+  const geometry = new THREE.InstancedBufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(shape.positions, 3));
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(shape.normals, 3));
+  const places = new THREE.InstancedBufferAttribute(new Float32Array(most * 4), 4);
+  const tints = new THREE.InstancedBufferAttribute(new Uint16Array(most * 4), 4, true);
+  geometry.setAttribute('place', places);
+  geometry.setAttribute('tint', tints);
+  geometry.instanceCount = 0;
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.frustumCulled = false; // it surrounds the camera
+
+  return {
+    mesh,
+    /** Only takes things that can show before the next choice. @param {THREE.Vector3} eye
+     * @param {(add: (things: Float32Array, colors: ArrayLike<number>, color: number, shiftX: number, shiftZ: number) => void) => void} collect */
+    fill(eye, collect) {
+      let count = 0;
+      const furthest = (radius + STEP) ** 2;
+      const closest = Math.max(0, nearest - STEP) ** 2;
+      collect((things, colors, color, shiftX, shiftZ) => {
+        for (let at = 0; at < things.length && count < most; at += 4) {
+          const [x, z] = [things[at] + shiftX, things[at + 2] + shiftZ];
+          const awaySq = (x - eye.x) ** 2 + (z - eye.z) ** 2;
+          if (awaySq > furthest || awaySq < closest) continue;
+          const to = count++ * 4;
+          places.array[to] = x;
+          places.array[to + 1] = things[at + 1];
+          places.array[to + 2] = z;
+          places.array[to + 3] = things[at + 3];
+          tints.array[to] = colors[color];
+          tints.array[to + 1] = colors[color + 1];
+          tints.array[to + 2] = colors[color + 2];
+        }
+      });
+      geometry.instanceCount = count;
+      mesh.visible = count > 0;
+      for (const list of [places, tints]) {
+        list.clearUpdateRanges();
+        list.addUpdateRange(0, count * 4); // only send what is used
+        list.needsUpdate = true;
+      }
+    },
+  };
+}
+
+/** @param {THREE.Scene} scene @param {ReturnType<typeof import('./worldOrigin.js').createWorldOrigin>} origin
+ * @param {ReturnType<typeof import('./chunkManager.js').createChunkManager>} chunkManager @param {Kind[]} kinds */
+export function createScatter(scene, origin, chunkManager, kinds) {
+  const fields = kinds.map((kind, number) => ({ ...createField(kind), kind, salt: number * 7907,
+    /** Things spread lately, by tile and triangle. They go when their tile does. @type {WeakMap<object, Map<number, Float32Array>>} */
+    known: new WeakMap() }));
+  scene.add(...fields.map(({ mesh }) => mesh)); // chosen again on every origin move, so no tracking is needed
+
+  const last = new THREE.Vector3(Infinity, 0, 0);
+  let lastVersion = -1;
+  origin.register(() => last.setX(Infinity));
+
+  return {
+    fields,
+    /** @param {THREE.Vector3} eye the camera, local */
+    update(eye) {
+      if (lastVersion === chunkManager.getVersion() && last.distanceTo(eye) < STEP) return;
+      lastVersion = chunkManager.getVersion();
+      last.copy(eye);
+      const under = chunkManager.getGround(eye.x, eye.z);
+      for (const { known, kind, salt, fill } of fields) {
+        fill(eye, (add) => {
+          if (!under || eye.y - under.height > kind.highestEye) return;
+          chunkManager.visitFacets(eye, kind.radius + STEP, (facet) => {
+            const { tile, own, number } = facet;
+            let ofTile = known.get(tile);
+            if (!ofTile) known.set(tile, (ofTile = new Map()));
+            let things = ofTile.get(number);
+            if (!things) ofTile.set(number, (things = spreadOver(facet, kind, salt)));
+            if (!things.length) return;
+            const chunkX = Math.floor(tile.x / CHUNK.tilesPerSide) - origin.chunkX;
+            const chunkZ = Math.floor(tile.z / CHUNK.tilesPerSide) - origin.chunkZ;
+            add(things, tile.mesh.geometry.attributes.color.array, own * 3, chunkX * CHUNK.size, chunkZ * CHUNK.size);
+          });
+        });
+      }
+    },
+  };
+}

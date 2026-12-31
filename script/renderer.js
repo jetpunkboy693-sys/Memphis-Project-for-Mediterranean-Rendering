@@ -1,6 +1,6 @@
 // Renderer: the 320 x 240 screen, and what the land looks like.
 import * as THREE from 'three';
-import { BLOT_SEED, BLOTS, CHUNK, GRASS, GROOVES, SCREEN, SHAPE, STRATA, SURFACES, WIND } from './config.js';
+import { BLOT_SEED, BLOTS, CHUNK, GRASS, GROOVES, SCREEN, SHAPE, STRATA, SURFACES, VIEW, WIND } from './config.js';
 import { toLinear } from './shorthands.js';
 
 // ============================================================================
@@ -127,15 +127,15 @@ export const originChunk = { value: new THREE.Vector2() };
 /** Seconds that the wind has blown. */
 export const windTime = { value: 0 };
 
-/** gust: from -1 to 1 at a place in a chunk. Its waves fit a chunk a whole number of times, so they run on into the next one. */
+/** gustAt: from -1 to 1 at a place in a chunk. Its waves fit a chunk a whole number of times, so they run on into the next one. */
 export const WIND_CODE = `uniform float windTime;
-float gust(vec2 place) {
+float gustAt(vec2 place, float time) {
   vec2 turns = place * ${(Math.PI * 2 / CHUNK.size).toFixed(8)};
-  return 0.6 * sin(dot(turns, vec2(37.0, 19.0)) - windTime * 1.3) + 0.4 * sin(dot(turns, vec2(-23.0, 61.0)) - windTime * 2.1);
+  return 0.6 * sin(dot(turns, vec2(37.0, 19.0)) - time * 1.3) + 0.4 * sin(dot(turns, vec2(-23.0, 61.0)) - time * 2.1);
 }
 // Always a little downwind, more in a gust. The random number makes neighbours move apart.
 vec2 windPush(vec2 place, float random) {
-  return vec2(${WIND.direction.map((value) => value.toFixed(4))}) * (0.35 + 0.65 * gust(place) + 0.25 * sin(windTime * 3.1 + random * 40.0));
+  return vec2(${WIND.direction.map((value) => value.toFixed(4))}) * (0.35 + 0.65 * gustAt(place, windTime) + 0.25 * sin(windTime * 3.1 + random * 40.0));
 }`;
 
 // ----------------------------------------------------------------------------
@@ -145,12 +145,14 @@ vec2 windPush(vec2 place, float random) {
 
 /** Shader code that all land materials share. */
 const BLOTS_VERTEX = {
-  common: 'uniform vec2 originChunk;\nvarying vec3 vPlace;\nflat varying vec3 vFacing;\nflat varying ivec2 vChunk;',
+  common: 'uniform vec2 originChunk;\nvarying vec3 vPlace;\nflat varying vec3 vFacing;\nflat varying ivec2 vChunk;\nvarying vec3 vAway;',
   begin_vertex: `vPlace = position;
 vFacing = abs(normal);
+vAway = (modelMatrix * vec4(position, 1.0)).xyz - cameraPosition;
 vChunk = ivec2(floor(modelMatrix[3].xz / ${toGlsl(CHUNK.size)} + 0.5) + originChunk);`,
 };
 const BLOTS_FRAGMENT = `varying vec3 vPlace;
+varying vec3 vAway;
 flat varying vec3 vFacing;
 flat varying ivec2 vChunk;
 // A repeatable random number for a grid square.
@@ -234,36 +236,49 @@ vec3 addRock(vec3 color) {
 }`;
 
 // ----------------------------------------------------------------------------
-// Grass far away: rows of pointed blades drawn on the ground, taking over where the real ones end (see grass.js).
-// They point away from the camera, because on flat land that is up on the screen.
+// Grass far away: pointed blades drawn on the ground, taking over where the real ones end (see grass.js).
+// They point away from the camera, because on flat land that is up on the screen. The further away, the bigger they are drawn,
+// so they stay a few pixels wide up to the horizon. They sway in a few pictures per second, like an animated texture.
 // ----------------------------------------------------------------------------
 
-const GRASS_FRAGMENT = `varying vec3 vAway;
-${WIND_CODE}
-vec3 drawBlades(vec3 color, vec2 spot, ivec2 chunk, float size, float share) {
-  // Each square metre chooses to follow x or z, whichever points further away from the camera.
-  vec2 far = abs(vAway.xz);
-  uint choice = scramble(uvec2(ivec2(floor(spot / 2.0)) + chunk * ${CHUNK.size / 2}), 90u) & 255u;
-  bool alongX = smoothstep(0.35, 0.65, far.x / (far.x + far.y)) * 256.0 > float(choice);
-  vec2 place = alongX ? vec2(spot.y, spot.x * sign(vAway.x)) : vec2(spot.x, spot.y * sign(vAway.z));
-  place /= vec2(size, size * 5.0); // long, because the ground is seen at a low angle
-  float column = floor(place.x);
-  place.y += float(scramble(uvec2(ivec2(column, alongX ? 1 : 0)), uint(size * 8.0) + 91u) & 255u) / 256.0;
-  // Every blade has its own place, width and brightness, or they would stand in rows.
-  uint hash = scramble(uvec2(ivec2(column, floor(place.y))), uint(size * 8.0) + (alongX ? 120u : 150u));
-  float up = fract(place.y);
-  float beside = abs(fract(place.x) - 0.3 - 0.4 * float(hash & 15u) / 15.0) * 2.0;
-  float light = float(hash >> 4u & 15u) / 15.0;
-  float shade = beside < (1.0 - up) * (0.5 + 0.5 * light) ? 0.84 + 0.2 * light + 0.18 * up : 0.93;
-  return color * mix(1.0, shade, share * (1.0 - smoothstep(0.5, 1.3, fwidth(place.x))));
-}
+/** Width of a screen pixel, in metres per metre of distance. */
+const PIXEL_ANGLE = (2 * Math.tan((VIEW.fov * Math.PI) / 360) * SCREEN.widestPixel) / SCREEN.height;
+
+const GRASS_FRAGMENT = `${WIND_CODE}
 vec3 addGrass(vec3 color) {
   if (vMarks.w < 0.02) return color;
-  float share = vMarks.w * smoothstep(${toGlsl(GRASS.pattern[0])}, ${toGlsl(GRASS.pattern[1])}, length(vAway));
+  float away = length(vAway);
+  float share = smoothstep(${toGlsl(GRASS.pattern[0])}, ${toGlsl(GRASS.pattern[1])}, away);
+  float slant = max(fwidth(vPlace.x), fwidth(vPlace.z)) * 3.0;
+  color *= mix(1.0, ${toGlsl(GRASS.groundShade)}, vMarks.w * (1.0 - share)); // the ground between real blades
   if (share < 0.01) return color;
-  color = drawBlades(color, vPlace.xz, vChunk, 0.5, share);
-  color = drawBlades(color, vPlace.xz, vChunk, 2.0, share * 0.7);
-  return color * (1.0 + 0.05 * share * gust(vPlace.xz));
+
+  // Blades double in size with distance. Squares of land switch one by one, so no line shows where that happens.
+  float level = max(0.0, log2(away * ${((PIXEL_ANGLE * 2.4) / 0.5).toFixed(6)}));
+  float block = 4.0 * exp2(floor(level));
+  uint choice = scramble(uvec2(ivec2(floor(vPlace.xz / block)) + vChunk * ivec2(${toGlsl(CHUNK.size)} / block)), 90u);
+  float size = 0.5 * exp2(floor(level) + (fract(level) * 256.0 > float(choice & 255u) ? 1.0 : 0.0));
+  // Each square follows x or z, whichever points further away from the camera.
+  vec2 far = abs(vAway.xz);
+  bool alongX = smoothstep(0.35, 0.65, far.x / (far.x + far.y)) * 256.0 > float(choice >> 8u & 255u);
+  float along = alongX ? vPlace.x * sign(vAway.x) : vPlace.z * sign(vAway.z);
+  float beside = alongX ? vPlace.z : vPlace.x;
+  // Long enough to be a few pixels high, although the ground is seen at a very low angle.
+  float len = size * 4.0 * exp2(ceil(log2(max(1.0, slant / (size * 4.0)))));
+
+  float time = floor(windTime * ${toGlsl(GRASS.frames)}) / ${toGlsl(GRASS.frames)};
+  float push = gustAt(vPlace.xz, time);
+  float y = along / len + float(scramble(uvec2(ivec2(int(floor(beside / size)), alongX ? 1 : 0)), 91u) & 255u) / 256.0;
+  float up = fract(y);
+  float x = beside / size + up * up * push * 0.5; // the tips bend, the feet stay
+  // Every blade has its own place, width and brightness, or they would stand in rows.
+  uint hash = scramble(uvec2(ivec2(floor(x), floor(y))), alongX ? 120u : 150u);
+  float middle = abs(fract(x) - 0.3 - 0.4 * float(hash & 15u) / 15.0) * 2.0;
+  float light = float(hash >> 4u & 15u) / 15.0;
+  float shade = middle < (1.0 - up) * (0.55 + 0.45 * light) ? 0.9 + 0.2 * light + 0.16 * up : 0.86;
+  float strength = mix(1.0, 0.45, smoothstep(150.0, 2500.0, away)); // calmer near the horizon
+  shade = mix(1.0, shade, strength) * (1.0 + 0.07 * push); // and gusts roll over the whole field
+  return color * mix(1.0, shade, vMarks.w * share);
 }`;
 
 // ----------------------------------------------------------------------------
@@ -293,8 +308,8 @@ export const createGroundMaterial = (role) =>
   makeSolid(new THREE.MeshLambertMaterial({ vertexColors: true }), 'ground', {
     uniforms: { originChunk, fadeProgress, windTime, fadeRole: { value: role } },
     vertex: {
-      common: `${BLOTS_VERTEX.common}\nattribute float inside;\nattribute vec4 marks;\nvarying float vInside;\nvarying vec3 vAway;\nflat varying vec4 vMarks;`,
-      begin_vertex: `${BLOTS_VERTEX.begin_vertex}\nvInside = inside;\nvMarks = marks;\nvAway = (modelMatrix * vec4(position, 1.0)).xyz - cameraPosition;`,
+      common: `${BLOTS_VERTEX.common}\nattribute float inside;\nattribute vec4 marks;\nvarying float vInside;\nflat varying vec4 vMarks;`,
+      begin_vertex: `${BLOTS_VERTEX.begin_vertex}\nvInside = inside;\nvMarks = marks;`,
     },
     fragment: {
       common: `${FADE_COMMON}\n${BLOTS_FRAGMENT}\n${ROCK_FRAGMENT}\n${GRASS_FRAGMENT}\nvarying float vInside;`,
