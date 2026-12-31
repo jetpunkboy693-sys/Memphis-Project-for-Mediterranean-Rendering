@@ -277,7 +277,7 @@ function createGroundTiles(looks, fader) {
 // ============================================================================
 
 /** centre and radius describe a ball around the part, from the chunk's middle.
- * @typedef {{ mesh: ReturnType<typeof createLandMesh>, strips: number, level: number, centre: number[], radius: number }} Part */
+ * @typedef {{ mesh: ReturnType<typeof createLandMesh>, strips: number, steps: number, level: number, centre: number[], radius: number }} Part */
 
 const getPartTriangles = shareTriangles(buildPartIndex);
 
@@ -299,9 +299,9 @@ function createShapeParts(looks, fader) {
     parts,
 
     /** @param {import('./proceduralGenerator.js').PartShape[]} shapes @param {import('three').Group} group */
-    add: (shapes, group) => shapes.map(({ positions, normals, surface, strips, centre, radius }) => {
+    add: (shapes, group) => shapes.map(({ positions, normals, surface, strips, steps, centre, radius }) => {
       const mesh = createLandMesh({ position: [positions, 3], normal: [normals, 3], surface: [surface, 1] }, centre, radius);
-      const part = { mesh, strips, level: -1, centre, radius };
+      const part = { mesh, strips, steps, level: -1, centre, radius };
       parts.add(part);
       group.add(mesh);
       return part;
@@ -321,7 +321,7 @@ function createShapeParts(looks, fader) {
         const distance = Math.hypot(seeFrom(part, player).distance, player.y - part.centre[1]);
         const oldLook = looks[part.level];
         part.level = pickDetail(Math.max(0, distance - part.radius), part.level);
-        fader.setTriangles(part.mesh, getPartTriangles(part.strips, DETAIL_LEVELS[part.level].stride), looks[part.level], oldLook);
+        fader.setTriangles(part.mesh, getPartTriangles(part.strips, Math.min(part.steps, DETAIL_LEVELS[part.level].stride), part.steps), looks[part.level], oldLook);
       }
     },
 
@@ -330,7 +330,7 @@ function createShapeParts(looks, fader) {
       for (const part of parts) {
         const { x, z, distance } = seeFrom(part, spot);
         if (distance > part.radius) continue;
-        const ground = readPartGround(part.mesh.geometry.attributes.position.array, getPartTriangles(part.strips, 1).array, x, z);
+        const ground = readPartGround(part.mesh.geometry.attributes.position.array, getPartTriangles(part.strips, 1, part.steps).array, x, z);
         if (ground) return ground;
       }
       return null;

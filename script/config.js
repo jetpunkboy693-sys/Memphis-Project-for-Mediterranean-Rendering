@@ -168,6 +168,7 @@ export const PLACES = [
   { name: 'Giza plateau', x: -21200, z: -29300, y: 330, yaw: 1.17, pitch: -0.2 },
   { name: 'Tallest mountain', x: 11700, z: -18700, y: 620, yaw: -0.84, pitch: -0.12 },
   { name: 'Muqattam cliffs', x: 11800, z: -17000, y: 640, yaw: -0.8, pitch: -0.12 },
+  { name: 'Dunes', x: -21500, z: 4600, y: 330, yaw: 0.6, pitch: -0.16 },
   { name: 'Western desert', x: -21300, z: -4500, y: 460, yaw: 0.9, pitch: -0.18 },
   { name: '4,000 km away (test)', x: 4e6, z: -4e6, y: 330, yaw: 0, pitch: -0.12 },
 ];

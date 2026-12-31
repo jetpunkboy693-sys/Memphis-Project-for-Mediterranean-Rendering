@@ -258,7 +258,7 @@ export function traceRims(shapes) {
 // ============================================================================
 
 /** surface holds the number of each vertex's surface, from SURFACES.
- * @typedef {{ positions: Float32Array, normals: Float32Array, surface: Float32Array, strips: number,
+ * @typedef {{ positions: Float32Array, normals: Float32Array, surface: Float32Array, strips: number, steps: number,
  *   centre: number[], radius: number }} PartShape */
 
 // Vertices sit on a 1/64 m grid. Graphics cards hold those numbers exactly, so parts in
@@ -268,8 +268,10 @@ const snap = (/** @type {number} */ value) => Math.round(value * 64) / 64;
 /** The chunk that draws a part is the one its middle lies in. @param {ShapePart} part */
 export const findOwner = (part) => ({ chunkX: Math.round(part.x / CHUNK.size), chunkZ: Math.round(part.z / CHUNK.size) });
 
-/** @param {Shape} shape @param {ShapePart} part @param {number} chunkX @param {number} chunkZ @returns {PartShape} */
-export function buildPartShape({ style }, { stations }, chunkX, chunkZ) {
+/** @param {Shape} shape @param {ShapePart} part @param {number} chunkX @param {number} chunkZ
+ * @param {boolean} [isFull] false: only its two ends, for chunks far away @returns {PartShape} */
+export function buildPartShape({ style }, part, chunkX, chunkZ, isFull = true) {
+  const stations = isFull ? part.stations : [part.stations[0], part.stations[part.stations.length - 1]];
   const { edges, textures } = style;
   const strips = textures.length;
   // Each strip has its own two vertices per station, so its surface and slope stop sharply at the edge.
@@ -300,7 +302,7 @@ export function buildPartShape({ style }, { stations }, chunkX, chunkZ) {
       }
     }
   }
-  return { positions, normals, surface, strips, ...measureBall(positions) };
+  return { positions, normals, surface, strips, steps: stations.length - 1, ...measureBall(positions) };
 }
 
 /** @param {Float32Array} positions */
@@ -319,13 +321,13 @@ function measureBall(positions) {
 
 /** Triangle list for a part. Lower detail skips stations but always keeps the first and last,
  * so parts with different detail still join.
- * @param {number} strips @param {number} stride */
-export function buildPartIndex(strips, stride) {
+ * @param {number} strips @param {number} stride @param {number} [steps] how many the part has */
+export function buildPartIndex(strips, stride, steps = SHAPE.partSteps) {
   /** @type {number[]} */
   const index = [];
   const vertexAt = (/** @type {number} */ station, /** @type {number} */ strip, /** @type {number} */ side) =>
     (station * strips + strip) * 2 + side;
-  for (let station = 0; station < SHAPE.partSteps; station += stride) {
+  for (let station = 0; station < steps; station += stride) {
     for (let strip = 0; strip < strips; strip++) {
       const a = vertexAt(station, strip, 0);
       const b = vertexAt(station, strip, 1);
@@ -1014,19 +1016,21 @@ export async function buildChunkShape(terrain, chunkX, chunkZ, isFull = true) {
         const owner = findOwner(part);
         return owner.chunkX === chunkX && owner.chunkZ === chunkZ;
       })
-      .map((part) => buildPartShape(shape, part, chunkX, chunkZ)));
+      .map((part) => buildPartShape(shape, part, chunkX, chunkZ, isFull)));
   return { tiles: (isFull ? buildTiles : buildFarTiles)(terrain.sampler, shapes, chunkX, chunkZ), parts };
 }
 
 /** Nudges facet corners off the grid, the same way for everyone. Corners on a tile's border only move along it, so each
- * tile stays a perfect square. @param {number} startX @param {number} startZ @returns {Float32Array} x and z pairs */
-function nudgeCorners(startX, startZ) {
+ * tile stays a perfect square. @param {number} startX @param {number} startZ @param {number} [every] only give every so many corners
+ * @returns {Float32Array} x and z pairs */
+function nudgeCorners(startX, startZ, every = 1) {
   const spacing = CHUNK.vertexSpacing * 2;
   const perTile = TILE_QUADS / 2;
-  const shifts = new Float32Array(FACET_SIDE ** 2 * 2);
-  for (let spot = 0; spot < FACET_SIDE ** 2; spot++) {
-    const column = spot % FACET_SIDE;
-    const row = Math.floor(spot / FACET_SIDE);
+  const side = (FACET_SIDE - 1) / every + 1;
+  const shifts = new Float32Array(side ** 2 * 2);
+  for (let spot = 0; spot < side ** 2; spot++) {
+    const column = (spot % side) * every;
+    const row = Math.floor(spot / side) * every;
     const [x, z] = [Math.round(startX / spacing) + column, Math.round(startZ / spacing) + row];
     // Whole eighths of a metre, so every chunk gets exactly the same numbers.
     const nudge = (/** @type {number} */ offset) => Math.round(hashCorner(x + offset, z - offset) * FACETS.shift * 8) / 8;
@@ -1075,11 +1079,7 @@ function buildFarTiles(sampler, shapes, chunkX, chunkZ) {
   const startX = chunkX * CHUNK.size - CHUNK.size / 2;
   const startZ = chunkZ * CHUNK.size - CHUNK.size / 2;
   const gridSide = (CHUNK_SIDE - 1) / stride + 1;
-  const corners = nudgeCorners(startX, startZ);
-  const shifts = Float32Array.from({ length: gridSide ** 2 * 2 }, (_, i) => {
-    const spot = i >> 1;
-    return corners[((Math.floor(spot / gridSide) * FACET_SIDE + (spot % gridSide)) * (stride / 2)) * 2 + (i & 1)];
-  });
+  const shifts = nudgeCorners(startX, startZ, stride / 2);
   const grid = { side: gridSide, spacing, startX, startZ, shifts };
   const { heights, traits, covers } = sampler.sampleGrid(grid);
   const { inside } = fitGround(shapes, heights, grid);
@@ -1153,7 +1153,8 @@ function buildTiles(sampler, shapes, chunkX, chunkZ) {
     fillBetween(ground, TILE_SIDE, 1, (column, row) =>
       !hasShape || (row === 0 && !north) || (row === TILE_QUADS && !south) || (column === 0 && !west) || (column === TILE_QUADS && !east));
 
-    const finest = hasShape ? 0 : 1;
+    // Under the middle of a wide river nobody sees the ground, so only tiles with a rim on them need the fine grid.
+    const finest = hasShape && inside.some((metres) => metres <= 0) ? 0 : 1;
     const { step, side, count } = TILE_LAYOUTS[finest];
     const shape = createTile(count, finest, hasShape, keepDetail);
     for (let vertex = 0; vertex < side ** 2; vertex++) {
@@ -1199,20 +1200,31 @@ function paintFacets({ positions, normals, colors, marks, inside, finest }, stri
       const a = (row / step) * side + column / step;
       const b = a + stride / step;
       const c = a + (stride / step) * side;
-      for (const own of [a, c + stride / step]) {
+      for (let half = 0; half < 2; half++) {
+        const own = half ? c + stride / step : a;
         // Slope of the triangle: its two sides that leave its own corner, crossed.
-        const [from, to] = own === a ? [c * 3, b * 3] : [b * 3, c * 3];
-        const at = own * 3;
-        const [ux, uy, uz] = [positions[from] - positions[at], positions[from + 1] - positions[at + 1], positions[from + 2] - positions[at + 2]];
-        const [vx, vy, vz] = [positions[to] - positions[at], positions[to + 1] - positions[at + 1], positions[to + 2] - positions[at + 2]];
-        const normal = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
-        const length = Math.hypot(...normal);
-        const start = vertex * 3;
+        // This runs for every triangle of the land, so it makes no lists of its own.
         const isLower = own !== a;
-        paint(isLower ? column + stride : column, isLower ? row + stride : row, isLower, normal[1] / length, vertex);
+        const from = (isLower ? b : c) * 3;
+        const to = (isLower ? c : b) * 3;
+        const at = own * 3;
+        const ux = positions[from] - positions[at];
+        const uy = positions[from + 1] - positions[at + 1];
+        const uz = positions[from + 2] - positions[at + 2];
+        const vx = positions[to] - positions[at];
+        const vy = positions[to + 1] - positions[at + 1];
+        const vz = positions[to + 2] - positions[at + 2];
+        const normalX = uy * vz - uz * vy;
+        const normalY = uz * vx - ux * vz;
+        const normalZ = ux * vy - uy * vx;
+        const scale = 32767 / Math.sqrt(normalX * normalX + normalY * normalY + normalZ * normalZ);
+        const start = vertex * 3;
+        paint(isLower ? column + stride : column, isLower ? row + stride : row, isLower, (normalY * scale) / 32767, vertex);
+        normals[start] = Math.round(normalX * scale);
+        normals[start + 1] = Math.round(normalY * scale);
+        normals[start + 2] = Math.round(normalZ * scale);
         for (let axis = 0; axis < 3; axis++) {
           positions[start + axis] = positions[at + axis];
-          normals[start + axis] = Math.round((normal[axis] / length) * 32767);
           // The grid spot itself is only used where a border slides, by a triangle that lost its own corner.
           normals[at + axis] = normals[start + axis];
           colors[at + axis] = colors[start + axis];
