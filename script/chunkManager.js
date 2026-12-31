@@ -1,6 +1,6 @@
 // Chunk manager: keeps the land around the player loaded, at the right detail, in the right place.
 import * as THREE from 'three';
-import { CHUNK, DETAIL_FADE, DETAIL_LEVELS, DETAIL_MARGIN } from './config.js';
+import { CHUNK, DETAIL_FADE, DETAIL_LEVELS, DETAIL_MARGIN, PLAYER_VIEW } from './config.js';
 import { buildPartIndex, buildTileIndex, readPartGround, readTileGround, TILE_SIZE } from './proceduralGenerator.js';
 import { createGroundMaterial, createShapeMaterial, FADE, fadeProgress, originChunk } from './renderer.js';
 import { distToSquare, gridKey } from './shorthands.js';
@@ -211,6 +211,15 @@ function createGroundTiles(looks, fader) {
       }
       if (bordersChanged) tiles.forEach(matchNeighbours);
       bordersChanged = false;
+    },
+
+    /** Third person: always draws the tiles right around the player, also behind them, so a quick turn shows no holes.
+     * @param {{ x: number, z: number }} player world position @param {boolean} isBehind is the camera behind the player? */
+    keepAround(player, isBehind) {
+      for (const tile of tiles.values()) {
+        const distance = distToSquare(player.x, player.z, tileCentre(tile.x), tileCentre(tile.z), TILE_SIZE / 2);
+        tile.mesh.frustumCulled = !(isBehind && distance < PLAYER_VIEW.keepAround);
+      }
     },
 
     /** The ground triangle at a spot, or null while that tile loads. @param {{ x: number, z: number }} spot world position */
@@ -440,11 +449,13 @@ export function createChunkManager(scene, origin, terrainFile, onError) {
     }
   }
 
-  /** @param {{ x: number, y: number, z: number }} position the player's, local @param {number} seconds since the last frame */
-  function update(position, seconds) {
+  /** @param {{ x: number, y: number, z: number }} position the player's, local @param {number} seconds since the last frame
+   * @param {boolean} [isBehind] is the camera behind the player? */
+  function update(position, seconds, isBehind = false) {
     player = position;
     followPlayer();
     buildNext();
+    groundTiles.keepAround(origin.toWorld(player), isBehind);
     if (!fader.update(seconds)) return; // land only changes between two fades
     leftGroups.splice(0).forEach((group) => scene.remove(group));
     changeChunks();

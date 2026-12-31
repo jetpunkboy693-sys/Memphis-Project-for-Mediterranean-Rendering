@@ -15,17 +15,16 @@ const SLOWEST_CLIMB = 0.12; // share of the speed that is always left, so nobody
 const LOOK_SPEED = 0.0022;
 
 /**
- * @param {THREE.PerspectiveCamera} camera @param {HTMLElement} canvas
+ * @param {HTMLElement} canvas
  * @param {ReturnType<typeof import('./worldOrigin.js').createWorldOrigin>} origin
  * @param {(x: number, z: number) => import('./playerPhysics.js').Ground | null} getGround local position in; null while that land is loading
  */
-export function createPlayer(camera, canvas, origin, getGround) {
+export function createPlayer(canvas, origin, getGround) {
   const keys = new Set();
   /** position is where the eyes are. */
-  const player = { position: camera.position, yaw: 0, pitch: -0.12, walking: false, physics: false, update, goTo, setPhysics };
+  const player = { position: new THREE.Vector3(), yaw: 0, pitch: -0.12, walking: false, physics: false, update, goTo, setPhysics };
   const physics = createPlayerPhysics(getGround);
-  camera.rotation.order = 'YXZ';
-  origin.trackObject(camera);
+  origin.trackObject(player);
 
   // --- Input ---
   addEventListener('keydown', (event) => {
@@ -45,6 +44,7 @@ export function createPlayer(camera, canvas, origin, getGround) {
 
   const axis = (/** @type {string} */ plus, /** @type {string} */ minus) => Number(keys.has(plus)) - Number(keys.has(minus));
   const step = new THREE.Vector3();
+  const look = new THREE.Euler(0, 0, 0, 'YXZ');
 
   /** Switches gravity, jumping and steep slopes on or off. @param {boolean} on */
   function setPhysics(on) {
@@ -57,42 +57,41 @@ export function createPlayer(camera, canvas, origin, getGround) {
 
   /** @param {number} seconds since the last frame */
   function update(seconds) {
-    camera.rotation.set(player.pitch, player.yaw, 0);
     const isFast = keys.has('ShiftLeft');
     const onFoot = player.walking || player.physics;
     let speed = onFoot ? (isFast ? RUN_SPEED : WALK_SPEED) : isFast ? FAST_FLY_SPEED : FLY_SPEED;
     step.set(axis('KeyD', 'KeyA'), 0, axis('KeyS', 'KeyW'));
     if (onFoot) step.applyAxisAngle(THREE.Object3D.DEFAULT_UP, player.yaw);
-    else step.applyEuler(camera.rotation).add({ x: 0, y: axis('KeyE', 'KeyQ'), z: 0 });
+    else step.applyEuler(look.set(player.pitch, player.yaw, 0)).add({ x: 0, y: axis('KeyE', 'KeyQ'), z: 0 });
     if (step.lengthSq() > 1) step.normalize();
     if (player.physics) {
-      const under = getGround(camera.position.x, camera.position.z);
+      const under = getGround(player.position.x, player.position.z);
       if (under && physics.isOnGround()) speed *= slowUphill(step.x * under.slopeX + step.z * under.slopeZ);
-      camera.position.y -= EYE_HEIGHT;
-      physics.update(camera.position, step.multiplyScalar(speed), keys.has('Space'), seconds);
-      camera.position.y += EYE_HEIGHT;
+      player.position.y -= EYE_HEIGHT;
+      physics.update(player.position, step.multiplyScalar(speed), keys.has('Space'), seconds);
+      player.position.y += EYE_HEIGHT;
       return;
     }
     if (player.walking && step.lengthSq()) {
-      const { x, z } = camera.position;
+      const { x, z } = player.position;
       const here = getGround(x, z);
       const ahead = getGround(x + step.x, z + step.z);
       if (here && ahead) speed *= slowUphill(ahead.height - here.height);
     }
-    camera.position.addScaledVector(step, speed * seconds);
+    player.position.addScaledVector(step, speed * seconds);
 
-    const ground = getGround(camera.position.x, camera.position.z);
+    const ground = getGround(player.position.x, player.position.z);
     if (!ground) return; // that chunk is still loading
     const floor = ground.height + EYE_HEIGHT;
-    if (player.walking) camera.position.y = lerp(camera.position.y, floor, 1 - Math.exp(-14 * seconds));
-    camera.position.y = Math.max(camera.position.y, floor);
+    if (player.walking) player.position.y = lerp(player.position.y, floor, 1 - Math.exp(-14 * seconds));
+    player.position.y = Math.max(player.position.y, floor);
   }
 
   /** Jumps to any place in the world. @param {import('./config.js').Place} place */
   function goTo({ x, z, y, yaw, pitch }) {
     const [chunkX, chunkZ] = [Math.round(x / CHUNK.size), Math.round(z / CHUNK.size)];
     origin.moveTo(chunkX, chunkZ);
-    camera.position.set(x - chunkX * CHUNK.size, y, z - chunkZ * CHUNK.size);
+    player.position.set(x - chunkX * CHUNK.size, y, z - chunkZ * CHUNK.size);
     Object.assign(player, { yaw, pitch });
     physics.reset();
   }

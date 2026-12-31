@@ -156,6 +156,15 @@ export const PHYSICS = {
   step: 1 / 60,
 };
 
+// Third person (C, in the second player mode). Metres.
+export const PLAYER_VIEW = {
+  body: { width: 0.8, height: 1.9, color: 0xb5523a }, // the placeholder box
+  distance: 5, // from the player to the camera behind them
+  rise: 0.6,
+  clearance: 0.4, // the camera stays this far above the ground
+  keepAround: 64, // land this close to the player is always drawn, also where the camera does not look yet
+};
+
 export const VIEW = {
   fov: 62,
   near: 0.5,
