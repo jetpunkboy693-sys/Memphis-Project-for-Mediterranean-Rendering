@@ -18,14 +18,14 @@ test('terrain.bin is up to date with its source files', async () => {
 });
 
 test('known places have the right heights', async () => {
-  // Read from the survey, away from buildings, then made bolder as in traceHeightmap.js (the desert grows,
+  // Read from the survey, away from buildings, then reshaped as DESERT in traceHeightmap.js says (the desert grows,
   // the valley does not).
   // The engine adds bumps and crags, hence the slack.
   const places = {
     'fields by Giza': [-8000, -13000, 17.7, 4],
     Memphis: [0, 0, 19.7, 5], // the lowest survey height nearby; the rest is houses
-    Saqqara: [-4400, -2900, 59, 8], // 45.8 m in the survey
-    'desert in the west': [-12000, 500, 131.7, 10], // 88.6 m in the survey
+    Saqqara: [-4400, -2900, 68, 8], // 45.8 m in the survey
+    'desert in the west': [-12000, 500, 117.3, 10], // 88.6 m in the survey
   };
   // Dunes lie on top of the measured land, so leave them out here.
   const source = await readSource(new URL('source/memphisGiza.json', terrainDir));
@@ -89,7 +89,7 @@ test('blobs shrink towards the desert, and grass is gone at the border', async (
   assert.ok(grassLeft(0) === 1 && grassLeft(128) < 0.01 && grassLeft(255) === 0);
   /** Trees by distance from the desert: how many, and how many others stand within 25 m of them. */
   const bands = { edge: { trees: 0, others: 0 }, inland: { trees: 0, others: 0 } };
-  for (const [chunkX, chunkZ] of [[-1, -1], [-1, 0], [0, 0], [-1, 1], [3, 0], [-1, -2]]) {
+  for (const [chunkX, chunkZ] of [[-1, -1], [-1, 0], [0, 0], [-1, 1], [3, 0], [-1, -2], [-1, 2], [-1, 3], [3, 3]]) {
     const { plants } = await buildChunkShape(terrain, chunkX, chunkZ);
     const start = -CHUNK.size / 2;
     const { greens, rooms } = terrain.sampler.sampleGrid({ side: 129, spacing: 16, startX: chunkX * CHUNK.size + start, startZ: chunkZ * CHUNK.size + start }, 'full');
@@ -99,7 +99,7 @@ test('blobs shrink towards the desert, and grass is gone at the border', async (
       assert.ok(greens[spot] > -16 || PLANTS[kind].grows.grass[0] === 0, `a ${PLANTS[kind].name} stands ${-greens[spot]} m into the desert`);
       const room = /** @type {Float32Array} */ (rooms)[spot];
       if (greens[spot] < 0) continue; // the few that stand alone in the desert
-      const band = room < 100 ? bands.edge : room >= GREEN.blobs ? bands.inland : null;
+      const band = room < 70 ? bands.edge : room >= GREEN.blobs ? bands.inland : null;
       if (!band) continue;
       band.trees++;
       band.others += trees.filter(([otherX, , otherZ, other]) => other === kind && Math.hypot(x - otherX, z - otherZ) < 25).length - 1;

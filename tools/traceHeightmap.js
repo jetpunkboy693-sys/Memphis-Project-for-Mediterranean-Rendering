@@ -28,22 +28,25 @@ const PICTURE = {
 const ORIGIN = { latitude: 29.8445, longitude: 31.2508 }; // Memphis (Mit Rahina) becomes world (0, 0)
 const METRES_PER_DEGREE = { latitude: 110850, longitude: 96560 }; // at this latitude
 
-const LEVELS = [16, 18, 20, 22, 24, 27, 30, 35, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 210, 230, 260, 290, 320, 360, 400, 450];
+const LEVELS = [16, 18, 20, 22, 24, 26, 30, 34, 38, 48, 58, 65, 72, 80, 90, 100, 108, 116, 130, 140, 150, 160, 170, 180, 190, 210, 230, 260, 290, 320, 360, 400, 450];
 const POINT_SPACING = 160; // metres between points along a height line. Even spacing keeps the curves calm
 const POINT_GRID = 8; // metres; must be one of GRIDS in terrainDecompresser.js
 const SHORTEST_LINE = 700; // metres; smaller rings are dropped
 const LARGEST_ERROR = 3.5; // metres; anything worse gets an extra curve
 const FIX_ROUNDS = 2; // more rounds hardly help
 
-/** Makes the land bolder, like a game world: everything above the floodplain grows by `gain`. The floodplain and the rivers
- * keep their real heights. From `from` to `full` metres the change comes in gradually. */
-const BOLD = { gain: 1.7, from: 22, full: 32 };
+/** Shapes the desert like a game world. The floodplain and the river keep their real heights. Then the land rises strongly at the desert's edge,
+ * and goes on in turns: flat land, another rise, flat land. Each entry is a real height, and how much the land above it is stretched (below 1 = flattened). */
+const DESERT = [[0, 1], [26, 3.2], [38, 0.45], [58, 2.6], [72, 0.45], [100, 2.4], [116, 0.6], [150, 1.7]];
 /** The game's land is this many times bigger than the real one, in every direction: 1 is true to life, and fits a player of 2 m. This file works in real metres;
  * the number goes into the source file, and npm run points applies it. After changing it, move the PLACES in config.js too. */
 const SCALE = 1;
 // The river, in survey metres. lowest, highest: heights at which flat ground is water. margin: how far the sheet of water reaches past the banks,
 // so that it can flood low ground beside them.
 const NILE = { lowest: 12.5, highest: 19, spacing: 480, clearance: 60, margin: 90, widest: 1200, sheetHalf: 200, fieldsAbove: 11 };
+/** See slideNile. eastBank: metres of green land that stay between the river's middle and the eastern desert. west, east: metres around the river's middle that move as one.
+ * stretched: how far to the west the fields are stretched. */
+const SLIDE = { eastBank: 800, west: 900, east: 500, stretched: 4000 };
 /** Lines that run along the banks. away: metres from the water, below 0 is in it. rise: metres above the water. most: the land may be lower than that.
  * Small islands lie inside the shore line only, so that one is a bit above the water. shortest: rings smaller than this are dropped. */
 const BANKS = [
@@ -64,6 +67,7 @@ const SOURCE_LOOKS = {
   bank: { color: '#94845a', roughness: 0.02, grass: 1 },
   bed: { color: '#8a7650', roughness: 0.02, grass: 1 },
   desertEdge: { color: '#dbc090', roughness: 0.12, dunes: 0.5 },
+  flats: { color: '#d6b787', roughness: 0.04, dunes: 0.35 },
   plateau: { color: '#cfae7c', roughness: 0.2, rockiness: 0.2, strata: 0.2, grooves: 0.3, dunes: 1 },
   scarp: { color: '#c49d6e', roughness: 0.12, rockiness: 0.65, strata: 0.7, grooves: 0.6 },
   cliff: { color: '#b58c62', roughness: 0.05, rockiness: 0.8, strata: 0.9, grooves: 0.9, profile: profile('cliffs') },
@@ -310,6 +314,53 @@ function traceNile(raw) {
   return { nile, away };
 }
 
+/** Slides the river east, so that the west bank, where Memphis stands, has the wide fields, and the desert begins soon after the east bank.
+ * The river, its banks and its islands move as one piece. The fields west of it are stretched, and those east of it pressed together.
+ * @param {Sheet} raw @param {River} nile @returns {Sheet} */
+function slideNile(raw, nile) {
+  const { width, height, values } = raw;
+  const { eastBank, west, east, stretched } = SLIDE;
+  const rivers = Array.from({ length: height }, (_, row) => {
+    const river = readRiver(nile, toWorld(0, row).z);
+    return { ...river, column: toPixel(river.x, 0).column };
+  });
+  // The green land east of the river ends where the ground stays high for a while.
+  const calm = blur(raw, 6);
+  const edges = rivers.map(({ column, level }, row) => {
+    let last = column;
+    for (let at = Math.round(column); at < width && at - last < 400 / PIXEL.x; at++) if (calm.values[row * width + at] < level + NILE.fieldsAbove) last = at;
+    return last;
+  });
+  const smoothed = (/** @type {number[]} */ list) => list.map((_, row) => {
+    let [sum, weights] = [0, 0];
+    for (let near = Math.max(0, row - 200); near <= Math.min(height - 1, row + 200); near++) {
+      const weight = Math.exp(-(((near - row) / 80) ** 2) / 2);
+      sum += list[near] * weight;
+      weights += weight;
+    }
+    return sum / weights;
+  });
+  const shifts = smoothed(edges.map((edge, row) => Math.max(0, edge - rivers[row].column - eastBank / PIXEL.x)));
+  const out = new Float32Array(values.length);
+  for (let row = 0; row < height; row++) {
+    const { column: river } = rivers[row];
+    const shift = shifts[row];
+    // Columns in the old picture, and where they go. Past the last one nothing moves.
+    const from = [river - stretched / PIXEL.x, river - west / PIXEL.x, river + east / PIXEL.x];
+    from.push(Math.max(edges[row], from[2] + shift + 12));
+    const to = [from[0], from[1] + shift, from[2] + shift, from[3]];
+    for (let column = 0; column < width; column++) {
+      let source = column;
+      for (let i = 0; i < 3; i++) if (column >= to[i] && column < to[i + 1]) source = lerp(from[i], from[i + 1], (column - to[i]) / (to[i + 1] - to[i]));
+      const left = Math.min(width - 2, Math.floor(source));
+      out[row * width + column] = lerp(values[row * width + left], values[row * width + left + 1], source - left);
+    }
+  }
+  const largest = Math.max(...shifts);
+  console.log(`The Nile moves east by up to ${Math.round(largest * PIXEL.x)} m, at z = ${Math.round(toWorld(0, shifts.indexOf(largest)).z)}`);
+  return { width, height, values: out };
+}
+
 /** From south to north. halfWidth is that of the whole sheet of water, in metres; level is the height of the water.
  * @typedef {{ x: number, z: number, halfWidth: number, level: number }[]} River */
 
@@ -462,6 +513,8 @@ function findValley(land, highestAt) {
   return slide({ ...land, values: joined }, FIELDS.narrowest + 1, highest); // back to its full width
 }
 
+const FLAT = 0.008; // metres up per metre; calmer desert than this becomes a plain
+
 /** @param {Sheet} land @param {River} nile */
 function createPainter(land, nile) {
   // The valley floor rises to the south, together with the river.
@@ -477,10 +530,11 @@ function createPainter(land, nile) {
   return (/** @type {Spot} */ { x, z }) => {
     const { column, row } = toPixel(x, z);
     const height = readSheet(land, column, row);
-    const steep = readSheet(slope, column, row);
+    const steep = (readSheet(slope, column, row) * stretchAt(height)) / 1.7; // as it will look in the game
     if (steep > 0.17) return 'cliff';
     if (steep > 0.06 && height > highestAt(z)) return 'scarp';
     if (height < highestAt(z) && readSheet(valley, column, row) > 0.5) return 'floodplain';
+    if (steep < FLAT) return 'flats';
     return height < 55 ? 'desertEdge' : 'plateau';
   };
 }
@@ -491,12 +545,11 @@ function createPainter(land, nile) {
 
 /** @typedef {{ grid: number, closed?: boolean, look: string, points: (number | string)[][] }} Chain */
 
+/** How much the land is stretched at a height. @param {number} height */
+const stretchAt = (height) => /** @type {number[]} */ (DESERT.findLast(([from]) => height >= from) ?? DESERT[0])[1];
+
 /** Height in the game of a height in the survey. @param {number} height */
-function toBold(height) {
-  const { gain, from, full } = BOLD;
-  const inside = clamp(height, from, full) - from;
-  return height + (gain - 1) * (inside ** 2 / (2 * (full - from)) + Math.max(0, height - full));
-}
+const toBold = (height) => DESERT.reduce((sum, [from, stretch], i) => sum + clamp(height - from, 0, (DESERT[i + 1]?.[0] ?? Infinity) - from) * stretch, 0);
 
 const CHECK = { spacing: 64, side: 32 }; // the land is compared on a 64 m grid, in squares of 32 x 32 spots
 
@@ -542,7 +595,7 @@ async function measureErrors(source, land, away) {
     const { column, row } = toPixel(spot.x, spot.z);
     if (readSheet(away, column, row) < NILE.clearance * 1.5) return;
     const real = readSheet(land, column, row);
-    const stretch = toBold(real + 0.5) - toBold(real - 0.5);
+    const stretch = Math.max(1, stretchAt(real)); // on flattened land, a metre stays a metre
     errors.push({ ...spot, error: (height - toBold(real)) / stretch });
   }));
   return errors;
@@ -605,11 +658,12 @@ function toChain({ spots, closed }, heightAt, paint) {
 async function run() {
   const picture = readPng(await readFile(PICTURE.file));
   /** @type {Sheet} */
-  const raw = {
+  const survey = {
     width: picture.width,
     height: picture.height,
     values: Float32Array.from({ length: picture.width * picture.height }, (_, i) => (picture.read(i) / 65535) * PICTURE.maxHeight),
   };
+  const raw = slideNile(survey, traceNile(survey).nile);
   const { nile, away } = traceNile(raw);
   const land = cleanLand(raw, nile);
   const paint = createPainter(land, nile);
@@ -627,7 +681,7 @@ async function run() {
     .map((line) => toChain(line, () => toBold(level), paint)));
 
   const source = {
-    note: 'Made by tools/traceHeightmap.js from Memphis_Region_Heightmap_16bit.png. Tracing again replaces this file: put hand-made terrain in another one. World (0, 0) is Memphis. The Nile and its islands lie where the survey has them.',
+    note: 'Made by tools/traceHeightmap.js from Memphis_Region_Heightmap_16bit.png. Tracing again replaces this file: put hand-made terrain in another one. World (0, 0) is Memphis. The Nile and its islands come from the survey, but south of Memphis they lie further east; see slideNile.',
     scale: SCALE,
     looks: SOURCE_LOOKS,
     styles: SOURCE_STYLES,
