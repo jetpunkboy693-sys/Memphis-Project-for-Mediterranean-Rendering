@@ -49,7 +49,8 @@ const NILE = { lowest: 12.5, highest: 19, spacing: 480, clearance: 60, margin: 9
 const BANKS = [
   { away: -90, rise: -4.5, look: 'bed', shortest: 500 },
   { away: -35, rise: -2, look: 'bed', shortest: 400 },
-  { away: 0, rise: 0.3, look: 'bank', shortest: 260 },
+  { away: -14, rise: -2, look: 'bed', shortest: 200 }, // keeps narrow channels open, or islands would grow onto the land
+  { away: 8, rise: 0.3, look: 'bank', shortest: 260 },
   { away: 42, rise: 1.5, look: 'floodplain', shortest: 260 },
 ];
 

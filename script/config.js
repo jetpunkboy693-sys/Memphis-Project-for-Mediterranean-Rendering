@@ -229,7 +229,7 @@ export const SHORE = {
   edge: 90, // metres in from the sheet's edge over which all of this comes in
   grassFrom: [0.7, 2.2], // grass starts to grow here, and is full there
   // Small hollows and mounds. The river can flood the hollows. They are strongest at bumpsAt, and end bumpsReach above and below it.
-  bumps: [{ scale: 34, height: 1 }, { scale: 95, height: 1.5 }],
+  bumps: [{ scale: 34, height: 0.35 }, { scale: 95, height: 0.6 }],
   bumpsAt: 1.8,
   bumpsReach: 5,
 };
@@ -305,7 +305,7 @@ export const PHYSICS = {
 
 // Sounds. Loudness of each from 0 to 1; sounds.js makes them.
 export const SOUNDS = {
-  volume: 0.9, wind: 0.5, leaves: 0.2, river: 0.55, sand: 0.22, steps: 0.6,
+  volume: 0.9, wind: 0.2, leaves: 0.2, river: 0.55, sand: 0.22, steps: 0.6,
   loop: 9, // seconds until a sound starts over, about. Each has its own length, so they never repeat together
   versions: 5, // of every footstep
   stride: [0.875, 1.8], // metres per step, walking and running: the same as in the animations
