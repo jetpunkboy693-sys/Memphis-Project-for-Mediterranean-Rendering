@@ -19,7 +19,7 @@ import { joinSources, packTerrain } from './compilePoints.js';
 // ============================================================================
 
 const PICTURE = {
-  file: new URL('../References/Terrain_Data/Memphis_Giza_Heightmap_16bit.png', import.meta.url),
+  file: new URL('../../References/Terrain_Data/Memphis_Giza_Heightmap_16bit.png', import.meta.url),
   maxHeight: 200, // metres at full white
   emptyRows: 72, // the survey tile stops at 30 degrees north; the rows above it are blank
   west: 31.0798611, // degrees, from the .aux.xml file beside the picture
@@ -83,9 +83,9 @@ const profile = (/** @type {string} */ name) => PROFILES.findIndex((entry) => en
 const SOURCE_LOOKS = {
   floodplain: { color: '#7f9653', roughness: 0.015 },
   desertEdge: { color: '#dbc090', roughness: 0.12 },
-  plateau: { color: '#cfae7c', roughness: 0.2, rockiness: 0.2 },
-  scarp: { color: '#c49d6e', roughness: 0.12, rockiness: 0.65, strata: 0.7 },
-  cliff: { color: '#b58c62', roughness: 0.05, rockiness: 0.8, strata: 0.9, profile: profile('cliffs') },
+  plateau: { color: '#cfae7c', roughness: 0.2, rockiness: 0.2, strata: 0.2, grooves: 0.3 },
+  scarp: { color: '#c49d6e', roughness: 0.12, rockiness: 0.65, strata: 0.7, grooves: 0.6 },
+  cliff: { color: '#b58c62', roughness: 0.05, rockiness: 0.8, strata: 0.9, grooves: 0.9, profile: profile('cliffs') },
 };
 
 // ============================================================================

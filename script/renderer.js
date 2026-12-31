@@ -1,6 +1,6 @@
 // Renderer: the 320 x 240 screen, and what the land looks like.
 import * as THREE from 'three';
-import { BLOT_SEED, BLOTS, CHUNK, SCREEN, SHAPE, SURFACES } from './config.js';
+import { BLOT_SEED, BLOTS, CHUNK, GROOVES, SCREEN, SHAPE, STRATA, SURFACES } from './config.js';
 import { toLinear } from './shorthands.js';
 
 // ============================================================================
@@ -135,15 +135,19 @@ vChunk = ivec2(floor(modelMatrix[3].xz / ${toGlsl(CHUNK.size)} + 0.5) + originCh
 const BLOTS_FRAGMENT = `varying vec3 vPlace;
 flat varying vec3 vFacing;
 flat varying ivec2 vChunk;
+// A repeatable random number for a grid square.
+uint scramble(uvec2 number, uint kind) {
+  uint hash = number.x * 0x27d4eb2du ^ number.y * 0x165667b1u ^ kind + ${BLOT_SEED}u * 0x9e3779b1u;
+  hash = (hash ^ hash >> 15u) * 0x85ebca6bu;
+  hash = (hash ^ hash >> 13u) * 0xc2b2ae35u;
+  return hash ^ hash >> 16u;
+}
 // size: of one pixel of the pattern, in metres.
 vec3 addBlots(vec3 color, vec2 spot, ivec2 chunk, vec2 size, float amount) {
   vec2 pixel = floor(spot / size);
   vec2 cell = floor(pixel / 8.0);
   uvec2 number = uvec2(ivec2(cell) + chunk * ivec2(${toGlsl(CHUNK.size / 8)} / size));
-  uint hash = number.x * 0x27d4eb2du ^ number.y * 0x165667b1u ^ uint(size.y * 64.0) + ${BLOT_SEED}u * 0x9e3779b1u;
-  hash = (hash ^ hash >> 15u) * 0x85ebca6bu;
-  hash = (hash ^ hash >> 13u) * 0xc2b2ae35u;
-  hash ^= hash >> 16u;
+  uint hash = scramble(number, uint(size.y * 64.0));
   if (float(hash & 255u) >= amount * 256.0) return color;
   float width = float(1u + min(hash >> 8u & 3u, 2u));
   vec2 place = vec2(hash >> 10u & 7u, hash >> 13u & 7u) * (9.0 - width) / 8.0;
@@ -166,29 +170,91 @@ vec3 addAllBlots(vec3 color, float stretch) {
   return color;
 }`;
 
+// ----------------------------------------------------------------------------
+// Strata and grooves: rock layers that lie level, and streaks that run straight down. Like blots, they are shades of the
+// colour under them and fade once they get smaller than a pixel of the screen. The land says how strong each one is.
+// ----------------------------------------------------------------------------
+
+const LAYER_TOPS = STRATA.layers.map((_, i) => STRATA.layers.slice(0, i + 1).reduce((sum, { thickness }) => sum + thickness, 0));
+const LAYER_COUNT = STRATA.layers.length;
+const ROCK_FRAGMENT = `flat varying vec3 vMarks;
+const vec2 LAYERS[${LAYER_COUNT}] = vec2[](${STRATA.layers.map(({ shade }, i) => `vec2(${toGlsl(LAYER_TOPS[i])}, ${toGlsl(shade)})`)});
+vec3 addStrata(vec3 color) {
+  float height = floor(vPlace.y - (vMarks.z * 2.0 - 1.0) * ${toGlsl(STRATA.drift)}); // blocks of 1 m
+  float inside = mod(height, ${toGlsl(LAYER_TOPS[LAYER_COUNT - 1])});
+  float onScreen = fwidth(vPlace.y);
+  float bottom = 0.0;
+  int layer = 0;
+  while (layer < ${LAYER_COUNT - 1} && inside >= LAYERS[layer].x) bottom = LAYERS[layer++].x;
+  float shade = mix(LAYERS[layer].y, 1.0, smoothstep(6.0, 18.0, onScreen));
+  float bed = float(scramble(uvec2(ivec2(floor(height / ${toGlsl(STRATA.beds.height)}), 0)), 7u) & 255u) / 127.5 - 1.0;
+  float fine = 1.0 + bed * ${toGlsl(STRATA.beds.amount)};
+  if (inside - bottom < ${toGlsl(STRATA.seam.height)}) fine *= ${toGlsl(STRATA.seam.shade)};
+  shade *= mix(fine, 1.0, smoothstep(1.0, 3.0, onScreen));
+  return color * mix(1.0, shade, vMarks.x);
+}
+// width and length of one streak, in metres. look: how many there are, and how dark and light they get.
+vec3 addGrooves(vec3 color, float width, float len, vec3 look) {
+  bool facesEast = vFacing.x > vFacing.z;
+  float along = facesEast ? vPlace.z : vPlace.x;
+  int column = int(floor(along / width)) + (facesEast ? vChunk.y : vChunk.x) * int(${toGlsl(CHUNK.size)} / width);
+  // Every column starts at its own height, so the streaks do not end in a row.
+  float start = float(scramble(uvec2(ivec2(column, 0)), uint(width)) & 255u) / 256.0;
+  uint hash = scramble(uvec2(ivec2(column, floor(floor(vPlace.y) / len + start))), uint(width) + 64u);
+  if (float(hash & 255u) >= look.x * 256.0) return color;
+  float share = 1.0 - smoothstep(0.6, 1.6, fwidth(along) / width);
+  return color * mix(1.0, (hash >> 8u & 3u) == 0u ? look.z : look.y, share * vMarks.y);
+}
+vec3 addRock(vec3 color) {
+  if (vMarks.x > 0.01) color = addStrata(color);
+  if (vMarks.y > 0.01) {
+    ${GROOVES.map(({ width, length, amount, dark, light }) => `color = addGrooves(color, ${toGlsl(width)}, ${toGlsl(length)}, vec3(${[amount, dark, light].map(toGlsl)}));`).join('\n    ')}
+  }
+  return min(color, vec3(1.0));
+}`;
+
+// ----------------------------------------------------------------------------
+// Fading: while detail changes, old and new land are both drawn. A dither pattern on the screen gives each pixel to one of
+// them. All land shares one progress, so every pixel shows either the old world or the new one and no gap can open.
+// ----------------------------------------------------------------------------
+
+/** 0 = only the old land shows, 1 = only the new. */
+export const fadeProgress = { value: 1 };
+export const FADE = { steady: 0, entering: 1, leaving: 2 };
+
+const FADE_COMMON = `uniform float fadeProgress;
+uniform int fadeRole;
+const int DITHER[16] = int[](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);`;
+const FADE_FRAGMENT = `if (fadeRole != 0) {
+  ivec2 dot = ivec2(gl_FragCoord.xy) & 3;
+  bool showsNew = (float(DITHER[dot.y * 4 + dot.x]) + 0.5) / 16.0 < fadeProgress;
+  if (showsNew != (fadeRole == 1)) discard;
+}`;
+
 /**
- * Ground: one colour per triangle, with blots. Under a shape, the ground is pushed to the very back of the scene:
+ * Ground: one colour per triangle, with rock layers, grooves and blots. Under a shape, the ground is pushed to the very back of the scene:
  * the shape always shows, and if it misses a pixel, that pixel is ground instead of a gap.
- */
-export const createGroundMaterial = () =>
+
+ * @param {number} role one of FADE */
+export const createGroundMaterial = (role) =>
   makeSolid(new THREE.MeshLambertMaterial({ vertexColors: true }), 'ground', {
-    uniforms: { originChunk },
+    uniforms: { originChunk, fadeProgress, fadeRole: { value: role } },
     vertex: {
-      common: `${BLOTS_VERTEX.common}\nattribute float inside;\nvarying float vInside;`,
-      begin_vertex: `${BLOTS_VERTEX.begin_vertex}\nvInside = inside;`,
+      common: `${BLOTS_VERTEX.common}\nattribute float inside;\nattribute vec3 marks;\nvarying float vInside;\nflat varying vec3 vMarks;`,
+      begin_vertex: `${BLOTS_VERTEX.begin_vertex}\nvInside = inside;\nvMarks = marks;`,
     },
     fragment: {
-      common: `${BLOTS_FRAGMENT}\nvarying float vInside;`,
-      color_fragment: 'diffuseColor.rgb = addAllBlots(diffuseColor.rgb, 1.0);',
-      clipping_planes_fragment: `gl_FragDepth = vInside > ${SHAPE.rimOverlap.toFixed(2)} ? 0.99999 : gl_FragCoord.z;`,
+      common: `${FADE_COMMON}\n${BLOTS_FRAGMENT}\n${ROCK_FRAGMENT}\nvarying float vInside;`,
+      color_fragment: 'diffuseColor.rgb = addAllBlots(addRock(diffuseColor.rgb), 1.0);',
+      clipping_planes_fragment: `${FADE_FRAGMENT}\ngl_FragDepth = vInside > ${SHAPE.rimOverlap.toFixed(2)} ? 0.999999 : gl_FragCoord.z;`,
     },
   });
 
-/** Shapes: strips that each have one of the SURFACES. */
-export const createShapeMaterial = () =>
+/** Shapes: strips that each have one of the SURFACES. @param {number} role one of FADE */
+export const createShapeMaterial = (role) =>
   makeSolid(new THREE.MeshLambertMaterial(), 'shape', {
     solid: ['normal'], // fog stays smooth: shape triangles can be wide enough for steps to show
-    uniforms: { originChunk },
+    uniforms: { originChunk, fadeProgress, fadeRole: { value: role } },
     vertex: {
       common: `${BLOTS_VERTEX.common}
 attribute float surface;
@@ -199,7 +265,8 @@ const vec4 SURFACES[${SURFACES.length}] = vec4[](${SURFACES.map(({ color, stretc
       project_vertex: `gl_Position = projectionMatrix * vec4(mvPosition.xyz * ${(1 - SHAPE.depthPull).toFixed(4)}, 1.0);`,
     },
     fragment: {
-      common: `${BLOTS_FRAGMENT}\nflat varying vec4 vSurface;`,
+      common: `${FADE_COMMON}\n${BLOTS_FRAGMENT}\nflat varying vec4 vSurface;`,
+      clipping_planes_fragment: FADE_FRAGMENT,
       color_fragment: 'diffuseColor.rgb *= addAllBlots(vSurface.rgb, vSurface.a);',
     },
   });

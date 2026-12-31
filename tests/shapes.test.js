@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CHUNK, DETAIL_LEVELS, SHAPE, SURFACES } from '../script/config.js';
-import { buildChunkShape, buildPartIndex, buildPartShape, findOwner, loadTerrain, readPartHeight, readTileHeight, TILE_SIZE } from '../script/proceduralGenerator.js';
+import { buildChunkShape, buildPartIndex, buildPartShape, findOwner, loadTerrain, readPartGround, readTileGround, TILE_SIZE } from '../script/proceduralGenerator.js';
 import { openTerrain } from '../script/terrainDecompresser.js';
 import { joinSources, packTerrain, readSource } from '../tools/compilePoints.js';
 
@@ -92,7 +92,7 @@ test('ground meets every shape at its rim', async () => {
         const column = Math.floor((x + half) / TILE_SIZE);
         const row = Math.floor((z + half) / TILE_SIZE);
         const tile = tiles[row * CHUNK.tilesPerSide + column];
-        const ground = readTileHeight(tile.positions, tile.finest, x + half - column * TILE_SIZE, z + half - row * TILE_SIZE);
+        const ground = readTileGround(tile.positions, tile.finest, x + half - column * TILE_SIZE, z + half - row * TILE_SIZE).height;
         worst = Math.max(worst, Math.abs(ground - y));
         checked++;
       }
@@ -122,6 +122,8 @@ test('shapes leave the ground beyond their reach alone', async () => {
 
 test('standing on a shape gives its own height', () => {
   const positions = [0, 5, 0, 10, 7, 0, 0, 5, -10, 10, 7, -10];
-  assert.equal(readPartHeight(positions, [0, 1, 3, 3, 2, 0], 5, -5), 6);
-  assert.equal(readPartHeight(positions, [0, 1, 3, 3, 2, 0], 11, -5), null);
+  const ground = readPartGround(positions, [0, 1, 3, 3, 2, 0], 5, -5);
+  assert.equal(ground?.height, 6);
+  assert.ok(Math.abs(ground.slopeX - 0.2) < 1e-9 && Math.abs(ground.slopeZ) < 1e-9, 'and how steep it is');
+  assert.equal(readPartGround(positions, [0, 1, 3, 3, 2, 0], 11, -5), null);
 });

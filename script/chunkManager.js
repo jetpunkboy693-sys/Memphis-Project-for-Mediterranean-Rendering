@@ -1,8 +1,8 @@
 // Chunk manager: keeps the land around the player loaded, at the right detail, in the right place.
 import * as THREE from 'three';
-import { CHUNK, DETAIL_LEVELS, DETAIL_MARGIN } from './config.js';
-import { buildPartIndex, buildTileIndex, readPartHeight, readTileHeight, TILE_SIZE } from './proceduralGenerator.js';
-import { createGroundMaterial, createShapeMaterial, originChunk } from './renderer.js';
+import { CHUNK, DETAIL_FADE, DETAIL_LEVELS, DETAIL_MARGIN, PLAYER_VIEW } from './config.js';
+import { buildPartIndex, buildTileIndex, readPartGround, readTileGround, TILE_SIZE } from './proceduralGenerator.js';
+import { createGroundMaterial, createShapeMaterial, FADE, fadeProgress, originChunk } from './renderer.js';
 import { distToSquare, gridKey } from './shorthands.js';
 
 // ============================================================================
@@ -40,17 +40,81 @@ function createLandMesh(attributes, centre, radius) {
 }
 
 /** Frees graphics memory, but not the triangle list that other meshes share. @param {THREE.Mesh} mesh */
-function freeLandMesh({ geometry }) {
+function freeLandMesh({ geometry, userData }) {
   geometry.setIndex(null);
+  if (userData.sharesPoints) geometry.attributes = {}; // its points belong to a mesh that is still there
   geometry.dispose();
 }
 
-/** Gives a mesh its triangles and material. @param {THREE.Mesh} mesh @param {THREE.BufferAttribute} list @param {THREE.Material} material */
-function setTriangles(mesh, list, material) {
-  if (mesh.geometry.index === list) return;
-  if (/** @type {any} */ (material).wireframe) freeLandMesh(mesh); // three.js would keep drawing the old wires
-  mesh.geometry.setIndex(list);
-  mesh.material = material;
+/** The three materials of one detail level: for land that stays, comes and goes. @typedef {Record<keyof typeof FADE, THREE.MeshLambertMaterial>} LandLook */
+
+/** @param {(role: number) => THREE.MeshLambertMaterial} create @returns {LandLook[]} one per detail level, so the debug panel can colour them */
+const createLooks = (create) => DETAIL_LEVELS.map(() => ({ steady: create(FADE.steady), entering: create(FADE.entering), leaving: create(FADE.leaving) }));
+
+/**
+ * Swaps land for other land by dithering. Everything that changes at the same moment fades together, and nothing else may
+ * change until that is done. So the old land and the new land are each free of gaps, and so is the mix.
+ */
+function createFader() {
+  /** @type {Map<THREE.Mesh, LandLook>} */
+  const entering = new Map();
+  /** Old land that is still showing. @type {THREE.Mesh[]} */
+  const leaving = [];
+
+  /** @param {THREE.Mesh} mesh @param {LandLook} look */
+  function takeOut(mesh, look) {
+    mesh.material = look.leaving;
+    leaving.push(mesh);
+  }
+
+  function finish() {
+    entering.forEach((look, mesh) => (mesh.material = look.steady));
+    entering.clear();
+    for (const mesh of leaving.splice(0)) {
+      mesh.removeFromParent();
+      freeLandMesh(mesh);
+    }
+  }
+
+  return {
+    /** Moves the fade on. Returns true when land may change again. @param {number} seconds */
+    update(seconds) {
+      if (entering.size || leaving.length) {
+        fadeProgress.value += seconds / DETAIL_FADE;
+        if (fadeProgress.value < 1) return false;
+        finish();
+      }
+      fadeProgress.value = 0;
+      return true;
+    },
+
+    /** Lets a whole mesh fade away, and then frees it. @param {THREE.Mesh} mesh @param {LandLook} look */
+    takeOut,
+
+    /** Gives a mesh its triangles. If it had others, those fade away. @param {THREE.Mesh} mesh @param {THREE.BufferAttribute} list
+     * @param {LandLook} look @param {LandLook} [oldLook] */
+    setTriangles(mesh, list, look, oldLook = look) {
+      const { geometry } = mesh;
+      if (geometry.index === list) return;
+      if (look.steady.wireframe) {
+        freeLandMesh(mesh); // three.js would keep drawing the old wires
+        geometry.setIndex(list);
+        mesh.material = look.steady;
+        return;
+      }
+      if (geometry.index) {
+        const old = new THREE.Mesh(new THREE.BufferGeometry());
+        Object.assign(old.geometry, { attributes: { ...geometry.attributes }, boundingSphere: geometry.boundingSphere });
+        old.geometry.setIndex(geometry.index);
+        old.userData.sharesPoints = true;
+        mesh.parent?.add(old);
+        takeOut(old, oldLook);
+      }
+      geometry.setIndex(list);
+      mesh.material = look.entering;
+      entering.set(mesh, look);
+    },
+  };
 }
 
 /**
@@ -74,7 +138,7 @@ function shareTriangles(build) {
 // ============================================================================
 
 /** Tile x and z count across the whole world, not within the chunk.
- * @typedef {{ x: number, z: number, level: number, finest: number, keepDetail: boolean, lowest: number, highest: number, mesh: ReturnType<typeof createLandMesh> }} Tile */
+ * @typedef {{ x: number, z: number, level: number, drawnLevel: number, finest: number, keepDetail: boolean, lowest: number, highest: number, mesh: ReturnType<typeof createLandMesh> }} Tile */
 
 const NEIGHBOURS = [[0, -1], [0, 1], [-1, 0], [1, 0]]; // north, south, west, east
 const getTileTriangles = shareTriangles(buildTileIndex);
@@ -82,8 +146,8 @@ const getTileTriangles = shareTriangles(buildTileIndex);
 /** Middle of a tile, in metres from the middle of tile 0's chunk. @param {number} step */
 const tileCentre = (step) => (step + 0.5) * TILE_SIZE - CHUNK.size / 2;
 
-/** @param {import('three').Material[]} materials one per detail level */
-function createGroundTiles(materials) {
+/** @param {LandLook[]} looks one per detail level @param {ReturnType<typeof createFader>} fader */
+function createGroundTiles(looks, fader) {
   /** @type {Map<string, Tile>} */
   const tiles = new Map();
   let bordersChanged = false;
@@ -95,7 +159,8 @@ function createGroundTiles(materials) {
       const neighbour = tiles.get(gridKey(tile.x + stepX, tile.z + stepZ));
       return neighbour ? Math.max(stride, DETAIL_LEVELS[neighbour.level].stride) : stride;
     });
-    setTriangles(tile.mesh, getTileTriangles(stride, edges, tile.finest), materials[tile.level]);
+    fader.setTriangles(tile.mesh, getTileTriangles(stride, edges, tile.finest), looks[tile.level], looks[tile.drawnLevel]);
+    tile.drawnLevel = tile.level;
   }
 
   return {
@@ -105,16 +170,16 @@ function createGroundTiles(materials) {
      * @param {{ x: number, z: number }} chunk @param {import('three').Group} group */
     add(shapes, chunk, group) {
       bordersChanged = true;
-      return shapes.map(({ positions, normals, colors, inside, finest, keepDetail, lowest, highest }, i) => {
+      return shapes.map(({ positions, normals, colors, marks, inside, finest, keepDetail, lowest, highest }, i) => {
         const column = i % CHUNK.tilesPerSide;
         const row = Math.floor(i / CHUNK.tilesPerSide);
         const mesh = createLandMesh(
           // Without `inside` the graphics card reads 0, which means "not under a shape".
-          { position: [positions, 3], normal: [normals, 3], color: [colors, 3], ...(inside && { inside: [inside, 1] }) },
+          { position: [positions, 3], normal: [normals, 3], color: [colors, 3], marks: [marks, 3], ...(inside && { inside: [inside, 1] }) },
           [tileCentre(column), (lowest + highest) / 2, tileCentre(row)],
           Math.hypot(TILE_SIZE, TILE_SIZE, highest - lowest) / 2,
         );
-        const tile = { x: chunk.x * CHUNK.tilesPerSide + column, z: chunk.z * CHUNK.tilesPerSide + row, level: -1, finest, keepDetail, lowest, highest, mesh };
+        const tile = { x: chunk.x * CHUNK.tilesPerSide + column, z: chunk.z * CHUNK.tilesPerSide + row, level: -1, drawnLevel: 0, finest, keepDetail, lowest, highest, mesh };
         tiles.set(gridKey(tile.x, tile.z), tile);
         group.add(mesh);
         return tile;
@@ -125,7 +190,7 @@ function createGroundTiles(materials) {
     remove(old) {
       bordersChanged = true;
       for (const tile of old) {
-        freeLandMesh(tile.mesh);
+        fader.takeOut(tile.mesh, looks[tile.level]);
         tiles.delete(gridKey(tile.x, tile.z));
       }
     },
@@ -137,7 +202,9 @@ function createGroundTiles(materials) {
           distToSquare(player.x, player.z, tileCentre(tile.x), tileCentre(tile.z), TILE_SIZE / 2),
           Math.max(0, height - tile.highest, tile.lowest - height), // from high up, everything is far away
         );
-        const level = tile.keepDetail ? 0 : Math.max(tile.finest, pickDetail(distance, tile.level));
+        // The last level never lies beside the finest ones: that would stretch border triangles until they flip.
+        const wanted = Math.max(tile.finest, pickDetail(distance, tile.level));
+        const level = tile.keepDetail && wanted < DETAIL_LEVELS.length - 1 ? 0 : wanted;
         if (level === tile.level) continue;
         tile.level = level;
         bordersChanged = true;
@@ -146,8 +213,17 @@ function createGroundTiles(materials) {
       bordersChanged = false;
     },
 
-    /** Height of the ground, or null while that tile loads. @param {{ x: number, z: number }} spot world position */
-    getHeight({ x, z }) {
+    /** Third person: always draws the tiles right around the player, also behind them, so a quick turn shows no holes.
+     * @param {{ x: number, z: number }} player world position @param {boolean} isBehind is the camera behind the player? */
+    keepAround(player, isBehind) {
+      for (const tile of tiles.values()) {
+        const distance = distToSquare(player.x, player.z, tileCentre(tile.x), tileCentre(tile.z), TILE_SIZE / 2);
+        tile.mesh.frustumCulled = !(isBehind && distance < PLAYER_VIEW.keepAround);
+      }
+    },
+
+    /** The ground triangle at a spot, or null while that tile loads. @param {{ x: number, z: number }} spot world position */
+    getGround({ x, z }) {
       const cornerX = x + CHUNK.size / 2;
       const cornerZ = z + CHUNK.size / 2;
       const tileX = Math.floor(cornerX / TILE_SIZE);
@@ -155,7 +231,7 @@ function createGroundTiles(materials) {
       const tile = tiles.get(gridKey(tileX, tileZ));
       if (!tile) return null;
       const { array } = tile.mesh.geometry.attributes.position;
-      return readTileHeight(array, tile.finest, cornerX - tileX * TILE_SIZE, cornerZ - tileZ * TILE_SIZE);
+      return readTileGround(array, tile.finest, cornerX - tileX * TILE_SIZE, cornerZ - tileZ * TILE_SIZE);
     },
 
     /** Makes three.js rebuild its wires. */
@@ -176,8 +252,8 @@ function createGroundTiles(materials) {
 
 const getPartTriangles = shareTriangles(buildPartIndex);
 
-/** @param {import('three').Material[]} materials one per detail level */
-function createShapeParts(materials) {
+/** @param {LandLook[]} looks one per detail level @param {ReturnType<typeof createFader>} fader */
+function createShapeParts(looks, fader) {
   /** @type {Set<Part>} */
   const parts = new Set();
 
@@ -205,7 +281,7 @@ function createShapeParts(materials) {
     /** @param {Part[]} old */
     remove(old) {
       for (const part of old) {
-        freeLandMesh(part.mesh);
+        fader.takeOut(part.mesh, looks[part.level]);
         parts.delete(part);
       }
     },
@@ -214,18 +290,19 @@ function createShapeParts(materials) {
     updateDetail(player) {
       for (const part of parts) {
         const distance = Math.hypot(seeFrom(part, player).distance, player.y - part.centre[1]);
+        const oldLook = looks[part.level];
         part.level = pickDetail(Math.max(0, distance - part.radius), part.level);
-        setTriangles(part.mesh, getPartTriangles(part.strips, DETAIL_LEVELS[part.level].stride), materials[part.level]);
+        fader.setTriangles(part.mesh, getPartTriangles(part.strips, DETAIL_LEVELS[part.level].stride), looks[part.level], oldLook);
       }
     },
 
-    /** Height of a shape at a spot, or null when no shape is there. @param {{ x: number, z: number }} spot local position */
-    getHeight(spot) {
+    /** A shape's triangle at a spot, or null when no shape is there. @param {{ x: number, z: number }} spot local position */
+    getGround(spot) {
       for (const part of parts) {
         const { x, z, distance } = seeFrom(part, spot);
         if (distance > part.radius) continue;
-        const height = readPartHeight(part.mesh.geometry.attributes.position.array, getPartTriangles(part.strips, 1).array, x, z);
-        if (height !== null) return height;
+        const ground = readPartGround(part.mesh.geometry.attributes.position.array, getPartTriangles(part.strips, 1).array, x, z);
+        if (ground) return ground;
       }
       return null;
     },
@@ -237,11 +314,12 @@ function createShapeParts(materials) {
 
 // ============================================================================
 // CHUNKS
-// Keeps a 3 x 3 area of chunks loaded around the player.
+// Keeps a 7 x 7 area of chunks loaded around the player: the nearest ones in full, the others only for the far view.
 // ============================================================================
 
-/** state: waiting for the worker, being built, ready, or failed.
- * @typedef {{ x: number, z: number, group: THREE.Group, state: 'waiting' | 'building' | 'ready' | 'failed',
+/** built: what is on screen now. arrived: finished by the worker, shown as soon as the fader is free.
+ * @typedef {{ x: number, z: number, group: THREE.Group, built: 'nothing' | 'far' | 'full', failed: boolean,
+ *   arrived: { isFull: boolean, tiles: import('./proceduralGenerator.js').TileShape[], parts: import('./proceduralGenerator.js').PartShape[] } | null,
  *   tiles: Tile[], parts: Part[] }} Chunk */
 
 /**
@@ -253,44 +331,55 @@ function createShapeParts(materials) {
 export function createChunkManager(scene, origin, terrainFile, onError) {
   /** @type {Map<string, Chunk>} */
   const chunks = new Map();
-  // One material per detail level, so the debug panel can colour them.
-  const groundMaterials = DETAIL_LEVELS.map(createGroundMaterial);
-  const shapeMaterials = DETAIL_LEVELS.map(createShapeMaterial);
-  const groundTiles = createGroundTiles(groundMaterials);
-  const shapeParts = createShapeParts(shapeMaterials);
+  const groundLooks = createLooks(createGroundMaterial);
+  const shapeLooks = createLooks(createShapeMaterial);
+  const fader = createFader();
+  const groundTiles = createGroundTiles(groundLooks, fader);
+  const shapeParts = createShapeParts(shapeLooks, fader);
+
+  /** How many chunks away from the player's own. @param {Chunk} chunk */
+  const stepsAway = (chunk) => Math.max(Math.abs(chunk.x - origin.chunkX), Math.abs(chunk.z - origin.chunkZ));
 
   // --- Background worker: builds one chunk at a time ---
   // It only ever holds one job, so after a jump it starts on the new place at once instead of
   // finishing a list of chunks that nobody will see.
-  let working = false;
+  /** The chunk being built. @type {Chunk | null} */
+  let job = null;
   let buildTime = 0;
   let player = { x: 0, y: 0, z: 0 }; // local position, as of the last frame
   const worker = new Worker(new URL('./chunkWorker.js', import.meta.url), { type: 'module' });
   worker.postMessage({ type: 'load', file: terrainFile });
   worker.onerror = (event) => onError(`The chunk worker stopped: ${event.message}`);
   worker.onmessage = ({ data }) => {
-    working = false;
-    buildNext(); // straight away: waiting for the next frame would leave the worker idle
-    const chunk = chunks.get(gridKey(data.chunkX, data.chunkZ));
-    if (!chunk || chunk.state === 'ready') return; // the player has moved on
-    if (data.error) {
-      chunk.state = 'failed';
+    const chunk = job;
+    job = null;
+    if (chunk && data.error) {
+      chunk.failed = true;
       onError(`Chunk ${data.chunkX}, ${data.chunkZ} could not be built: ${data.error}`);
-      return;
+    } else if (chunk) {
+      chunk.arrived = data;
+      if (data.isFull) buildTime = data.milliseconds;
     }
-    buildTime = data.milliseconds;
-    chunk.state = 'ready';
-    chunk.tiles = groundTiles.add(data.tiles, chunk, chunk.group);
-    chunk.parts = shapeParts.add(data.parts, chunk.group);
+    buildNext(); // straight away: waiting for the next frame would leave the worker idle
   };
 
-  /** Hands the worker the waiting chunk nearest to the player. */
+  /** What a chunk should be built as now, or null when it is fine. Between the two areas it keeps what it has,
+   * so walking back and forth over an edge builds nothing. @param {Chunk} chunk */
+  function findNeed(chunk) {
+    const has = chunk.arrived ? (chunk.arrived.isFull ? 'full' : 'far') : chunk.built;
+    const steps = stepsAway(chunk);
+    if (chunk.failed) return null;
+    if (steps <= CHUNK.fullRadius) return has === 'full' ? null : 'full';
+    return has === 'nothing' || (has === 'full' && steps > CHUNK.fullRadius + 1) ? 'far' : null;
+  }
+
+  /** Hands the worker the chunk nearest to the player that needs building. */
   function buildNext() {
-    if (working) return;
+    if (job) return;
     let next = null;
     let nearest = Infinity;
     for (const chunk of chunks.values()) {
-      if (chunk.state !== 'waiting') continue;
+      if (!findNeed(chunk)) continue;
       const { x, z } = chunk.group.position;
       const distance = distToSquare(player.x, player.z, x, z, CHUNK.size / 2);
       if (distance >= nearest) continue;
@@ -298,9 +387,8 @@ export function createChunkManager(scene, origin, terrainFile, onError) {
       next = chunk;
     }
     if (!next) return;
-    working = true;
-    next.state = 'building';
-    worker.postMessage({ chunkX: next.x, chunkZ: next.z });
+    job = next;
+    worker.postMessage({ chunkX: next.x, chunkZ: next.z, isFull: findNeed(next) === 'full' });
   }
 
   // --- Loading and unloading ---
@@ -315,30 +403,45 @@ export function createChunkManager(scene, origin, terrainFile, onError) {
   /** @param {number} x @param {number} z */
   function loadChunk(x, z) {
     /** @type {Chunk} */
-    const chunk = { x, z, group: new THREE.Group(), state: 'waiting', tiles: [], parts: [] };
+    const chunk = { x, z, group: new THREE.Group(), built: 'nothing', failed: false, arrived: null, tiles: [], parts: [] };
     chunks.set(gridKey(x, z), chunk);
     placeChunk(chunk);
     scene.add(chunk.group);
   }
 
-  /** @param {Chunk} chunk */
-  function unloadChunk(chunk) {
+  /** Takes a chunk's land away. @param {Chunk} chunk */
+  function clearChunk(chunk) {
     groundTiles.remove(chunk.tiles);
     shapeParts.remove(chunk.parts);
-    scene.remove(chunk.group);
-    chunks.delete(gridKey(chunk.x, chunk.z));
   }
+
+  /** Puts the worker's results on screen, and drops chunks that are out of reach. */
+  function changeChunks() {
+    for (const chunk of chunks.values()) {
+      if (stepsAway(chunk) > CHUNK.loadRadius) {
+        clearChunk(chunk); // the empty group goes with the last of its land
+        chunks.delete(gridKey(chunk.x, chunk.z));
+        leftGroups.push(chunk.group);
+      } else if (chunk.arrived) {
+        const { isFull, tiles, parts } = chunk.arrived;
+        clearChunk(chunk);
+        chunk.arrived = null;
+        chunk.built = isFull ? 'full' : 'far';
+        chunk.tiles = groundTiles.add(tiles, chunk, chunk.group);
+        chunk.parts = shapeParts.add(parts, chunk.group);
+      }
+    }
+  }
+  /** Groups of dropped chunks, whose land is fading. @type {THREE.Group[]} */
+  const leftGroups = [];
 
   let [lastX, lastZ] = [NaN, NaN];
 
-  /** Loads and unloads chunks when the player enters another one. */
+  /** Adds the chunks around the player when they enter another one. */
   function followPlayer() {
     const { chunkX, chunkZ } = origin;
     if (chunkX === lastX && chunkZ === lastZ) return;
     [lastX, lastZ] = [chunkX, chunkZ];
-    for (const chunk of chunks.values()) {
-      if (Math.max(Math.abs(chunk.x - chunkX), Math.abs(chunk.z - chunkZ)) > CHUNK.loadRadius) unloadChunk(chunk);
-    }
     for (let z = chunkZ - CHUNK.loadRadius; z <= chunkZ + CHUNK.loadRadius; z++) {
       for (let x = chunkX - CHUNK.loadRadius; x <= chunkX + CHUNK.loadRadius; x++) {
         if (!chunks.has(gridKey(x, z))) loadChunk(x, z);
@@ -346,11 +449,16 @@ export function createChunkManager(scene, origin, terrainFile, onError) {
     }
   }
 
-  /** @param {{ x: number, y: number, z: number }} position the player's, local */
-  function update(position) {
+  /** @param {{ x: number, y: number, z: number }} position the player's, local @param {number} seconds since the last frame
+   * @param {boolean} [isBehind] is the camera behind the player? */
+  function update(position, seconds, isBehind = false) {
     player = position;
     followPlayer();
     buildNext();
+    groundTiles.keepAround(origin.toWorld(player), isBehind);
+    if (!fader.update(seconds)) return; // land only changes between two fades
+    leftGroups.splice(0).forEach((group) => scene.remove(group));
+    changeChunks();
     groundTiles.updateDetail(origin.toWorld(player), player.y);
     shapeParts.updateDetail(player);
   }
@@ -360,18 +468,18 @@ export function createChunkManager(scene, origin, terrainFile, onError) {
     chunks,
     tiles: groundTiles.tiles,
     parts: shapeParts.parts,
-    /** Milliseconds the worker spent on the last chunk. */
+    /** Milliseconds the worker spent on the last full chunk. */
     getBuildTime: () => buildTime,
 
-    /** Height of whatever is underfoot, or null while that chunk loads. @param {number} x @param {number} z local position */
-    getGroundHeight: (x, z) => shapeParts.getHeight({ x, z }) ?? groundTiles.getHeight(origin.toWorld({ x, z })),
+    /** The triangle underfoot, or null while that chunk loads. @param {number} x @param {number} z local position */
+    getGround: (x, z) => shapeParts.getGround({ x, z }) ?? groundTiles.getGround(origin.toWorld({ x, z })),
 
     /** Ground and shape materials of each detail level. */
-    materials: DETAIL_LEVELS.map((_, level) => [groundMaterials[level], shapeMaterials[level]]),
+    materials: DETAIL_LEVELS.map((_, level) => [...Object.values(groundLooks[level]), ...Object.values(shapeLooks[level])]),
 
     /** @param {boolean} on */
     setWireframe(on) {
-      [...groundMaterials, ...shapeMaterials].forEach((material) => (material.wireframe = on));
+      [...groundLooks, ...shapeLooks].flatMap((look) => Object.values(look)).forEach((material) => (material.wireframe = on));
       groundTiles.refresh();
       shapeParts.refresh();
     },

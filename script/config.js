@@ -5,7 +5,8 @@ export const SCREEN = { width: 320, height: 240, widestPixel: 4 / 3 };
 
 export const CHUNK = {
   size: 2048,
-  loadRadius: 1, // 1 = a 3 x 3 area
+  loadRadius: 3, // 3 = a 7 x 7 area
+  fullRadius: 1, // chunks this near get every detail level (3 x 3); the ones around them only the last one, which is quick to build
   tilesPerSide: 4, // each chunk is culled, and picks its detail, in 4 x 4 tiles
   vertexSpacing: 6.4, // finest grid, only drawn where a shape lies on the ground
   swapMargin: 16, // how far past an edge the player goes before (0 0 0) moves
@@ -16,9 +17,11 @@ export const CHUNK = {
 export const DETAIL_LEVELS = [
   { name: 'high', stride: 1, maxDistance: 320 },
   { name: 'mid', stride: 2, maxDistance: 640 },
-  { name: 'low', stride: 4, maxDistance: Infinity },
+  { name: 'low', stride: 4, maxDistance: 1800 }, // must end before the 3 x 3 full chunks do
+  { name: 'far', stride: 16, maxDistance: Infinity },
 ];
 export const DETAIL_MARGIN = 32; // extra distance before detail drops, stops flickering
+export const DETAIL_FADE = 0.4; // seconds in which old and new detail are dithered into each other
 
 // The land's facets: flat triangles, two grid steps wide. Their corners are moved up to this many metres, so no rows show.
 // Keep it below half a grid step, or facets could turn inside out.
@@ -62,7 +65,7 @@ export const ROCK = {
 };
 
 // Strata: rock layers, bottom to top, then repeating. Hard layers (hardness near 1) stand as small cliffs.
-// shade makes a layer lighter or darker.
+// shade makes a layer lighter or darker. Their colours are drawn by the graphics card, so they stay sharp on wide triangles.
 export const STRATA = {
   layers: [
     { thickness: 14, hardness: 0.2, shade: 0.92 },
@@ -75,7 +78,16 @@ export const STRATA = {
   ],
   drift: 24, // metres the layers rise and sink across the land
   driftScale: 3000,
+  seam: { height: 1, shade: 0.8 }, // the dark line at the foot of each layer, in metres
+  beds: { height: 2, amount: 0.07 }, // thin beds inside a layer, each a little lighter or darker
 };
+
+// Grooves: streaks that run straight down steep rock, as if water had washed it. One entry per size, in metres.
+// width must divide the chunk size evenly. amount: share of the rock that has a streak, 0-1. length: how far one runs down.
+export const GROOVES = [
+  { width: 8, length: 64, amount: 0.4, dark: 0.88, light: 1.06 },
+  { width: 2, length: 32, amount: 0.45, dark: 0.82, light: 1.08 },
+];
 
 export const SHAPE = {
   partSteps: 16, // a part is this many steps long; must divide evenly by every stride above
@@ -130,10 +142,43 @@ export const LIGHT = {
   sky: { color: 0xe4f4ff, ground: 0xf0dcc0, strength: 1.5 },
 };
 
+// The second player mode (P). Metres, seconds and degrees.
+export const PHYSICS = {
+  gravity: 9.81,
+  jumpSpeed: 5, // reaches about 1.3 m
+  steepestWalk: 45, // polygons steeper than this cannot be climbed, and the player slides down them
+  slideFriction: 0.35,
+  fastestSlide: 30,
+  fastestFall: 90,
+  grip: 12, // how quickly the player gets up to speed on the ground, and in the air
+  airControl: 1.5,
+  stepDown: 0.6, // a drop bigger than this is a fall
+  step: 1 / 60,
+};
+
+// Third person (C, in the second player mode). Metres.
+export const PLAYER_VIEW = {
+  body: { width: 0.8, height: 1.9, color: 0xb5523a }, // the placeholder box
+  distance: 5, // from the player to the camera behind them
+  rise: 0.6,
+  clearance: 0.4, // the camera stays this far above the ground
+  keepAround: 64, // land this close to the player is always drawn, also where the camera does not look yet
+};
+
 export const VIEW = {
   fov: 62,
   near: 0.5,
-  far: 2000, // must stay below chunk size minus swapMargin, or the edge shows
-  fogNear: 1100,
-  skyColor: 0xa9cad8,
+  far: 6000, // must stay below chunk size x loadRadius minus swapMargin, or the edge shows
 };
+
+// Haze. Colours are 0-255. Every region can have its own: inside its radius the haze has that colour, and over the next
+// `blend` metres it turns back into the base colour. near: metres where haze starts. It always ends at VIEW.far.
+// Example region: { name: 'delta', x: 0, z: -90000, radius: 20000, blend: 8000, color: [150, 170, 160], near: 1500 }
+/** @typedef {{ name: string, x: number, z: number, radius: number, blend: number, color: number[], near: number }} FogRegion */
+export const FOG = {
+  base: { color: [186, 150, 110], near: 1600 },
+  /** @type {FogRegion[]} */
+  regions: [],
+};
+// The sky is haze at the horizon and turns into its own colour at this height: 0 = the horizon, 1 = straight up.
+export const SKY = { color: [169, 202, 216], clearFrom: 0.3 };

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DETAIL_LEVELS, PROFILES, TERRAIN } from '../script/config.js';
-import { buildChunkShape, buildCurves, buildTileIndex, createTerrainSampler, loadTerrain, readTileHeight, sampleLink, TILE_QUADS, TILE_SIZE } from '../script/proceduralGenerator.js';
+import { buildChunkShape, buildCurves, buildTileIndex, createTerrainSampler, loadTerrain, readTileGround, sampleLink, TILE_QUADS, TILE_SIZE } from '../script/proceduralGenerator.js';
 import { linkTo, openTerrain, REGION_SIZE } from '../script/terrainDecompresser.js';
 import { joinSources, packTerrain, readSource } from '../tools/compilePoints.js';
 
@@ -122,6 +122,25 @@ test('neighbouring chunks and tiles meet exactly', async () => {
   }
 });
 
+test('chunks built for the far view have the same corners as full ones', async () => {
+  const last = DETAIL_LEVELS.length - 1;
+  const { stride } = DETAIL_LEVELS[last];
+  const full = (await buildChunkShape(terrain, 0, 0)).tiles;
+  const far = (await buildChunkShape(terrain, 0, 0, false)).tiles;
+  far.forEach((tile, i) => {
+    assert.equal(tile.finest, last);
+    const step = DETAIL_LEVELS[full[i].finest].stride;
+    const [farSide, fullSide] = [TILE_QUADS / stride + 1, TILE_QUADS / step + 1];
+    for (let spot = 0; spot < farSide ** 2; spot++) {
+      const same = (Math.floor(spot / farSide) * fullSide + (spot % farSide)) * (stride / step);
+      for (let axis = 0; axis < 3; axis++) {
+        const [a, b] = [tile.positions[spot * 3 + axis], full[i].positions[same * 3 + axis]];
+        assert.ok(Math.abs(a - b) < 1e-3, `${a} vs ${b}`);
+      }
+    }
+  });
+});
+
 test('every mix of detail levels joins without gaps, overlaps or flipped triangles', async () => {
   const { tiles } = await buildChunkShape(terrain, 0, 0);
   for (const finest of [0, 1]) {
@@ -133,7 +152,7 @@ test('every mix of detail levels joins without gaps, overlaps or flipped triangl
     const spotOf = (/** @type {number} */ vertex) => /** @type {number} */ (spots.get(`${positions[vertex * 3]},${positions[vertex * 3 + 2]}`));
     const strides = DETAIL_LEVELS.slice(finest).map((level) => level.stride);
     for (const stride of strides) {
-      const options = strides.filter((other) => other >= stride);
+      const options = strides.filter((other) => other >= stride && other <= stride * 4); // wider jumps never lie side by side
       for (const north of options) for (const south of options) for (const west of options) for (const east of options) {
         const index = buildTileIndex(stride, [north, south, west, east], finest);
         let area = 0;
@@ -244,7 +263,7 @@ test('camera ground height matches the drawn triangles', async () => {
       // Three spots inside each triangle, near its corners.
       for (const shares of [[0.8, 0.1, 0.1], [0.1, 0.8, 0.1], [0.3, 0.3, 0.4]]) {
         const [x, y, z] = [0, 1, 2].map((axis) => shares.reduce((sum, share, corner) => sum + share * positions[index[i + corner] * 3 + axis], 0));
-        const found = readTileHeight(positions, finest, x - positions[0], z - positions[2]);
+        const found = readTileGround(positions, finest, x - positions[0], z - positions[2]).height;
         assert.ok(Math.abs(found - y) < 1e-2, `${found} vs ${y}`);
       }
     }
