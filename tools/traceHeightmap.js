@@ -515,6 +515,43 @@ function findValley(land, highestAt) {
 
 const FLAT = 0.008; // metres up per metre; calmer desert than this becomes a plain
 
+const LARGEST_MOUND = 6; // square kilometres; anything bigger that rises from the fields is a real hill
+
+/** Towns stand on the rubble of older ones, so in the survey they are low mounds in the fields. They rise just above the height where the desert
+ * begins, and would become little deserts of their own. This lowers every one that is surrounded by fields back to field height.
+ * @param {Sheet} land @param {River} nile @returns {Sheet} */
+function lowerMounds(land, nile) {
+  const { width, height, values } = land;
+  const highest = Array.from({ length: height }, (_, row) => readRiver(nile, toWorld(0, row).z).level + NILE.fieldsAbove);
+  const seen = new Uint8Array(values.length);
+  const out = Float32Array.from(values);
+  let mounds = 0;
+  for (let start = 0; start < values.length; start++) {
+    if (seen[start] || values[start] < highest[Math.floor(start / width)]) continue;
+    // Everything high that hangs together with this spot.
+    const spots = [start];
+    let isSurrounded = true;
+    seen[start] = 1;
+    for (let i = 0; i < spots.length; i++) {
+      const [column, row] = [spots[i] % width, Math.floor(spots[i] / width)];
+      if (!column || !row || column === width - 1 || row === height - 1) {
+        isSurrounded = false; // it goes on outside the picture
+        continue;
+      }
+      for (const next of [spots[i] - 1, spots[i] + 1, spots[i] - width, spots[i] + width]) {
+        if (seen[next] || values[next] < highest[Math.floor(next / width)]) continue;
+        seen[next] = 1;
+        spots.push(next);
+      }
+    }
+    if (!isSurrounded || (spots.length * PIXEL.x * PIXEL.z) / 1e6 > LARGEST_MOUND) continue;
+    mounds++;
+    for (const spot of spots) out[spot] = highest[Math.floor(spot / width)] - 1;
+  }
+  console.log(`${mounds} mounds in the fields lowered`);
+  return { width, height, values: out };
+}
+
 /** @param {Sheet} land @param {River} nile */
 function createPainter(land, nile) {
   // The valley floor rises to the south, together with the river.
@@ -665,7 +702,7 @@ async function run() {
   };
   const raw = slideNile(survey, traceNile(survey).nile);
   const { nile, away } = traceNile(raw);
-  const land = cleanLand(raw, nile);
+  const land = blur(lowerMounds(cleanLand(raw, nile), nile), 0.8);
   const paint = createPainter(land, nile);
   const read = (/** @type {Sheet} */ sheet, /** @type {Spot} */ { x, z }) => {
     const { column, row } = toPixel(x, z);
