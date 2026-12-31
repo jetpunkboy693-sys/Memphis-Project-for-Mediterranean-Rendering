@@ -38,7 +38,7 @@ float up = position.y / ${toGlsl(height)};
 vec2 lean = side * (fract(place.w * 91.0) - 0.5) * 0.35 + windPush(place.xz, place.w) * ${toGlsl(WIND.sway)};
 transformed = place.xyz + vec3(side.x, 0.0, side.y) * position.x * min(1.0, size * 1.5) + vec3(0.0, position.y * size, 0.0);
 transformed.xz += lean * up * up * size;
-vTint = tint.rgb * (0.76 + up * (0.42 + 0.2 * fract(place.w * 53.0)));`,
+vTint = tint.rgb * ${toGlsl(GRASS.brightness)} * (0.76 + up * (0.42 + 0.2 * fract(place.w * 53.0)));`,
     },
     fragment: { common: `varying vec3 vTint;\nflat varying vec3 vRoot;\n${SKY_CODE}\n${RAY_CODE}`, opaque_fragment: 'gl_FragColor.rgb *= shadowAt(vRoot);', color_fragment: 'diffuseColor.rgb *= min(vTint, vec3(1.0));' },
   });

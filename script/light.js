@@ -44,7 +44,7 @@ const to = Array.from({ length: SHADOWS.most }, () => new THREE.Vector4());
 /** All materials share these. */
 export const casterUniforms = { casterFrom: { value: from }, casterTo: { value: to }, casterCount: { value: 0 } };
 
-/** One shape in local metres. A limb runs from a to b. A crown or shrub sits around a, and b holds its turn (x) or its height (y).
+/** One shape in local metres. A limb runs from a to b. A crown or shrub sits around a, and b holds its turn (x) and half its height (y).
  * @typedef {{ kind: number, a: number[], b: number[], radius: number }} Caster */
 
 /** Gives the shaders the shapes for this frame, the most important first. @param {Caster[][]} lists */
@@ -93,7 +93,17 @@ int hitCaster(vec3 spot, vec3 ray, bool isShadow) {
       vec3 ballRay = normalize(ray * squash);
       vec3 ballOffset = offset * squash;
       float ahead = dot(ballOffset, ballRay);
-      if (ahead > 0.0 && dot(ballOffset, ballOffset) - ahead * ahead < a.w * a.w) return kind;
+      if (ahead <= 0.0) continue;
+      vec3 off = ballRay * ahead - ballOffset; // from the middle to where the ray comes closest
+      if (dot(off, off) >= a.w * a.w) continue;
+      if (!isShadow) return kind;
+      // Its shadow shows the single sprays: they fan out from the foot, get thinner, and some are shorter.
+      vec2 place = vec2(dot(off, normalize(vec3(ballRay.z, 0.0, -ballRay.x))), off.y + a.w) / a.w;
+      float fan = atan(place.x, place.y) * 5.5 + b.x;
+      float number = floor(fan);
+      float tip = 1.25 + 0.7 * fract(sin(number * 12.9 + b.x) * 437.5);
+      float out01 = length(place) / tip;
+      if (out01 < 1.0 && abs(fract(fan) - 0.5) * 2.0 < 1.05 - 0.75 * out01) return kind;
     }
   }
   return -1;

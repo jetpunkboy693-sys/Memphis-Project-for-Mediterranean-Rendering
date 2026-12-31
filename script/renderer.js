@@ -278,7 +278,7 @@ vec3 addGrass(vec3 color) {
   uint hash = scramble(uvec2(ivec2(floor(x), floor(y))), alongX ? 120u : 150u);
   float middle = abs(fract(x) - 0.3 - 0.4 * float(hash & 15u) / 15.0) * 2.0;
   float light = float(hash >> 4u & 15u) / 15.0;
-  float shade = middle < (1.0 - up) * (0.55 + 0.45 * light) ? 0.9 + 0.2 * light + 0.16 * up : 0.86;
+  float shade = middle < (1.0 - up) * (0.55 + 0.45 * light) ? ${toGlsl(GRASS.brightness)} * (0.88 + 0.2 * light + 0.16 * up) : ${toGlsl(GRASS.groundShade + 0.08)};
   float strength = mix(1.0, 0.45, smoothstep(150.0, 2500.0, away)); // calmer near the horizon
   shade = mix(1.0, shade, strength) * (1.0 + 0.07 * push); // and gusts roll over the whole field
   return color * mix(1.0, shade, vMarks.w * share);
@@ -351,6 +351,8 @@ vec3 addWater(vec3 color) {
   vec3 ray = reflect(view, normal);
   ray.y = max(ray.y, 0.01);
   vec3 seen = min(skyWithSun(normalize(ray), haze), vec3(1.0));
+  float bright = dot(seen, vec3(0.3, 0.6, 0.1));
+  seen = mix(seen, ${`vec3(${toLinear(WATER.tint.color).map(toGlsl)})`} * bright * 2.4, ${toGlsl(WATER.tint.share)} * (1.0 - smoothstep(0.75, 0.95, bright))); // but the sun stays bright
   if (away < 160.0) {
     int hit = hitCaster(vAway + cameraPosition, normalize(ray), false);
     if (hit >= 0) seen = CASTER_COLORS[hit];

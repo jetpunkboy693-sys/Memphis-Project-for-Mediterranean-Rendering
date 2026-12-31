@@ -270,7 +270,7 @@ export function createPlants(scene, origin, chunkManager) {
   function toCasters(kind, { turn, size, y }, x, z) {
     if (kind !== 'palm') {
       const { height, spread } = PLANTS[/** @type {'tamarisk' | 'bush'} */ (kind)];
-      return [{ kind: CASTER.shrub, a: [x, y + height * size * 0.5, z], b: [0, height * size * 0.52, 0], radius: spread * size * 0.95 }];
+      return [{ kind: CASTER.shrub, a: [x, y + height * size * 0.5, z], b: [turn, height * size * 0.52, 0], radius: spread * size * 0.95 }];
     }
     const top = [x + Math.cos(turn) * 0.7 * size, y + 7.7 * size, z - Math.sin(turn) * 0.7 * size];
     return [{ kind: CASTER.crown, a: top, b: [turn, 1.3 * size, 0], radius: 3.2 * size }, { kind: CASTER.limb, a: [x, y - 0.3, z], b: top, radius: 0.21 * size }];

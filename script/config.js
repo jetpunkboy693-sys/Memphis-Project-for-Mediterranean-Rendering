@@ -87,7 +87,8 @@ export const GRASS = {
   overlap: 5, // metres over which one kind shrinks into the ground while the next one grows
   pattern: [34, 62], // distance at which the drawn, waving grass starts to show, and shows in full
   frames: 8, // pictures per second of that drawn grass, like an old animated texture
-  groundShade: 0.8, // brightness of the ground between the blades, so they stand out
+  groundShade: 0.64, // brightness of the ground between the blades, so they stand out
+  brightness: 1.2, // of the blades themselves
   highestEye: 70, // seen from higher up, blades are smaller than a pixel, so there are none
   patchScale: 240, // size of the patches of thicker and thinner grass
   thinnest: 0.6, // how thick it still is in the thinnest ones: there are no bare spots
@@ -97,7 +98,7 @@ export const GRASS = {
 export const ROCKS = {
   radius: 34, // metres; further off they are smaller than a pixel
   density: 0.22, // per square metre
-  size: [0.045, 0.3], // half the width of the smallest and the biggest, in metres
+  size: [0.03, 0.17], // half the width of the smallest and the biggest, in metres
   grey: [126, 138, 126], // each one lies between these two. A little greenish, or they look pink next to the grass
   brown: [138, 130, 90],
   most: 2400,
@@ -253,6 +254,7 @@ export const WATER = {
   blockPixels: [8, 3], // squares are at least this many game pixels wide and high
   shades: 5, // steps of steepness: fewer look more like pixel art
   ripples: [{ size: 4, height: 0.75 }, { size: 2, height: 0.4 }], // metres wide, and how steep
+  tint: { color: [92, 150, 190], share: 0.8 }, // the mirrored sky is tinted with this, or the brown haze makes ripples look like mud
   reflection: 0.4, // share of the light that is mirrored at a low angle
 };
 
