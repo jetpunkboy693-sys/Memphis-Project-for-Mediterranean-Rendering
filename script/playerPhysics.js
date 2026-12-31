@@ -38,6 +38,7 @@ export const isTooSteep = ({ slopeX, slopeZ }) => Math.hypot(slopeX, slopeZ) > T
 export function createPlayerPhysics(getGround, getSolids = () => []) {
   const velocity = { x: 0, y: 0, z: 0 };
   let onGround = false;
+  let rest = 0; // seconds until the next jump is allowed
 
   /** Speed while the feet are on a polygon. @param {Ground} ground @param {{ x: number, z: number }} wish @param {boolean} jump @param {number} seconds */
   function pushOnGround(ground, wish, jump, seconds) {
@@ -57,7 +58,7 @@ export function createPlayerPhysics(getGround, getSolids = () => []) {
     const grip = 1 - Math.exp(-PHYSICS.grip * seconds);
     velocity.x += (wish.x - velocity.x) * grip;
     velocity.z += (wish.z - velocity.z) * grip;
-    if (!jump) return;
+    if (!jump || rest > 0) return;
     // Running uphill already lifts the player, so a jump adds to that.
     velocity.y = PHYSICS.jumpSpeed + Math.max(0, velocity.x * slopeX + velocity.z * slopeZ);
     onGround = false;
@@ -67,6 +68,7 @@ export function createPlayerPhysics(getGround, getSolids = () => []) {
   function step(feet, wish, jump, seconds, solids) {
     const here = getGround(feet.x, feet.z);
     if (!here) return; // wait for the land, or the player would fall through it
+    rest -= seconds;
     if (onGround) pushOnGround(here, wish, jump, seconds);
     else {
       velocity.y = Math.max(velocity.y - PHYSICS.gravity * seconds, -PHYSICS.fastestFall);
@@ -106,6 +108,7 @@ export function createPlayerPhysics(getGround, getSolids = () => []) {
     const wasBelow = feet.y <= next.height;
     if (onGround || wasBelow) feet.y = next.height;
     if (onGround || (wasBelow && velocity.y <= 0)) { // on the way up, a jump goes on
+      if (!onGround) rest = PHYSICS.jumpRest;
       velocity.y = 0;
       onGround = true;
     }

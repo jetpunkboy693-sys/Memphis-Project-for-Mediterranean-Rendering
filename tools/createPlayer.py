@@ -408,4 +408,5 @@ scene.frame_start, scene.frame_end = 1, 25
 TARGET.parent.mkdir(parents=True, exist_ok=True)
 bpy.context.preferences.filepaths.save_version = 0
 bpy.ops.wm.save_as_mainfile(filepath=str(TARGET), compress=True)
+# The jump is made by tools/addJump.py. Run that next, or the export has no jump.
 print(f'PLAYER {len(parts)} parts, {sum(len(part.data.vertices) for part in bodies)} vertices, {len(BONES)} bones')

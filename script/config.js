@@ -100,9 +100,12 @@ export const GRASS = {
 
 // Where the green land ends and the desert begins. Metres.
 export const GREEN = {
-  reach: 64, // how far from the border the ground can still tell where it is
-  fade: 25, // over which grass and plants thin out before the border
-  ragged: { scale: 30, amount: 9 }, // the border winds by this much
+  reach: 200, // how far from the border the ground can still tell where it is
+  fade: 130, // how far sand bleeds into the green land: grass and plants get thinner all the way
+  bleed: [{ size: 32, share: 0.35 }, { size: 8, share: 0.4 }, { size: 2, share: 0.25 }], // it does so in square patches of these sizes, which must divide the chunk size
+  contrast: 2.1, // more makes the patches differ more, so single ones lie deeper in the fields
+  soft: [-6, 12], // each patch changes from sand to green over this
+  ragged: [{ scale: 230, amount: 60 }, { scale: 60, amount: 22 }], // and the border itself winds by this much
   blobs: 320, // blobs of plants get smaller over this distance, down to a single tree at the border
   colors: { field: [127, 150, 83], desert: [219, 192, 144] }, // of the ground on both sides
 };
@@ -306,6 +309,7 @@ export const LIGHT = {
 // The second player mode (P). Metres, seconds and degrees.
 export const PHYSICS = {
   gravity: 20, // twice the real one, or jumps feel floaty
+  jumpRest: 0.1, // seconds on the ground before the next jump, also while the key is held
   jumpSpeed: 7, // reaches about 1.2 m and lands after 0.7 s
   steepestWalk: 45, // polygons steeper than this cannot be climbed, and the player slides down them
   slideFriction: 0.35,
@@ -375,8 +379,9 @@ export const WATER = {
   reflection: 0.4, // share of the light that is mirrored at a low angle
 };
 
-// Old TV look (V): a dark line under every row of game pixels. 0 = none, 1 = black. soften: how dark the row next to it gets, as a share of that.
-export const SCANLINES = { dark: 0.42, soften: 0.3 };
+// Old TV look (V), drawn in game pixels. scanline: how dark every second row of game pixels is. 0 = not at all, 1 = black.
+// vignette: how dark the corners get. from, to: where that starts and is complete; 0 = the middle of the picture, 1 = the middle of a side.
+export const CRT = { scanline: 0.26, vignette: { dark: 0.3, from: 0.6, to: 1.5 } };
 
 export const VIEW = {
   fov: 62,
@@ -390,6 +395,8 @@ export const VIEW = {
 // A long region can have a path instead of one place: points of [x, z, radius], and the haze fills everything along the line.
 /** @typedef {{ name: string, x?: number, z?: number, radius?: number, path?: number[][], blend: number, color: number[], near: number }} FogRegion */
 export const FOG = {
+  steps: 5, // haze gets thicker in this many clear steps, as in old games
+  skySteps: 7, // the same for the sky, from the horizon up
   base: { color: [186, 150, 110], near: 1600 },
   /** @type {FogRegion[]} */
   regions: [

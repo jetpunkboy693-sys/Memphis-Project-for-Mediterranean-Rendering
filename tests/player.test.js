@@ -124,3 +124,20 @@ test('sounds have no clicks, never clip, and loops close', () => {
     assert.ok(steps[steps.length - 1] <= largest, `${name} clicks where it starts over`);
   }
 });
+
+test('holding the jump key hops again and again, with a rest on the ground in between', () => {
+  const physics = createPlayerPhysics(makeHill(0));
+  const feet = { x: -50, y: 0, z: 0 };
+  play(physics, feet, STILL, 0.5);
+  /** Seconds spent on the ground between jumps. @type {number[]} */
+  const rests = [];
+  let ground = -Infinity;
+  for (let i = 0; i < 60 * 5; i++) {
+    const wasOnGround = physics.isOnGround();
+    physics.update(feet, STILL, true, 1 / 60);
+    if (!wasOnGround && physics.isOnGround()) ground = i;
+    if (wasOnGround && !physics.isOnGround() && ground > 0) rests.push((i - ground) / 60);
+  }
+  assert.ok(rests.length >= 5, `only ${rests.length} jumps in 5 seconds`);
+  for (const rest of rests) assert.ok(rest >= PHYSICS.jumpRest - 0.001 && rest < PHYSICS.jumpRest + 0.05, `rested ${rest} s`);
+});

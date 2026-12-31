@@ -1,10 +1,13 @@
-// CRT: scan lines, as on an old TV. Under every row of game pixels lies a dark line.
-// It is a still picture laid over the game and only drawn when the window changes, so it costs next to nothing. V switches it.
-import { SCANLINES, SCREEN } from './config.js';
+// CRT: the look of an old TV. Every second row of game pixels is a dark scan line, and the corners are a little darker.
+// It is one still picture of 320 x 240, laid over the game and drawn only once, so it costs next to nothing. V switches it.
+import { CRT, SCREEN } from './config.js';
+import { clamp, smooth } from './shorthands.js';
 
 /** @param {HTMLCanvasElement} game the picture it lies on */
 export function createCrt(game) {
+  const { width, height } = SCREEN;
   const overlay = document.createElement('canvas');
+  Object.assign(overlay, { width, height });
   overlay.style.cssText = 'grid-area: 1 / 1; pointer-events: none; image-rendering: pixelated;';
   game.style.gridArea = '1 / 1'; // the same place, so both are centred
   game.after(overlay);
@@ -12,26 +15,22 @@ export function createCrt(game) {
     if (event.code === 'KeyV' && !event.repeat) overlay.hidden = !overlay.hidden;
   });
 
+  const paint = /** @type {CanvasRenderingContext2D} */ (overlay.getContext('2d'));
+  const picture = paint.createImageData(width, height); // black; only how much it covers differs
+  const { dark, from, to } = CRT.vignette;
+  for (let row = 0; row < height; row++) for (let column = 0; column < width; column++) {
+    const away = Math.hypot(((column + 0.5) / width) * 2 - 1, ((row + 0.5) / height) * 2 - 1);
+    const corner = dark * smooth(clamp((away - from) / (to - from), 0, 1));
+    const light = (1 - corner) * (row % 2 ? 1 - CRT.scanline : 1);
+    picture.data[(row * width + column) * 4 + 3] = Math.round((1 - light) * 255);
+  }
+  paint.putImageData(picture, 0, 0);
+
   return {
-    /** @param {number} high height of one game pixel, in screen pixels */
-    fit(high) {
+    /** Call this when the game's picture got another size. */
+    fit() {
       overlay.style.width = game.style.width;
       overlay.style.height = game.style.height;
-      // One column is enough: the browser stretches it over the whole width.
-      overlay.width = 1;
-      overlay.height = high < 2 ? 1 : SCREEN.height * high; // no room for lines in a tiny window
-      if (high < 2) return;
-      const paint = /** @type {CanvasRenderingContext2D} */ (overlay.getContext('2d'));
-      const thick = Math.max(1, Math.round(high / 3));
-      const { dark, soften } = SCANLINES;
-      for (let row = 1; row <= SCREEN.height; row++) {
-        paint.fillStyle = `rgba(0, 0, 0, ${dark})`;
-        paint.fillRect(0, row * high - thick, 1, thick);
-        if (high < 4) continue; // room for a softer edge on both sides
-        paint.fillStyle = `rgba(0, 0, 0, ${dark * soften})`;
-        paint.fillRect(0, row * high - thick - 1, 1, 1);
-        paint.fillRect(0, (row - 1) * high, 1, 1);
-      }
     },
   };
 }

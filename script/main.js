@@ -35,7 +35,7 @@ async function startGame() {
   // --- Systems ---
   const canvas = /** @type {HTMLCanvasElement} */ (document.querySelector('#game'));
   const crt = createCrt(canvas);
-  const renderer = createRenderer(canvas, camera, (_, high) => crt.fit(high));
+  const renderer = createRenderer(canvas, camera, () => crt.fit());
   const heat = createHeat(renderer);
   const origin = createWorldOrigin();
   const chunkManager = createChunkManager(scene, origin, new Uint8Array(terrainFile), showError);

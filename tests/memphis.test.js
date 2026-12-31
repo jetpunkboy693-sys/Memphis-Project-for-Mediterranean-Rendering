@@ -99,7 +99,7 @@ test('blobs shrink towards the desert, and grass is gone at the border', async (
       assert.ok(greens[spot] > -16 || PLANTS[kind].grows.grass[0] === 0, `a ${PLANTS[kind].name} stands ${-greens[spot]} m into the desert`);
       const room = /** @type {Float32Array} */ (rooms)[spot];
       if (greens[spot] < 0) continue; // the few that stand alone in the desert
-      const band = room < 70 ? bands.edge : room >= GREEN.blobs ? bands.inland : null;
+      const band = room < 110 ? bands.edge : room >= GREEN.blobs ? bands.inland : null;
       if (!band) continue;
       band.trees++;
       band.others += trees.filter(([otherX, , otherZ, other]) => other === kind && Math.hypot(x - otherX, z - otherZ) < 25).length - 1;

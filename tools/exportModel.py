@@ -80,7 +80,7 @@ for part in parts:
 
 # --- Animations ---
 scene = bpy.context.scene
-clips = [bpy.data.actions[name] for name in ('idle', 'walk', 'run')]
+clips = [bpy.data.actions[name] for name in ('idle', 'walk', 'run', 'jump')]  # tools/addJump.py makes the last one
 
 
 def readPose():
