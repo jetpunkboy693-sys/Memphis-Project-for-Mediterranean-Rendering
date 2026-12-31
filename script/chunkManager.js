@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { CHUNK, DETAIL_FADE, DETAIL_LEVELS, DETAIL_MARGIN, PLAYER_VIEW } from './config.js';
 import { buildPartIndex, buildTileIndex, readPartGround, readTileGround, TILE_LAYOUTS, TILE_SIZE } from './proceduralGenerator.js';
-import { createGroundMaterial, createShapeMaterial, FADE, fadeProgress, originChunk } from './renderer.js';
+import { createGroundMaterial, createShapeMaterial, createWaterMaterial, FADE, fadeProgress, floodRise, originChunk } from './renderer.js';
 import { distToSquare, gridKey } from './shorthands.js';
 
 // ============================================================================
@@ -173,12 +173,12 @@ function createGroundTiles(looks, fader) {
      * @param {{ x: number, z: number }} chunk @param {import('three').Group} group */
     add(shapes, chunk, group) {
       bordersChanged = true;
-      return shapes.map(({ positions, normals, colors, marks, inside, finest, keepDetail, lowest, highest }, i) => {
+      return shapes.map(({ positions, normals, colors, marks, inside, wet, finest, keepDetail, lowest, highest }, i) => {
         const column = i % CHUNK.tilesPerSide;
         const row = Math.floor(i / CHUNK.tilesPerSide);
         const mesh = createLandMesh(
           // Without `inside` the graphics card reads 0, which means "not under a shape".
-          { position: [positions, 3], normal: [normals, 3], color: [colors, 3], marks: [marks, 4], ...(inside && { inside: [inside, 1] }) },
+          { position: [positions, 3], normal: [normals, 3], color: [colors, 3], marks: [marks, 4], ...(inside && { inside: [inside, 1] }), ...(wet && { wet: [wet, 1] }) },
           [tileCentre(column), (lowest + highest) / 2, tileCentre(row)],
           Math.hypot(TILE_SIZE, TILE_SIZE, highest - lowest) / 2,
         );
@@ -225,7 +225,7 @@ function createGroundTiles(looks, fader) {
       }
     },
 
-    /** The ground triangle at a spot, or null while that tile loads. @param {{ x: number, z: number }} spot world position */
+    /** The ground triangle at a spot, and how much grass grows there, or null while that tile loads. @param {{ x: number, z: number }} spot world position */
     getGround({ x, z }) {
       const cornerX = x + CHUNK.size / 2;
       const cornerZ = z + CHUNK.size / 2;
@@ -233,8 +233,9 @@ function createGroundTiles(looks, fader) {
       const tileZ = Math.floor(cornerZ / TILE_SIZE);
       const tile = tiles.get(gridKey(tileX, tileZ));
       if (!tile) return null;
-      const { array } = tile.mesh.geometry.attributes.position;
-      return readTileGround(array, tile.finest, cornerX - tileX * TILE_SIZE, cornerZ - tileZ * TILE_SIZE);
+      const { position, marks } = tile.mesh.geometry.attributes;
+      const ground = readTileGround(position.array, tile.finest, cornerX - tileX * TILE_SIZE, cornerZ - tileZ * TILE_SIZE);
+      return { ...ground, grass: marks.array[ground.spot * 4 + 3] / 255 };
     },
 
     /** Goes through the finest triangles around a spot. Tiles that only have the last detail level are left out.
@@ -277,12 +278,12 @@ function createGroundTiles(looks, fader) {
 // ============================================================================
 
 /** centre and radius describe a ball around the part, from the chunk's middle.
- * @typedef {{ mesh: ReturnType<typeof createLandMesh>, strips: number, steps: number, level: number, centre: number[], radius: number }} Part */
+ * @typedef {{ mesh: ReturnType<typeof createLandMesh>, strips: number, steps: number, isWater: boolean, looks: LandLook[], level: number, centre: number[], radius: number }} Part */
 
 const getPartTriangles = shareTriangles(buildPartIndex);
 
-/** @param {LandLook[]} looks one per detail level @param {ReturnType<typeof createFader>} fader */
-function createShapeParts(looks, fader) {
+/** @param {LandLook[]} solidLooks one per detail level @param {LandLook[]} waterLooks @param {ReturnType<typeof createFader>} fader */
+function createShapeParts(solidLooks, waterLooks, fader) {
   /** @type {Set<Part>} */
   const parts = new Set();
 
@@ -299,9 +300,9 @@ function createShapeParts(looks, fader) {
     parts,
 
     /** @param {import('./proceduralGenerator.js').PartShape[]} shapes @param {import('three').Group} group */
-    add: (shapes, group) => shapes.map(({ positions, normals, surface, flow, strips, steps, centre, radius }) => {
+    add: (shapes, group) => shapes.map(({ positions, normals, surface, flow, strips, steps, isWater, centre, radius }) => {
       const mesh = createLandMesh({ position: [positions, 3], normal: [normals, 3], surface: [surface, 1], flow: [flow, 2] }, centre, radius);
-      const part = { mesh, strips, steps, level: -1, centre, radius };
+      const part = { mesh, strips, steps, isWater, looks: isWater ? waterLooks : solidLooks, level: -1, centre, radius };
       parts.add(part);
       group.add(mesh);
       return part;
@@ -310,7 +311,7 @@ function createShapeParts(looks, fader) {
     /** @param {Part[]} old */
     remove(old) {
       for (const part of old) {
-        fader.takeOut(part.mesh, looks[part.level]);
+        fader.takeOut(part.mesh, part.looks[part.level]);
         parts.delete(part);
       }
     },
@@ -319,19 +320,20 @@ function createShapeParts(looks, fader) {
     updateDetail(player) {
       for (const part of parts) {
         const distance = Math.hypot(seeFrom(part, player).distance, player.y - part.centre[1]);
-        const oldLook = looks[part.level];
+        const oldLook = part.looks[part.level];
         part.level = pickDetail(Math.max(0, distance - part.radius), part.level);
-        fader.setTriangles(part.mesh, getPartTriangles(part.strips, Math.min(part.steps, DETAIL_LEVELS[part.level].stride), part.steps), looks[part.level], oldLook);
+        fader.setTriangles(part.mesh, getPartTriangles(part.strips, Math.min(part.steps, DETAIL_LEVELS[part.level].stride), part.steps), part.looks[part.level], oldLook);
       }
     },
 
-    /** A shape's triangle at a spot, or null when no shape is there. @param {{ x: number, z: number }} spot local position */
-    getGround(spot) {
+    /** A shape's triangle at a spot, or null when no shape is there. @param {{ x: number, z: number }} spot local position @param {boolean} [isWater] look for water instead */
+    getGround(spot, isWater = false) {
       for (const part of parts) {
+        if (part.isWater !== isWater) continue;
         const { x, z, distance } = seeFrom(part, spot);
         if (distance > part.radius) continue;
         const ground = readPartGround(part.mesh.geometry.attributes.position.array, getPartTriangles(part.strips, 1, part.steps).array, x, z);
-        if (ground) return ground;
+        if (ground) return { ...ground, grass: 0 };
       }
       return null;
     },
@@ -346,9 +348,10 @@ function createShapeParts(looks, fader) {
 // Keeps a 7 x 7 area of chunks loaded around the player: the nearest ones in full, the others only for the far view.
 // ============================================================================
 
+/** What grows on a chunk; see flora.js. @typedef {ReturnType<typeof import('./flora.js').growPlants>} Plants */
 /** built: what is on screen now. arrived: finished by the worker, shown as soon as the fader is free.
- * @typedef {{ x: number, z: number, group: THREE.Group, built: 'nothing' | 'far' | 'full', failed: boolean,
- *   arrived: { isFull: boolean, tiles: import('./proceduralGenerator.js').TileShape[], parts: import('./proceduralGenerator.js').PartShape[] } | null,
+ * @typedef {{ x: number, z: number, group: THREE.Group, built: 'nothing' | 'far' | 'full', failed: boolean, plants: Plants | null,
+ *   arrived: { isFull: boolean, tiles: import('./proceduralGenerator.js').TileShape[], parts: import('./proceduralGenerator.js').PartShape[], plants: Plants | null } | null,
  *   tiles: Tile[], parts: Part[] }} Chunk */
 
 /**
@@ -362,9 +365,10 @@ export function createChunkManager(scene, origin, terrainFile, onError) {
   const chunks = new Map();
   const groundLooks = createLooks(createGroundMaterial);
   const shapeLooks = createLooks(createShapeMaterial);
+  const waterLooks = createLooks(createWaterMaterial);
   const fader = createFader();
   const groundTiles = createGroundTiles(groundLooks, fader);
-  const shapeParts = createShapeParts(shapeLooks, fader);
+  const shapeParts = createShapeParts(shapeLooks, waterLooks, fader);
 
   /** How many chunks away from the player's own. @param {Chunk} chunk */
   const stepsAway = (chunk) => Math.max(Math.abs(chunk.x - origin.chunkX), Math.abs(chunk.z - origin.chunkZ));
@@ -433,7 +437,7 @@ export function createChunkManager(scene, origin, terrainFile, onError) {
   /** @param {number} x @param {number} z */
   function loadChunk(x, z) {
     /** @type {Chunk} */
-    const chunk = { x, z, group: new THREE.Group(), built: 'nothing', failed: false, arrived: null, tiles: [], parts: [] };
+    const chunk = { x, z, group: new THREE.Group(), built: 'nothing', failed: false, plants: null, arrived: null, tiles: [], parts: [] };
     chunks.set(gridKey(x, z), chunk);
     placeChunk(chunk);
     scene.add(chunk.group);
@@ -453,13 +457,14 @@ export function createChunkManager(scene, origin, terrainFile, onError) {
         chunks.delete(gridKey(chunk.x, chunk.z));
         leftGroups.push(chunk.group);
       } else if (chunk.arrived) {
-        const { isFull, tiles, parts } = chunk.arrived;
+        const { isFull, tiles, parts, plants } = chunk.arrived;
         clearChunk(chunk);
         chunk.arrived = null;
         version++;
         chunk.built = isFull ? 'full' : 'far';
         chunk.tiles = groundTiles.add(tiles, chunk, chunk.group);
         chunk.parts = shapeParts.add(parts, chunk.group);
+        chunk.plants = plants;
       }
     }
   }
@@ -510,12 +515,18 @@ export function createChunkManager(scene, origin, terrainFile, onError) {
     /** The triangle underfoot, or null while that chunk loads. @param {number} x @param {number} z local position */
     getGround: (x, z) => shapeParts.getGround({ x, z }) ?? groundTiles.getGround(origin.toWorld({ x, z })),
 
+    /** How high the river stands at a spot, or null where there is none. The land may still be higher. @param {number} x @param {number} z local position */
+    getWater(x, z) {
+      const water = shapeParts.getGround({ x, z }, true);
+      return water && water.height + floodRise.value;
+    },
+
     /** Ground and shape materials of each detail level. */
-    materials: DETAIL_LEVELS.map((_, level) => [...Object.values(groundLooks[level]), ...Object.values(shapeLooks[level])]),
+    materials: DETAIL_LEVELS.map((_, level) => [...Object.values(groundLooks[level]), ...Object.values(shapeLooks[level]), ...Object.values(waterLooks[level])]),
 
     /** @param {boolean} on */
     setWireframe(on) {
-      [...groundLooks, ...shapeLooks].flatMap((look) => Object.values(look)).forEach((material) => (material.wireframe = on));
+      [...groundLooks, ...shapeLooks, ...waterLooks].flatMap((look) => Object.values(look)).forEach((material) => (material.wireframe = on));
       groundTiles.refresh();
       shapeParts.refresh();
     },

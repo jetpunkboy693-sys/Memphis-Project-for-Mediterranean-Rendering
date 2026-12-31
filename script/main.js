@@ -3,16 +3,18 @@ import * as THREE from 'three';
 import modelUrl from '../assets/models/player.model?url';
 import terrainUrl from '../assets/terrain/terrain.bin?url';
 import { createAtmosphere } from './atmosphere.js';
-import { LIGHT, PLACES, VIEW } from './config.js';
+import { HEAT, PLACES, VIEW } from './config.js';
 import { createCrt } from './crt.js';
 import { setCasters } from './light.js';
 import { createGroundCover } from './grass.js';
 import { createPlants } from './plants.js';
 import { createPlayer } from './player.js';
 import { createPlayerCamera } from './playerCamera.js';
-import { createRenderer, windTime } from './renderer.js';
+import { createHeat, createRenderer, windTime } from './renderer.js';
 import { createChunkManager } from './chunkManager.js';
 import { createScatter } from './scatter.js';
+import { createSounds } from './sounds.js';
+import { createSurroundings } from './surroundings.js';
 import { createWorldOrigin } from './worldOrigin.js';
 
 const MAX_FRAME_TIME = 0.1; // seconds; stops huge jumps after a pause
@@ -28,21 +30,21 @@ async function startGame() {
   // --- Scene ---
   const scene = new THREE.Scene();
   const atmosphere = createAtmosphere(scene);
-  const sun = new THREE.DirectionalLight(LIGHT.sun.color, LIGHT.sun.strength);
-  sun.position.fromArray(LIGHT.sun.direction); // direction only, so it needs no origin tracking
-  scene.add(sun, new THREE.HemisphereLight(LIGHT.sky.color, LIGHT.sky.ground, LIGHT.sky.strength));
   const camera = new THREE.PerspectiveCamera(VIEW.fov, 1, VIEW.near, VIEW.far); // the renderer sets its shape
 
   // --- Systems ---
   const canvas = /** @type {HTMLCanvasElement} */ (document.querySelector('#game'));
   const crt = createCrt(canvas);
   const renderer = createRenderer(canvas, camera, (_, high) => crt.fit(high));
+  const heat = createHeat(renderer);
   const origin = createWorldOrigin();
   const chunkManager = createChunkManager(scene, origin, new Uint8Array(terrainFile), showError);
-  const player = createPlayer(canvas, origin, chunkManager.getGround);
+  const plants = createPlants(scene, origin, chunkManager);
+  const player = createPlayer(canvas, origin, chunkManager.getGround, chunkManager.getWater, plants.getSolids);
   const playerCamera = createPlayerCamera(scene, camera, player, chunkManager.getGround, modelFile);
   const groundCover = createScatter(scene, origin, chunkManager, createGroundCover());
-  const plants = createPlants(scene, origin, chunkManager);
+  const surroundings = createSurroundings(player, chunkManager);
+  const sounds = createSounds();
   player.goTo(PLACES[0]);
   const debugPanel = import.meta.env.DEV ? await startDebugging() : null; // left out of the finished build
 
@@ -60,14 +62,16 @@ async function startGame() {
     plants.update(camera.position);
     setCasters([playerCamera.getCasters(), plants.getCasters()]);
     atmosphere.update(origin.toWorld(player.position), camera.position, seconds);
-    renderer.render(scene, camera);
+    const { hearing, water } = surroundings.update(seconds);
+    sounds.update(hearing, seconds);
+    heat.render(scene, camera, atmosphere.heat * (1 - (1 - HEAT.inWater) * water)); // milder by the river
     debugPanel?.update(seconds);
   });
 
   async function startDebugging() {
     const { createDebugPanel } = await import('./debugPanel.js');
-    Object.assign(window, { memphis: { scene, camera, player, playerCamera, origin, chunkManager, renderer, groundCover, plants } }); // for browser tests
-    return createDebugPanel({ scene, renderer, chunkManager, origin, player, playerCamera, terrainFile: new Uint8Array(terrainFile) });
+    Object.assign(window, { memphis: { scene, camera, player, playerCamera, origin, chunkManager, renderer, groundCover, plants, atmosphere, surroundings } }); // for browser tests
+    return createDebugPanel({ scene, renderer, atmosphere, chunkManager, origin, player, playerCamera, terrainFile: new Uint8Array(terrainFile) });
   }
 }
 

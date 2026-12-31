@@ -7,7 +7,7 @@ import { GROVES, PLAYER_LOOK, SHADOWS } from '../script/config.js';
 import { CASTER, casterUniforms, setCasters, SUN_DIRECTION } from '../script/light.js';
 import { placeGrove } from '../script/plants.js';
 import { createPerson, poseModel, readModel } from '../script/playerModel.js';
-import { createRandom } from '../script/scatter.js';
+import { createRandom } from '../script/shorthands.js';
 
 const file = await readFile(new URL('../assets/models/player.model', import.meta.url));
 const model = readModel(file.buffer.slice(file.byteOffset, file.byteOffset + file.length));
