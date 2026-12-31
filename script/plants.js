@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { CHUNK, PLANT_SWAY, PLANTS, SHADOWS } from './config.js';
 import { CELL_SIZE, CELLS, PLANT_NUMBERS } from './flora.js';
-import { CASTER } from './light.js';
+import { CASTER, setPlantShapes, setShadowPlants } from './light.js';
 import { floodRise, makeSolid, toGlsl, WIND_CODE, windTime } from './renderer.js';
 import { clamp, createRandom, lerp, toLinear } from './shorthands.js';
 
@@ -420,7 +420,7 @@ function createPile(shape, material) {
   };
 }
 
-/** The simple shapes that rays hit instead of a plant's real triangles.
+/** The simple shapes that the water mirrors instead of a plant's real triangles.
  * @param {import('./config.js').Plant} plant @param {number} x @param {number} y @param {number} z @param {number} turn @param {number} wide @param {number} high @returns {import('./light.js').Caster[]} */
 export function toCasters({ shadow, trunk, crown }, x, y, z, turn, wide, high) {
   if (!shadow) return [];
@@ -443,8 +443,11 @@ export function toCasters({ shadow, trunk, crown }, x, y, z, turn, wide, high) {
 export function createPlants(scene, origin, chunkManager) {
   const material = createPlantMaterial();
   // piles[kind][level][variant]. The furthest level needs no variants.
-  const piles = PLANTS.map((plant, kind) => [0, 1, 2].map((level) =>
-    Array.from({ length: level < 2 ? VARIANTS : 1 }, (_, variant) => createPile(buildPlant(plant, kind * 97 + variant * 31 + 5, level), material))));
+  const shapes = PLANTS.map((plant, kind) => [0, 1, 2].map((level) =>
+    Array.from({ length: level < 2 ? VARIANTS : 1 }, (_, variant) => buildPlant(plant, kind * 97 + variant * 31 + 5, level))));
+  const piles = shapes.map((levels) => levels.map((variants) => variants.map((shape) => createPile(shape, material))));
+  // Shadows are traced on the simple shapes: they have the same trunk and branches as the full ones, and far fewer triangles.
+  const traced = setPlantShapes(shapes.flatMap((levels) => levels[1]));
   scene.add(...piles.flat(2).map(({ mesh }) => mesh)); // chosen again on every origin move, so no tracking is needed
 
   /** Two groups, each chosen again at its own pace: the plants up to SIMPLE_UNTIL, and the ones past it. */
@@ -480,7 +483,7 @@ export function createPlants(scene, origin, chunkManager) {
   function choose(eye, isFar) {
     const mine = piles.flatMap((levels) => (isFar ? levels[2] : [...levels[0], ...levels[1]]));
     mine.forEach((pile) => pile.clear());
-    /** @type {{ distance: number, shapes: import('./light.js').Caster[] }[]} */
+    /** @type {{ distance: number, shapes: import('./light.js').Caster[], x: number, y: number, z: number, turn: number, wide: number, high: number, shape: (typeof traced)[number] }[]} */
     const near = [];
     visitPlants(eye, isFar ? SIMPLE_UNTIL - FAR_STEP : 0, isFar ? furthest : SIMPLE_UNTIL + FAR_STEP, (list, at, shiftX, shiftZ) => {
       const plant = PLANTS[list[at + 3]];
@@ -497,11 +500,16 @@ export function createPlants(scene, origin, chunkManager) {
       const [wide, high] = [(size / Math.sqrt(slim)) * shown, size * Math.sqrt(slim) * shown];
       const level = isFar ? 2 : distance < plant.simpleFrom * lerp(0.75, 1.1, random) ? 0 : 1;
       const variants = piles[list[at + 3]][level];
-      variants[Math.floor(turn * 1000) % variants.length].add(x, y, z, turn, wide, high);
-      if (!isFar && distance < SHADOWS.reach) near.push({ distance: distance / (plant.shadow === 'shrub' ? 1 : 2), shapes: toCasters(plant, x, y, z, turn, wide, high) }); // big ones first
+      const variant = Math.floor(turn * 1000) % VARIANTS;
+      variants[Math.min(variant, variants.length - 1)].add(x, y, z, turn, wide, high);
+      if (isFar || !plant.shadow || distance > SHADOWS.reach) return;
+      near.push({ distance: distance / (plant.shadow === 'shrub' ? 1 : 2), shapes: toCasters(plant, x, y, z, turn, wide, high), x, y, z, turn, wide, high, shape: traced[list[at + 3] * VARIANTS + variant] }); // big ones first
     });
     mine.forEach((pile) => pile.send());
-    if (!isFar) casters = near.sort((a, b) => a.distance - b.distance).slice(0, SHADOWS.most).flatMap(({ shapes }) => shapes);
+    if (isFar) return;
+    near.sort((a, b) => a.distance - b.distance);
+    setShadowPlants(near);
+    casters = near.slice(0, SHADOWS.most).flatMap((plant) => plant.shapes);
   }
 
   return {

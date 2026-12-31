@@ -360,7 +360,9 @@ export const SHADOWS = {
   most: 48, // shapes that can cast one at the same time
   groups: 4, // of shapes that stand together, such as one person or some trees. Pixels outside a group's area skip it
   reach: 130, // metres from the camera
-  block: 0.125, // they are drawn in squares of this size
+  plants: 64, // that can cast one at the same time, the nearest first. Their rays are tested against the plants' own triangles
+  leaves: 0.45, // size of the leaves in a shadow: below 1 is bigger than the real ones, so they still show in the squares
+  block: 0.0625, // they are drawn in squares of this size
   light: 0.66, // how bright the ground in a shadow still is
 };
 
@@ -381,7 +383,7 @@ export const WATER = {
 
 // Old TV look (V), drawn in game pixels. scanline: how dark every second row of game pixels is. 0 = not at all, 1 = black.
 // vignette: how dark the corners get. from, to: where that starts and is complete; 0 = the middle of the picture, 1 = the middle of a side.
-export const CRT = { scanline: 0.26, vignette: { dark: 0.3, from: 0.6, to: 1.5 } };
+export const CRT = { scanline: 0.13, vignette: { dark: 0.3, from: 0.6, to: 1.5 } };
 
 export const VIEW = {
   fov: 62,

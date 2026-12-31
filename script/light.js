@@ -1,5 +1,6 @@
 // Light: the sun and the sky, and the ray tracing that gives shadows on the land and reflections in the water.
-// Rays are traced in the shaders, against a short list of simple shapes near the camera: limbs, trunks, palm crowns and shrubs.
+// Rays are traced in the shaders. For shadows, against people's limbs and the plants' own triangles, leaf by leaf.
+// For reflections, against simple shapes: limbs, trunks and balls.
 // The shadows are drawn in small square blocks on the ground, so they fit the pixel look.
 import * as THREE from 'three';
 import { DAY, FOG, LIGHT, SHADOWS, SKY, SUN } from './config.js';
@@ -88,7 +89,7 @@ vec3 skyWithSun(vec3 direction, vec3 haze) {
 // RAYS
 // ============================================================================
 
-/** What a ray can hit. The number goes to the graphics card. */
+/** What a ray can hit in a mirror; people cast shadows with limbs too. The number goes to the graphics card. */
 export const CASTER = { limb: 0, crown: 1, shrub: 2, tree: 3 };
 
 const from = Array.from({ length: SHADOWS.most }, () => new THREE.Vector4());
@@ -97,11 +98,14 @@ const to = Array.from({ length: SHADOWS.most }, () => new THREE.Vector4());
 const areas = Array.from({ length: SHADOWS.groups }, () => new THREE.Vector4());
 /** Where each group ends in the list. */
 const ends = new Int32Array(SHADOWS.groups);
+/** Place, turn, size and shape of every plant that casts a shadow now; see setShadowPlants. */
+const plantSpots = new THREE.DataTexture(new Float32Array(SHADOWS.plants * 8), SHADOWS.plants * 2, 1, THREE.RGBAFormat, THREE.FloatType);
 /** All materials share these. Nothing is ever drawn into a shadow picture: every shadow is worked out from these few numbers. */
 export const casterUniforms = {
   ...lightUniforms,
   casterFrom: { value: from }, casterTo: { value: to }, casterCount: { value: 0 },
   casterAreas: { value: areas }, casterEnds: { value: ends },
+  plantShapes: { value: /** @type {THREE.DataTexture | null} */ (null) }, plantSpots: { value: plantSpots }, plantCount: { value: 0 },
 };
 
 /** One shape in local metres. A limb runs from a to b. A crown, shrub or tree sits around a, and b holds its turn (x) and half its height (y).
@@ -109,8 +113,9 @@ export const casterUniforms = {
 
 const SLOPE = 6; // metres that the ground may lie below the foot of a caster, on which its shadow still counts
 
-/** Gives the shaders the shapes for this frame, the most important first. Each list is a group that stands together. @param {Caster[][]} groups */
-export function setCasters(groups) {
+/** Gives the shaders the shapes for this frame, the most important first. Each list is a group that stands together.
+ * @param {Caster[][]} groups people: they cast shadows, and the water mirrors them @param {Caster[]} [mirrored] simple shapes of plants, only for the water: their shadows are traced on the real ones */
+export function setCasters(groups, mirrored = []) {
   let count = 0;
   let group = 0;
   for (const list of groups) {
@@ -137,16 +142,81 @@ export function setCasters(groups) {
     ends[group++] = count;
   }
   for (; group < SHADOWS.groups; group++) ends[group] = count; // empty
+  for (const { kind, a, b, radius } of mirrored) {
+    if (count === SHADOWS.most) break;
+    from[count].set(a[0], a[1], a[2], radius);
+    to[count++].set(b[0], b[1], b[2], kind);
+  }
   casterUniforms.casterCount.value = count;
 }
 
-/** hitCaster: the kind of shape a ray hits, or -1. shadowAt: how much light is left at a spot. */
+// --- Plants: their real triangles, as numbers in a texture. Every plant near the camera names its shape, its place, turn and size ---
+
+const BUNCH = 12; // triangles that share one ball. A ray that misses the ball skips them all
+const ROW = 256; // numbers in groups of 4 per row of the texture; a triangle takes 4 groups
+
+/** Hands over the triangles that shadows are traced on. @param {THREE.BufferGeometry[]} geometries with `position` and `skin`, see plants.js
+ * @returns {{ first: number, count: number, radius: number, height: number }[]} which bunches are its own, and how far it reaches */
+export function setPlantShapes(geometries) {
+  const total = geometries.reduce((sum, { attributes }) => sum + attributes.position.count / 3, 0);
+  const bunches = geometries.reduce((sum, { attributes }) => sum + Math.ceil(attributes.position.count / 3 / BUNCH), 0);
+  const rows = Math.ceil((bunches * 2 + total * 4) / ROW);
+  const numbers = new Float32Array(rows * ROW * 4);
+  // First every bunch: middle and size of its ball, where its triangles start and how many there are. Then all triangles.
+  let bunch = 0;
+  let at = bunches * 8;
+  const shapes = geometries.map(({ attributes }) => {
+    const [points, skins] = [attributes.position.array, attributes.skin.array];
+    const shape = { first: bunch, count: Math.ceil(points.length / 9 / BUNCH), radius: 0, height: 0 };
+    for (let from = 0; from < points.length; from += BUNCH * 9) {
+      const own = points.subarray(from, from + BUNCH * 9);
+      const middle = [0, 0, 0];
+      own.forEach((/** @type {number} */ value, /** @type {number} */ i) => (middle[i % 3] += value / (own.length / 3)));
+      let reach = 0;
+      for (let i = 0; i < own.length; i += 3) reach = Math.max(reach, Math.hypot(own[i] - middle[0], own[i + 1] - middle[1], own[i + 2] - middle[2]));
+      numbers.set([...middle, reach * reach * 1.001, at / 4 + (from / 9) * 4, own.length / 9], bunch++ * 8);
+    }
+    for (let i = 0; i < points.length; i += 9) {
+      const [a, b, c] = [0, 3, 6].map((corner) => [points[i + corner], points[i + corner + 1], points[i + corner + 2]]);
+      const [pattern, acrossA, alongA, , acrossB, alongB, , acrossC, alongC] = skins.subarray(i, i + 9);
+      numbers.set([...a, pattern, ...b, acrossA, ...c, acrossB, acrossC, alongA, alongB, alongC], at);
+      at += 16;
+      for (const [x, y, z] of [a, b, c]) {
+        shape.radius = Math.max(shape.radius, Math.hypot(x, z));
+        shape.height = Math.max(shape.height, y);
+      }
+    }
+    return shape;
+  });
+  const texture = new THREE.DataTexture(numbers, ROW, rows, THREE.RGBAFormat, THREE.FloatType);
+  texture.needsUpdate = true;
+  casterUniforms.plantShapes.value = texture;
+  return shapes;
+}
+
+/** The plants whose shadows show now. @param {{ x: number, y: number, z: number, turn: number, wide: number, high: number, shape: ReturnType<typeof setPlantShapes>[number] }[]} plants nearest first, local position */
+export function setShadowPlants(plants) {
+  const numbers = /** @type {Float32Array} */ (plantSpots.image.data);
+  const count = Math.min(plants.length, SHADOWS.plants);
+  for (let i = 0; i < count; i++) {
+    const { x, y, z, turn, wide, high, shape } = plants[i];
+    // Whole numbers up to 16 million fit exactly, so two of them can share one place.
+    numbers.set([x, y, z, turn, wide, high, shape.first * 1024 + shape.count, Math.ceil(shape.radius * wide * 8) * 1024 + Math.ceil(shape.height * high * 8)], i * 8);
+  }
+  casterUniforms.plantCount.value = count;
+  plantSpots.needsUpdate = true;
+}
+
+/** hitCaster: the kind of simple shape a ray hits, or -1. shadowAt: how much light is left at a spot. */
 export const RAY_CODE = `uniform vec4 casterFrom[${SHADOWS.most}];
 uniform vec4 casterTo[${SHADOWS.most}];
 uniform int casterCount;
 uniform vec4 casterAreas[${SHADOWS.groups}];
 uniform int casterEnds[${SHADOWS.groups}];
-int hitCaster(vec3 spot, vec3 ray, bool isShadow, int first, int last) {
+uniform highp sampler2D plantShapes;
+uniform highp sampler2D plantSpots;
+uniform int plantCount;
+int hitCaster(vec3 spot, vec3 ray, int first, int last) {
   for (int i = first; i < last; i++) {
     vec4 a = casterFrom[i];
     vec4 b = casterTo[i];
@@ -162,15 +232,6 @@ int hitCaster(vec3 spot, vec3 ray, bool isShadow, int first, int last) {
       vec3 gap = offset + line * t;
       gap -= ray * max(0.0, dot(ray, gap));
       if (dot(gap, gap) < a.w * a.w) return kind;
-    } else if (kind == ${CASTER.crown} && isShadow) {
-      // A star of leaves.
-      float far = offset.y / ray.y;
-      if (far < 0.0) continue;
-      vec2 place = ray.xz * far - offset.xz;
-      float out01 = length(place) / a.w;
-      if (out01 > 1.0) continue;
-      float leaf = abs(fract(atan(place.y, place.x) * 1.7507 + b.x) - 0.5) * 2.0;
-      if (leaf < 1.15 - out01 * 0.95) return kind;
     } else {
       // A flattened ball.
       vec3 squash = vec3(1.0, a.w / b.y, 1.0);
@@ -179,35 +240,74 @@ int hitCaster(vec3 spot, vec3 ray, bool isShadow, int first, int last) {
       float ahead = dot(ballOffset, ballRay);
       if (ahead <= 0.0) continue;
       vec3 off = ballRay * ahead - ballOffset; // from the middle to where the ray comes closest
-      if (dot(off, off) >= a.w * a.w) continue;
-      if (!isShadow) return kind;
-      if (kind == ${CASTER.tree}) {
-        // Leaves with gaps between them, in soft patches. Fewer towards the edge.
-        vec2 patch0 = floor(vec2(dot(off, normalize(vec3(ballRay.z, 0.0, -ballRay.x))), off.y) * 3.0);
-        if (fract(sin(dot(patch0, vec2(12.9, 78.2)) + b.x) * 437.5) > 0.12 + 0.75 * dot(off, off) / (a.w * a.w)) return kind;
-        continue;
-      }
-      // Its shadow shows the single sprays: they fan out from the foot, get thinner, and some are shorter.
-      vec2 place = vec2(dot(off, normalize(vec3(ballRay.z, 0.0, -ballRay.x))), off.y + a.w) / a.w;
-      float fan = atan(place.x, place.y) * 5.5 + b.x;
-      float number = floor(fan);
-      float tip = 1.25 + 0.7 * fract(sin(number * 12.9 + b.x) * 437.5);
-      float out01 = length(place) / tip;
-      if (out01 < 1.0 && abs(fract(fan) - 0.5) * 2.0 < 1.05 - 0.75 * out01) return kind;
+      if (dot(off, off) < a.w * a.w) return kind;
     }
   }
   return -1;
 }
+vec4 readShape(int number) { return texelFetch(plantShapes, ivec2(number % ${ROW}, number / ${ROW}), 0); }
+// Does a ray hit one of a plant's triangles? Both are in the plant's own metres. Between its leaves the ray goes on.
+bool hitPlant(vec3 spot, vec3 ray, int first, int count) {
+  float raySq = dot(ray, ray);
+  for (int bunch = first; bunch < first + count; bunch++) {
+    vec4 ball = readShape(bunch * 2);
+    vec3 aside = cross(ball.xyz - spot, ray);
+    if (dot(aside, aside) > ball.w * raySq) continue;
+    vec4 list = readShape(bunch * 2 + 1);
+    int end = int(list.x) + int(list.y) * 4;
+    for (int i = int(list.x); i < end; i += 4) {
+      vec4 a = readShape(i);
+      vec4 b = readShape(i + 1);
+      vec4 c = readShape(i + 2);
+      vec3 sideB = b.xyz - a.xyz;
+      vec3 sideC = c.xyz - a.xyz;
+      vec3 across = cross(ray, sideC);
+      float turned = dot(sideB, across);
+      if (abs(turned) < 0.000001) continue;
+      vec3 off = spot - a.xyz;
+      float u = dot(off, across) / turned;
+      if (u < 0.0 || u > 1.0) continue;
+      vec3 up = cross(off, sideB);
+      float v = dot(ray, up) / turned;
+      if (v < 0.0 || u + v > 1.0 || dot(sideC, up) / turned < 0.0) continue;
+      if (a.w < 2.0) return true; // wood, flowers and pads are solid
+      vec4 skin = readShape(i + 3);
+      vec3 share = vec3(1.0 - u - v, u, v);
+      float side = abs(dot(share, vec3(b.w, c.w, skin.x)));
+      float place = abs(fract(dot(share, skin.yzw) * ${glsl(SHADOWS.leaves)}) - 0.5) * 2.0;
+      if (side < 0.12 || place < (a.w - 2.0) * pow(max(sin(3.1416 * min(1.0, side * 0.93 + 0.06)), 0.0), 0.6) + 0.12) return true;
+    }
+  }
+  return false;
+}
 float shadowAt(vec3 spot) {
-  if (casterCount == 0 || distance(spot, cameraPosition) > ${glsl(SHADOWS.reach)}) return 1.0;
+  if (distance(spot, cameraPosition) > ${glsl(SHADOWS.reach)}) return 1.0;
   spot.xz = (floor(spot.xz / ${glsl(SHADOWS.block)}) + 0.5) * ${glsl(SHADOWS.block)};
-  // Most pixels lie outside every area and are done here, without tracing a single ray.
+  float dark = mix(1.0, ${glsl(SHADOWS.light)}, shadowPower);
   int first = 0;
   for (int group = 0; group < ${SHADOWS.groups}; group++) {
     int last = casterEnds[group];
     vec4 area = casterAreas[group];
-    if (last > first && all(greaterThan(spot.xz, area.xy)) && all(lessThan(spot.xz, area.zw)) && hitCaster(spot, SUN, true, first, last) >= 0) return mix(1.0, ${glsl(SHADOWS.light)}, shadowPower);
+    if (last > first && all(greaterThan(spot.xz, area.xy)) && all(lessThan(spot.xz, area.zw)) && hitCaster(spot, SUN, first, last) >= 0) return dark;
     first = last;
+  }
+  // Seen from above, a plant's shadow lies in a strip that points away from the sun. Outside it, its triangles are never touched.
+  float flatSun = length(SUN.xz);
+  vec2 toSun = SUN.xz / flatSun;
+  for (int i = 0; i < plantCount; i++) {
+    vec4 plant = texelFetch(plantSpots, ivec2(i * 2, 0), 0);
+    vec2 off = plant.xz - spot.xz;
+    vec4 build = texelFetch(plantSpots, ivec2(i * 2 + 1, 0), 0);
+    float radius = floor(build.w / 1024.0) / 8.0;
+    if (abs(off.x * toSun.y - off.y * toSun.x) > radius) continue;
+    float ahead = dot(off, toSun);
+    float height = mod(build.w, 1024.0) / 8.0 + plant.y - spot.y;
+    if (ahead < -radius || ahead > radius + max(0.0, height) * flatSun / SUN.y) continue;
+    float c = cos(plant.w);
+    float s = sin(plant.w);
+    mat3 turn = mat3(c, 0.0, -s, 0.0, 1.0, 0.0, s, 0.0, c);
+    vec3 size = build.xyx;
+    if (hitPlant(((spot - plant.xyz) * turn) / size, (SUN * turn) / size, int(build.z / 1024.0), int(mod(build.z, 1024.0)))) return dark;
   }
   return 1.0;
 }`;

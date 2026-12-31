@@ -100,8 +100,8 @@ void main() {
   float power = heat * smoothstep(${toGlsl(HEAT.from)}, ${toGlsl(HEAT.full)}, distanceAt(spot)) * (1.0 - smoothstep(0.01, 0.09, height));
   if (power > 0.02) {
     float wave = sin(place.y * 0.62 - windTime * 5.3) + 0.8 * sin(place.y * 0.23 + place.x * 0.07 + windTime * 3.4);
-    float lift = sin(place.x * 0.17 + windTime * 4.1) * sin(place.y * 0.41 - windTime * 2.7);
-    ivec2 other = clamp(spot + ivec2(floor(vec2(wave * 0.55, lift * 0.8) * power + 0.5)), ivec2(0), LAST);
+    // Only sideways: every row stays in its own row. If rows moved up and down, light and dark ones would trade places under the scan lines, and those would seem to waver too.
+    ivec2 other = clamp(spot + ivec2(int(floor(wave * 0.6 * power + 0.5)), 0), ivec2(0), LAST);
     if (distanceAt(other) > ${toGlsl(HEAT.from)}) spot = other; // nothing near may smear
   }
   gl_FragColor = vec4(texelFetch(picture, spot, 0).rgb, 1.0);
@@ -469,7 +469,7 @@ vec3 addWater(vec3 color) {
   float bright = dot(seen, vec3(0.3, 0.6, 0.1));
   seen = mix(seen, ${`vec3(${toLinear(WATER.tint.color).map(toGlsl)})`} * bright * 2.4, ${toGlsl(WATER.tint.share)} * (1.0 - smoothstep(0.75, 0.95, bright))); // but the sun stays bright
   if (away < 160.0) {
-    int hit = hitCaster(vAway + cameraPosition, normalize(ray), false, 0, casterCount);
+    int hit = hitCaster(vAway + cameraPosition, normalize(ray), 0, casterCount);
     if (hit >= 0) seen = CASTER_COLORS[hit] * min(1.0, 0.12 + 1.6 * dot(skyColor, vec3(0.33)));
   }
   float low = 1.0 - clamp(-dot(view, normal), 0.0, 1.0);
