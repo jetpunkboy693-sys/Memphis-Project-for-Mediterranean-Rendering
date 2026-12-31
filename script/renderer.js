@@ -1,6 +1,6 @@
 // Renderer: the 320 x 240 screen, and what the land looks like.
 import * as THREE from 'three';
-import { BLOT_SEED, BLOTS, CHUNK, GRASS, GROOVES, HEAT, SCREEN, SHAPE, SHORE, STRATA, SURFACES, VIEW, WATER, WIND } from './config.js';
+import { BLOT_SEED, BLOTS, CHUNK, GRASS, GREEN, GROOVES, HEAT, SCREEN, SHAPE, SHORE, STRATA, SURFACES, VIEW, WATER, WIND } from './config.js';
 import { casterUniforms, haze, RAY_CODE, REFLECTED_COLORS, SKY_CODE } from './light.js';
 import { toLinear } from './shorthands.js';
 
@@ -313,14 +313,26 @@ vec3 addRock(vec3 color) {
 /** Width of a screen pixel, in metres per metre of distance. */
 const PIXEL_ANGLE = (2 * Math.tan((VIEW.fov * Math.PI) / 360) * SCREEN.widestPixel) / SCREEN.height;
 
+/** Where the green land ends: the same sums as greenShare and grassLeft in proceduralGenerator.js, but for every pixel. */
+const BORDER_FRAGMENT = `varying float vDry;
+flat varying float vDryCorner;
+float metresGreen(float dry) { return (0.5 - dry) * ${toGlsl(GREEN.reach * 2)}; }
+float greenShare(float dry) { return smoothstep(${toGlsl(-GREEN.fade * 0.4)}, ${toGlsl(GREEN.fade)}, metresGreen(dry)); }
+// A triangle has the colour of its corner. This adds what each pixel differs from that.
+vec3 addBorder(vec3 color) {
+  if (vDry == vDryCorner) return color;
+  return max(vec3(0.0), color + vec3(${toLinear(GREEN.colors.field).map((channel, c) => toGlsl(channel - toLinear(GREEN.colors.desert)[c]))}) * (greenShare(vDry) - greenShare(vDryCorner)));
+}`;
+
 const GRASS_FRAGMENT = `${WIND_CODE}
 vec3 addGrass(vec3 color) {
-  if (vMarks.w < 0.02) return color;
+  float thick = vMarks.w * smoothstep(0.0, ${toGlsl(GREEN.fade)}, metresGreen(vDry));
+  if (thick < 0.02) return color;
   float away = length(vAway);
   // Dithered as well: each pixel is either ground between real blades or drawn grass, never a mix.
   float share = ditherAt() < smoothstep(${toGlsl(GRASS.pattern[0])}, ${toGlsl(GRASS.pattern[1])}, away) ? 1.0 : 0.0;
   float slant = max(fwidth(vPlace.x), fwidth(vPlace.z)) * 3.0;
-  color *= mix(1.0, ${toGlsl(GRASS.groundShade)}, vMarks.w * (1.0 - share)); // the ground between real blades
+  color *= mix(1.0, ${toGlsl(GRASS.groundShade)}, thick * (1.0 - share)); // the ground between real blades
   if (share < 0.01) return color;
 
   // Blades double in size with distance. Squares of land switch one by one, so no line shows where that happens.
@@ -348,7 +360,7 @@ vec3 addGrass(vec3 color) {
   float shade = middle < (1.0 - up) * (0.55 + 0.45 * light) ? ${toGlsl(GRASS.brightness)} * (0.88 + 0.2 * light + 0.16 * up) : ${toGlsl(GRASS.groundShade + 0.08)};
   float strength = mix(1.0, 0.45, smoothstep(150.0, 2500.0, away)); // calmer near the horizon
   shade = mix(1.0, shade, strength) * (1.0 + 0.07 * push); // and gusts roll over the whole field
-  return color * mix(1.0, shade, vMarks.w * share);
+  return color * mix(1.0, shade, thick * share);
 }`;
 
 // ----------------------------------------------------------------------------
@@ -461,13 +473,13 @@ export const createGroundMaterial = (role) =>
   makeSolid(new THREE.MeshLambertMaterial({ vertexColors: true }), 'ground', {
     uniforms: { originChunk, fadeProgress, windTime, floodRise, ...casterUniforms, fadeRole: { value: role } },
     vertex: {
-      common: `${BLOTS_VERTEX.common}\nattribute float inside;\nattribute float wet;\nvarying float vWet;\nattribute vec4 marks;\nvarying float vInside;\nflat varying vec4 vMarks;`,
-      begin_vertex: `${BLOTS_VERTEX.begin_vertex}\nvInside = inside;\nvWet = wet;\nvMarks = marks;`,
+      common: `${BLOTS_VERTEX.common}\nattribute float inside;\nattribute float wet;\nvarying float vWet;\nattribute float dry;\nvarying float vDry;\nflat varying float vDryCorner;\nattribute vec4 marks;\nvarying float vInside;\nflat varying vec4 vMarks;`,
+      begin_vertex: `${BLOTS_VERTEX.begin_vertex}\nvInside = inside;\nvWet = wet;\nvDry = dry;\nvDryCorner = dry;\nvMarks = marks;`,
     },
     fragment: {
-      common: `${FADE_COMMON}\n${BLOTS_FRAGMENT}\n${ROCK_FRAGMENT}\n${GRASS_FRAGMENT}\n${WET_FRAGMENT}\n${SHADOW_FRAGMENT}\nvarying float vInside;`,
+      common: `${FADE_COMMON}\n${BLOTS_FRAGMENT}\n${ROCK_FRAGMENT}\n${BORDER_FRAGMENT}\n${GRASS_FRAGMENT}\n${WET_FRAGMENT}\n${SHADOW_FRAGMENT}\nvarying float vInside;`,
       opaque_fragment: ADD_SHADOW,
-      color_fragment: 'diffuseColor.rgb = addWet(addGrass(addAllBlots(addRock(diffuseColor.rgb), 1.0)));',
+      color_fragment: 'diffuseColor.rgb = addWet(addGrass(addAllBlots(addRock(addBorder(diffuseColor.rgb)), 1.0)));',
       clipping_planes_fragment: `${FADE_FRAGMENT}\ngl_FragDepth = vInside > ${SHAPE.rimOverlap.toFixed(2)} ? 0.999999 : gl_FragCoord.z;`,
     },
   });

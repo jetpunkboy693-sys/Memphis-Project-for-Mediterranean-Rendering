@@ -2,6 +2,7 @@
 // They stand on the ground's own triangles, so they always touch it. Where they stand follows from the place in the world.
 import * as THREE from 'three';
 import { CHUNK } from './config.js';
+import { grassLeft } from './proceduralGenerator.js';
 import { createRandom } from './shorthands.js';
 
 const STEP = 3; // metres the camera moves before the things are chosen again
@@ -9,10 +10,11 @@ const STEP = 3; // metres the camera moves before the things are chosen again
 /** One kind of thing. density: how many per square metre on a triangle. nearest: things closer than this are left out.
  * highestEye: seen from higher up, there are none. shape: the triangles of one of them.
  * shadow: a second, flat shape that is drawn at the same places, for things closer than shadowReach.
+ * isGreen: it does not grow in the desert.
  * range: the distances at which one thing comes and goes, from its own random number. Without it, all go at the radius.
  * @typedef {{ shape: { positions: number[], normals: number[] }, material: THREE.Material, most: number, radius: number, nearest: number, highestEye: number,
  *   shadow?: { shape: { positions: number[], normals: number[] }, material: THREE.Material },
- *   shadowReach?: number, range?: (value: number) => number[],
+ *   shadowReach?: number, isGreen?: boolean, range?: (value: number) => number[],
  *   sink: number, density: (facet: import('./chunkManager.js').Facet) => number }} Kind */
 
 /** @param {ArrayLike<number>} values @param {number[]} corners @param {number} u @param {number} v */
@@ -22,7 +24,7 @@ const lerp3 = (values, [a, b, c], u, v) => values[a] * (1 - u - v) + values[b] *
  * @returns {Float32Array} x, y, z and a random number for each */
 function spreadOver(facet, kind, salt) {
   const { tile, corners, number } = facet;
-  const { position, inside } = tile.mesh.geometry.attributes;
+  const { position, inside, dry } = tile.mesh.geometry.attributes;
   const [a, b, c] = corners.map((corner) => corner * 3);
   const at = position.array;
   const [bx, by, bz] = [0, 1, 2].map((axis) => at[b + axis] - at[a + axis]);
@@ -36,6 +38,7 @@ function spreadOver(facet, kind, salt) {
     const value = random();
     if (u + v > 1) [u, v] = [1 - u, 1 - v];
     if (inside && lerp3(inside.array, corners, u, v) > -0.5) continue; // not where a road or river covers the ground
+    if (kind.isGreen && dry && random() >= grassLeft(lerp3(dry.array, corners, u, v))) continue; // thinner and thinner towards the desert
     things.set([at[a] + u * bx + v * cx, at[a + 1] + u * by + v * cy - kind.sink, at[a + 2] + u * bz + v * cz, value], kept * 4);
     kept++;
   }
