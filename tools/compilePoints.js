@@ -1,5 +1,5 @@
 // Terrain compresser: packs every file in assets/terrain/source/ into assets/terrain/terrain.bin.
-// Run with: npm run points. The format is described in References/terrainInfo.md.
+// Run with: npm run points. The format is described in terrainInfo.md, in the References folder beside this project.
 // The numbers are packed by the same functions that unpack them, in script/terrainDecompresser.js.
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { createNumberCoder } from '../script/bitPacker.js';

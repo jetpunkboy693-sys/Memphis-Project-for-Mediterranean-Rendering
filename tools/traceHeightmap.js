@@ -19,7 +19,7 @@ import { joinSources, packTerrain } from './compilePoints.js';
 // ============================================================================
 
 const PICTURE = {
-  file: new URL('../References/Terrain_Data/Memphis_Giza_Heightmap_16bit.png', import.meta.url),
+  file: new URL('../../References/Terrain_Data/Memphis_Giza_Heightmap_16bit.png', import.meta.url),
   maxHeight: 200, // metres at full white
   emptyRows: 72, // the survey tile stops at 30 degrees north; the rows above it are blank
   west: 31.0798611, // degrees, from the .aux.xml file beside the picture
