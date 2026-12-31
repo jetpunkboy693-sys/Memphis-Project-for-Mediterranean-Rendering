@@ -60,7 +60,7 @@ async function startGame() {
     windTime.value += seconds;
     groundCover.update(camera.position);
     plants.update(camera.position);
-    setCasters([playerCamera.getCasters(), plants.getCasters()]);
+    setCasters([playerCamera.getCasters()], plants.getCasters());
     atmosphere.update(origin.toWorld(player.position), camera.position, seconds);
     const { hearing, water } = surroundings.update(seconds);
     sounds.update(hearing, seconds);

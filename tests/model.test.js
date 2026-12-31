@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { listStyles, makeCharacter, randomLook } from '../script/characterMaker.js';
 import { PLANTS, PLAYER_LOOK, SHADOWS } from '../script/config.js';
-import { CASTER, casterUniforms, setCasters, SUN_DIRECTION } from '../script/light.js';
+import { CASTER, casterUniforms, setCasters, setPlantShapes, setShadowPlants, SUN_DIRECTION } from '../script/light.js';
 import { buildPlant, toCasters } from '../script/plants.js';
 import { createPerson, poseModel, readModel } from '../script/playerModel.js';
 import { createRandom } from '../script/shorthands.js';
@@ -129,6 +129,32 @@ test('every plant can be built at every level, and gets simpler with distance', 
     assert.deepEqual(buildPlant(plant, 5, 0).attributes.position.array, buildPlant(plant, 5, 0).attributes.position.array);
     for (const { radius, a } of toCasters(plant, 1, 2, 3, 0.5, 1, 1)) assert.ok(radius > 0 && a.every(Number.isFinite), plant.name);
   }
+});
+
+test('shadows are traced on the real triangles of every plant, each with its own shape', () => {
+  const geometries = PLANTS.map((plant) => buildPlant(plant, 5, 1));
+  const shapes = setPlantShapes(geometries);
+  const numbers = /** @type {any} */ (casterUniforms.plantShapes.value).image.data;
+  shapes.forEach(({ first, count, radius, height }, i) => {
+    const { array } = geometries[i].attributes.position;
+    assert.ok(array.length / 9 < 300, `${PLANTS[i].name}: ${array.length / 9} triangles are too many to trace`);
+    // Every triangle is in one bunch, and inside the ball around it.
+    let seen = 0;
+    for (let bunch = first; bunch < first + count; bunch++) {
+      const [x, y, z, reachSq, start, size] = numbers.subarray(bunch * 8, bunch * 8 + 6);
+      for (let triangle = 0; triangle < size; triangle++, seen++) for (let corner = 0; corner < 3; corner++) {
+        const point = numbers.subarray((start + triangle * 4 + corner) * 4);
+        assert.deepEqual([...point.subarray(0, 3)], [...array.subarray((seen * 3 + corner) * 3, (seen * 3 + corner) * 3 + 3)]);
+        assert.ok((point[0] - x) ** 2 + (point[1] - y) ** 2 + (point[2] - z) ** 2 <= reachSq);
+      }
+    }
+    assert.equal(seen, array.length / 9);
+    assert.ok(radius > 0.3 && height < 20);
+  });
+  setShadowPlants(Array(200).fill({ x: 1, y: 2, z: 3, turn: 0.5, wide: 1, high: 1, shape: shapes[3] }));
+  assert.equal(casterUniforms.plantCount.value, SHADOWS.plants);
+  const packed = /** @type {any} */ (casterUniforms.plantSpots.value).image.data[6];
+  assert.deepEqual([Math.floor(packed / 1024), packed % 1024], [shapes[3].first, shapes[3].count]);
 });
 
 test('a person casts a shadow from every limb, and the list for the graphics card never overflows', () => {
