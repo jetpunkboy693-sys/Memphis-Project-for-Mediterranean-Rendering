@@ -1,6 +1,6 @@
 // Renderer: the 320 x 240 screen, and what the land looks like.
 import * as THREE from 'three';
-import { BLOT_SEED, BLOTS, CHUNK, GRASS, GROOVES, SCREEN, SHAPE, STRATA, SURFACES, VIEW, WATER, WIND } from './config.js';
+import { BLOT_SEED, BLOTS, CHUNK, GRASS, GROOVES, HEAT, SCREEN, SHAPE, SHORE, STRATA, SURFACES, VIEW, WATER, WIND } from './config.js';
 import { casterUniforms, haze, RAY_CODE, REFLECTED_COLORS, SKY_CODE } from './light.js';
 import { toLinear } from './shorthands.js';
 
@@ -59,6 +59,65 @@ export function createRenderer(canvas, camera, onFit) {
   addEventListener('resize', fitWindow);
   fitWindow();
   return renderer;
+}
+
+// ============================================================================
+// HEAT
+// The picture is drawn into memory first, and then onto the screen. On the way, far land and the air above the horizon
+// waver by a game pixel or so, as they do over hot ground.
+// ============================================================================
+
+/** @param {THREE.WebGLRenderer} renderer */
+export function createHeat(renderer) {
+  const picture = new THREE.WebGLRenderTarget(SCREEN.width, SCREEN.height, {
+    minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(SCREEN.width, SCREEN.height, THREE.UnsignedIntType),
+  });
+  const uniforms = { picture: { value: picture.texture }, depths: { value: picture.depthTexture }, windTime, heat: { value: 0 }, pitch: { value: 0 } };
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+    uniforms,
+    vertexShader: 'void main() {\n  gl_Position = vec4(position.xy, 0.0, 1.0);\n}',
+    fragmentShader: `uniform sampler2D picture;
+uniform sampler2D depths;
+uniform float windTime;
+uniform float heat;
+uniform float pitch;
+const ivec2 LAST = ivec2(${SCREEN.width - 1}, ${SCREEN.height - 1});
+float distanceAt(ivec2 spot) {
+  return ${toGlsl(VIEW.near * VIEW.far)} / (${toGlsl(VIEW.far)} - texelFetch(depths, spot, 0).r * ${toGlsl(VIEW.far - VIEW.near)});
+}
+void main() {
+  ivec2 spot = ivec2(gl_FragCoord.xy);
+  vec2 place = vec2(spot);
+  // Only low over the land: higher up the air is calm.
+  float height = pitch + atan((place.y / ${toGlsl(SCREEN.height / 2)} - 1.0) * ${toGlsl(Math.tan((VIEW.fov * Math.PI) / 360))});
+  float power = heat * smoothstep(${toGlsl(HEAT.from)}, ${toGlsl(HEAT.full)}, distanceAt(spot)) * (1.0 - smoothstep(0.01, 0.09, height));
+  if (power > 0.02) {
+    float wave = sin(place.y * 0.62 - windTime * 5.3) + 0.8 * sin(place.y * 0.23 + place.x * 0.07 + windTime * 3.4);
+    float lift = sin(place.x * 0.17 + windTime * 4.1) * sin(place.y * 0.41 - windTime * 2.7);
+    ivec2 other = clamp(spot + ivec2(floor(vec2(wave * 0.55, lift * 0.8) * power + 0.5)), ivec2(0), LAST);
+    if (distanceAt(other) > ${toGlsl(HEAT.from)}) spot = other; // nothing near may smear
+  }
+  gl_FragColor = vec4(texelFetch(picture, spot, 0).rgb, 1.0);
+  #include <colorspace_fragment>
+}`,
+    depthTest: false,
+    depthWrite: false,
+  }));
+  screen.frustumCulled = false;
+  renderer.info.autoReset = false; // count both drawings of a frame together
+
+  return {
+    /** @param {THREE.Scene} scene @param {THREE.PerspectiveCamera} camera @param {number} heat 0-1 */
+    render(scene, camera, heat) {
+      uniforms.heat.value = heat * HEAT.strongest;
+      uniforms.pitch.value = camera.rotation.x;
+      renderer.info.reset();
+      renderer.setRenderTarget(picture);
+      renderer.render(scene, camera);
+      renderer.setRenderTarget(null);
+      renderer.render(screen, camera);
+    },
+  };
 }
 
 // ============================================================================
@@ -301,6 +360,24 @@ vec3 addGrass(vec3 color) {
 export const fadeProgress = { value: 1 };
 export const FADE = { steady: 0, entering: 1, leaving: 2 };
 
+/** Metres that the river stands above its usual level. */
+export const floodRise = { value: 0 };
+
+/** Ground that the river wets: darker up to a ragged edge, and hidden by the water the deeper it lies. */
+const WET_FRAGMENT = `uniform float floodRise;
+varying float vWet;
+vec3 addWet(vec3 color) {
+  if (vWet < 0.004) return color;
+  float above = ${toGlsl(SHORE.dry)} - vWet * ${toGlsl(SHORE.range)} - floodRise;
+  if (above > 0.0 && fwidth(vPlace.x) < 0.5) {
+    ivec2 square = ivec2(floor(vPlace.xz * 2.0)) + vChunk * ${CHUNK.size * 2};
+    above = max(0.0, above + (float(scramble(uvec2(square), 300u) & 255u) / 255.0 - 0.5) * 0.45);
+  }
+  float dry = floor(smoothstep(0.1, 1.3, above) * 5.0 + 0.5) / 5.0;
+  color *= mix(vec3(${WATER.damp.map(toGlsl)}), vec3(1.0), dry);
+  return mix(vec3(${toLinear(WATER.deep.color).map(toGlsl)}), color, exp(min(above, 0.0) * ${toGlsl(WATER.deep.fade)}));
+}`;
+
 const FADE_COMMON = `uniform float fadeProgress;
 uniform int fadeRole;
 ${DITHER_CODE}`;
@@ -331,6 +408,7 @@ vec2 rippleSlope(vec2 place, float size) {
   vec2 ease = t * t * (3.0 - 2.0 * t);
   return 6.0 * t * (1.0 - t) * vec2(mix(bumps.y - bumps.x, bumps.w - bumps.z, ease.y), mix(bumps.z - bumps.x, bumps.w - bumps.y, ease.x));
 }
+float waterCover = 1.0; // how much it hides of what lies under it
 vec3 addWater(vec3 color) {
   float away = length(vAway);
   // The water is drawn in squares that each have one colour. They grow with distance, and are longer away from the camera,
@@ -362,9 +440,10 @@ vec3 addWater(vec3 color) {
   seen = mix(seen, ${`vec3(${toLinear(WATER.tint.color).map(toGlsl)})`} * bright * 2.4, ${toGlsl(WATER.tint.share)} * (1.0 - smoothstep(0.75, 0.95, bright))); // but the sun stays bright
   if (away < 160.0) {
     int hit = hitCaster(vAway + cameraPosition, normalize(ray), false, 0, casterCount);
-    if (hit >= 0) seen = CASTER_COLORS[hit];
+    if (hit >= 0) seen = CASTER_COLORS[hit] * min(1.0, 0.12 + 1.6 * dot(skyColor, vec3(0.33)));
   }
   float low = 1.0 - clamp(-dot(view, normal), 0.0, 1.0);
+  waterCover = mix(${toGlsl(WATER.clear[0])}, ${toGlsl(WATER.clear[1])}, low * low);
   color *= 1.0 + 0.9 * dot(normal.xz, SUN.xz); // the sunny side of each ripple
   return mix(color, seen, 0.05 + ${toGlsl(WATER.reflection)} * low * low * low);
 }`;
@@ -380,15 +459,15 @@ const ADD_SHADOW = 'gl_FragColor.rgb *= shadowAt(vAway + cameraPosition);';
  * @param {number} role one of FADE */
 export const createGroundMaterial = (role) =>
   makeSolid(new THREE.MeshLambertMaterial({ vertexColors: true }), 'ground', {
-    uniforms: { originChunk, fadeProgress, windTime, ...casterUniforms, fadeRole: { value: role } },
+    uniforms: { originChunk, fadeProgress, windTime, floodRise, ...casterUniforms, fadeRole: { value: role } },
     vertex: {
-      common: `${BLOTS_VERTEX.common}\nattribute float inside;\nattribute vec4 marks;\nvarying float vInside;\nflat varying vec4 vMarks;`,
-      begin_vertex: `${BLOTS_VERTEX.begin_vertex}\nvInside = inside;\nvMarks = marks;`,
+      common: `${BLOTS_VERTEX.common}\nattribute float inside;\nattribute float wet;\nvarying float vWet;\nattribute vec4 marks;\nvarying float vInside;\nflat varying vec4 vMarks;`,
+      begin_vertex: `${BLOTS_VERTEX.begin_vertex}\nvInside = inside;\nvWet = wet;\nvMarks = marks;`,
     },
     fragment: {
-      common: `${FADE_COMMON}\n${BLOTS_FRAGMENT}\n${ROCK_FRAGMENT}\n${GRASS_FRAGMENT}\n${SHADOW_FRAGMENT}\nvarying float vInside;`,
+      common: `${FADE_COMMON}\n${BLOTS_FRAGMENT}\n${ROCK_FRAGMENT}\n${GRASS_FRAGMENT}\n${WET_FRAGMENT}\n${SHADOW_FRAGMENT}\nvarying float vInside;`,
       opaque_fragment: ADD_SHADOW,
-      color_fragment: 'diffuseColor.rgb = addGrass(addAllBlots(addRock(diffuseColor.rgb), 1.0));',
+      color_fragment: 'diffuseColor.rgb = addWet(addGrass(addAllBlots(addRock(diffuseColor.rgb), 1.0)));',
       clipping_planes_fragment: `${FADE_FRAGMENT}\ngl_FragDepth = vInside > ${SHAPE.rimOverlap.toFixed(2)} ? 0.999999 : gl_FragCoord.z;`,
     },
   });
@@ -396,25 +475,31 @@ export const createGroundMaterial = (role) =>
 const WATER_SURFACE = SURFACES.findIndex(({ name }) => name === 'water');
 
 /** Shapes: strips that each have one of the SURFACES. @param {number} role one of FADE */
-export const createShapeMaterial = (role) =>
-  makeSolid(new THREE.MeshLambertMaterial(), 'shape', {
+export const createShapeMaterial = (role) => createStripMaterial(role, false);
+/** Sheets of water, which the bed shows through. Where a sheet lies over itself in a bend, only one layer is drawn. @param {number} role one of FADE */
+export const createWaterMaterial = (role) => createStripMaterial(role, true);
+
+/** @param {number} role one of FADE @param {boolean} isClear */
+const createStripMaterial = (role, isClear) =>
+  makeSolid(new THREE.MeshLambertMaterial(isClear ? { transparent: true, depthFunc: THREE.LessDepth } : {}), isClear ? 'water' : 'shape', {
     solid: ['normal'], // fog stays smooth: shape triangles can be wide enough for steps to show
-    uniforms: { originChunk, fadeProgress, windTime, haze, ...casterUniforms, fadeRole: { value: role } },
+    uniforms: { originChunk, fadeProgress, windTime, floodRise, haze, ...casterUniforms, fadeRole: { value: role } },
     vertex: {
       common: `${BLOTS_VERTEX.common}
+uniform float floodRise;
 attribute float surface;
 attribute vec2 flow;
 varying vec2 vFlow;
 flat varying float vWater;
 flat varying vec4 vSurface;
 const vec4 SURFACES[${SURFACES.length}] = vec4[](${SURFACES.map(({ color, stretch }) => `vec4(${[...toLinear(color), stretch].map(toGlsl)})`)});`,
-      begin_vertex: `${BLOTS_VERTEX.begin_vertex}\nvSurface = SURFACES[int(surface)];\nvFlow = flow;\nvWater = float(int(surface) == ${WATER_SURFACE});`,
+      begin_vertex: `${BLOTS_VERTEX.begin_vertex}\nvSurface = SURFACES[int(surface)];\nvFlow = flow;\nvWater = float(int(surface) == ${WATER_SURFACE});${isClear ? '\ntransformed.y += floodRise;' : ''}`,
       // Same place on screen, slightly nearer, so rough distant ground never pokes through.
-      project_vertex: `gl_Position = projectionMatrix * vec4(mvPosition.xyz * ${(1 - SHAPE.depthPull).toFixed(4)}, 1.0);`,
+      ...(!isClear && { project_vertex: `gl_Position = projectionMatrix * vec4(mvPosition.xyz * ${(1 - SHAPE.depthPull).toFixed(4)}, 1.0);` }),
     },
     fragment: {
       common: `${FADE_COMMON}\n${BLOTS_FRAGMENT}\n${SHADOW_FRAGMENT}\n${WATER_FRAGMENT}\nflat varying vec4 vSurface;`,
-      opaque_fragment: `if (vWater > 0.5) gl_FragColor.rgb = addWater(gl_FragColor.rgb);\n${ADD_SHADOW}`,
+      opaque_fragment: `if (vWater > 0.5) gl_FragColor.rgb = addWater(gl_FragColor.rgb);\n${ADD_SHADOW}${isClear ? '\ngl_FragColor.a = waterCover;' : ''}`,
       clipping_planes_fragment: FADE_FRAGMENT,
       color_fragment: 'diffuseColor.rgb *= addAllBlots(vSurface.rgb, vSurface.a);',
     },

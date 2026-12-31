@@ -102,32 +102,80 @@ export const GRASS = {
 export const ROCKS = {
   radius: 34, // metres; further off they are smaller than a pixel
   density: 0.22, // per square metre
+  onBanks: 1.3, // the same, on the wet banks of a river
   size: [0.03, 0.17], // half the width of the smallest and the biggest, in metres
   grey: [126, 138, 126], // each one lies between these two. A little greenish, or they look pink next to the grass
   brown: [138, 130, 90],
-  most: 2400,
+  most: 5200,
 };
 
 export const WIND = { direction: [0.8, 0.6], sway: 0.16 }; // sway: metres that a tip of grass moves
 
-// Plants. room: metres around one that other plants stay out of. simpleFrom: distance at which a plant of few triangles takes over.
-// hiddenFrom: distance at which it is only a pixel or two, and no longer drawn. Colours are 0-255.
-export const PLANTS = {
-  sway: 0.55, // metres that the tips move in a gust, and how much they tremble by themselves
-  tremble: 0.06,
-  ribs: 5, // per metre of leaf
-  scales: 3.2, // rows per metre of palm trunk
-  palm: { room: 2.6, simpleFrom: 90, hiddenFrom: 1300, colors: { trunk: [168, 134, 98], leaf: [122, 150, 78], date: [176, 104, 52] } },
-  tamarisk: { room: 2.4, simpleFrom: 60, hiddenFrom: 600, height: 3.6, spread: 2, stems: 4, sprays: 84, thickness: 0.17, colors: { stem: [122, 94, 72], leaf: [134, 152, 106], bloom: [190, 152, 140] } },
-  bush: { room: 0.9, simpleFrom: 40, hiddenFrom: 260, height: 1.1, spread: 0.85, stems: 2, sprays: 30, thickness: 0.085, colors: { stem: [122, 94, 72], leaf: [116, 138, 78], bloom: [138, 154, 90] } },
-};
-
-// Where plants stand, in world metres. The seed decides the place of each one.
-/** @typedef {{ name: string, x: number, z: number, radius: number, seed: number, palms: number, tamarisks: number, bushes: number }} Grove */
-/** @type {Grove[]} */
-export const GROVES = [
-  { name: 'Nile bank', x: 1990, z: 2150, radius: 48, seed: 11, palms: 16, tamarisks: 11, bushes: 34 },
+// Plants. Every kind is a list of attributes: plants.js makes a trunk and leaves from them, flora.js decides where they grow. Colours are 0-255.
+// room: metres around one that others stay out of. solid: metres around its middle that nobody can walk through.
+// simpleFrom: distance at which a plant of few triangles takes over. hiddenFrom: distance at which it is no longer drawn.
+// size, slim: every single plant lies somewhere in these ranges. slim: below 1 is wide, above 1 is narrow.
+// trunk: height, radius (at the foot and the top) and lean in metres. rows: rings of old leaves per metre; stripe: how clearly they show, 0-1.
+//   forks: branches, that start at forkAt (a share of the height) and end `reach` metres away from the middle.
+// crown: how the leaves grow on every branch; see CROWNS in plants.js. leaf: [how fat one is, 0-1, how many per metre].
+// shadow: what its shadow is worked out from: palm, tree or shrub.
+// grows: blobs of plants. There can be one per square of `spacing` metres, with this chance, of this radius, and `density` plants per square metre.
+//   above: metres above the water. grass: how green the land is, 0-1. near: metres from the river over which they get rare. far: the share left far away.
+export const FLORA_SEED = 3;
+/** @typedef {{ height: number, radius: number[], lean?: number, rows?: number, stripe?: number, forks?: number, forkAt?: number, reach?: number, sides?: number, color: number[] }} Trunk */
+/** @typedef {{ kind: 'fronds' | 'fans' | 'cards' | 'reeds' | 'pads', count: number, long: number, wide: number, radius?: number, flat?: number, rise?: number, leaf: number[],
+ *   color: number[], bloom?: { color: number[], share: number, size: number } }} Crown */
+/** @typedef {{ name: string, room: number, solid: number, simpleFrom: number, hiddenFrom: number, size: number[], slim: number[], floats?: boolean, trunk?: Trunk, crown: Crown,
+ *   shadow?: 'palm' | 'tree' | 'shrub', grows: { spacing: number, chance: number, radius: number[], density: number, above: number[], grass: number[], near: number, far: number } }} Plant */
+/** @type {Plant[]} */
+export const PLANTS = [
+  { name: 'date palm', room: 2.2, solid: 0.32, simpleFrom: 60, hiddenFrom: 1900, size: [0.7, 1.25], slim: [0.9, 1.2],
+    trunk: { height: 9, radius: [0.3, 0.19], lean: 0.8, rows: 3.2, stripe: 1, color: [168, 134, 98] },
+    crown: { kind: 'fronds', count: 19, long: 3.6, wide: 0.62, rise: 1.25, leaf: [0.62, 7], color: [122, 150, 78], bloom: { color: [176, 104, 52], share: 0.16, size: 0.19 } },
+    shadow: 'palm', grows: { spacing: 200, chance: 0.55, radius: [18, 75], density: 0.014, above: [1, 99], grass: [0.3, 1], near: 1100, far: 0.3 } },
+  { name: 'doum palm', room: 2.6, solid: 0.3, simpleFrom: 60, hiddenFrom: 1700, size: [0.75, 1.2], slim: [0.9, 1.15],
+    trunk: { height: 7.5, radius: [0.27, 0.13], lean: 0.3, rows: 5, stripe: 0.45, forks: 4, forkAt: 0.42, reach: 1.9, color: [138, 114, 92] },
+    crown: { kind: 'fans', count: 9, long: 1.35, wide: 1.1, rise: 0.9, leaf: [0.7, 9], color: [126, 150, 96], bloom: { color: [150, 92, 50], share: 0.25, size: 0.13 } },
+    shadow: 'tree', grows: { spacing: 420, chance: 0.6, radius: [14, 45], density: 0.009, above: [1.5, 99], grass: [0.12, 1], near: 1500, far: 0.25 } },
+  { name: 'Nile acacia', room: 3.2, solid: 0.3, simpleFrom: 60, hiddenFrom: 1500, size: [0.7, 1.3], slim: [0.75, 1.05],
+    trunk: { height: 6, radius: [0.26, 0.07], lean: 0.5, rows: 1.5, stripe: 0.25, forks: 6, forkAt: 0.35, reach: 2.6, color: [98, 76, 60] },
+    crown: { kind: 'cards', count: 15, long: 1.35, wide: 0.6, radius: 1.35, flat: 0.45, rise: 0.25, leaf: [0.5, 11], color: [118, 142, 78], bloom: { color: [226, 184, 62], share: 0.3, size: 0.08 } },
+    shadow: 'tree', grows: { spacing: 220, chance: 0.6, radius: [20, 70], density: 0.0045, above: [0.8, 99], grass: [0, 1], near: 900, far: 0.05 } },
+  { name: 'sycamore fig', room: 5.5, solid: 0.62, simpleFrom: 70, hiddenFrom: 1700, size: [0.8, 1.3], slim: [0.8, 1],
+    trunk: { height: 7.5, radius: [0.6, 0.16], lean: 0.2, rows: 0.8, stripe: 0.15, forks: 7, forkAt: 0.28, reach: 3.2, color: [178, 152, 116] },
+    crown: { kind: 'cards', count: 17, long: 1.7, wide: 0.95, radius: 1.95, flat: 0.75, rise: 0.1, leaf: [0.95, 3.6], color: [94, 128, 66], bloom: { color: [196, 116, 76], share: 0.3, size: 0.1 } },
+    shadow: 'tree', grows: { spacing: 380, chance: 0.6, radius: [8, 40], density: 0.0024, above: [1.5, 99], grass: [0.35, 1], near: 900, far: 0.2 } },
+  { name: 'olive', room: 3, solid: 0.34, simpleFrom: 55, hiddenFrom: 1200, size: [0.75, 1.2], slim: [0.85, 1.1], // rare
+    trunk: { height: 3.7, radius: [0.34, 0.09], lean: 0.5, rows: 1.2, stripe: 0.4, forks: 5, forkAt: 0.3, reach: 1.3, color: [132, 118, 100] },
+    crown: { kind: 'cards', count: 15, long: 1.05, wide: 0.42, radius: 1.05, flat: 0.8, rise: 0.35, leaf: [0.55, 7], color: [142, 156, 118], bloom: { color: [74, 72, 56], share: 0.25, size: 0.05 } },
+    shadow: 'tree', grows: { spacing: 900, chance: 0.4, radius: [10, 26], density: 0.009, above: [2, 99], grass: [0.3, 1], near: 2500, far: 0.3 } },
+  { name: 'Egyptian willow', room: 3, solid: 0.32, simpleFrom: 60, hiddenFrom: 1400, size: [0.75, 1.25], slim: [0.85, 1.1],
+    trunk: { height: 6, radius: [0.32, 0.08], lean: 0.6, rows: 1.2, stripe: 0.3, forks: 5, forkAt: 0.4, reach: 1.7, color: [118, 100, 78] },
+    crown: { kind: 'cards', count: 17, long: 2.3, wide: 0.45, radius: 1.35, flat: 0.6, rise: -1.5, leaf: [0.42, 6], color: [138, 162, 88] },
+    shadow: 'tree', grows: { spacing: 170, chance: 0.75, radius: [12, 40], density: 0.0065, above: [0.35, 3.6], grass: [0, 1], near: 400, far: 0 } },
+  { name: 'tamarisk', room: 2, solid: 0.42, simpleFrom: 55, hiddenFrom: 800, size: [0.7, 1.3], slim: [0.85, 1.2],
+    trunk: { height: 1.5, radius: [0.16, 0.05], forks: 5, forkAt: 0.12, reach: 0.7, sides: 3, color: [122, 94, 72] },
+    crown: { kind: 'cards', count: 15, long: 1.75, wide: 0.4, radius: 0.75, flat: 0.8, rise: 1.6, leaf: [0.5, 12], color: [134, 152, 106], bloom: { color: [196, 150, 146], share: 0.35, size: 0.1 } },
+    shadow: 'shrub', grows: { spacing: 210, chance: 0.6, radius: [14, 60], density: 0.006, above: [0.5, 99], grass: [0, 0.75], near: 800, far: 0.07 } },
+  { name: 'henna', room: 1.1, solid: 0, simpleFrom: 45, hiddenFrom: 420, size: [0.7, 1.25], slim: [0.8, 1.1],
+    trunk: { height: 0.8, radius: [0.07, 0.03], forks: 3, forkAt: 0.1, reach: 0.4, sides: 3, color: [140, 116, 90] },
+    crown: { kind: 'cards', count: 12, long: 1, wide: 0.32, radius: 0.55, flat: 0.9, rise: 0.9, leaf: [0.7, 6.5], color: [112, 144, 70], bloom: { color: [232, 214, 176], share: 0.5, size: 0.11 } },
+    shadow: 'shrub', grows: { spacing: 240, chance: 0.6, radius: [8, 26], density: 0.03, above: [1.2, 99], grass: [0.3, 1], near: 900, far: 0.2 } },
+  { name: 'white broom', room: 1.4, solid: 0, simpleFrom: 45, hiddenFrom: 500, size: [0.7, 1.4], slim: [0.75, 1.05], // the one that likes the desert
+    trunk: { height: 0.5, radius: [0.09, 0.03], forks: 4, forkAt: 0.1, reach: 0.35, sides: 3, color: [150, 130, 102] },
+    crown: { kind: 'cards', count: 9, long: 1.6, wide: 0.22, radius: 0.4, flat: 0.8, rise: 1.9, leaf: [0.22, 5], color: [150, 160, 116], bloom: { color: [240, 234, 222], share: 0.8, size: 0.1 } },
+    shadow: 'shrub', grows: { spacing: 330, chance: 0.4, radius: [20, 80], density: 0.0022, above: [3, 999], grass: [0, 0.06], near: 5000, far: 0.35 } },
+  { name: 'bush', room: 0.8, solid: 0, simpleFrom: 40, hiddenFrom: 320, size: [0.6, 1.3], slim: [0.7, 1.1],
+    crown: { kind: 'cards', count: 26, long: 0.85, wide: 0.26, radius: 0.45, flat: 0.5, rise: 1.1, leaf: [0.6, 8], color: [116, 138, 78], bloom: { color: [214, 200, 110], share: 0.12, size: 0.06 } },
+    shadow: 'shrub', grows: { spacing: 120, chance: 0.6, radius: [10, 40], density: 0.011, above: [0.5, 99], grass: [0.1, 1], near: 700, far: 0.2 } },
+  { name: 'papyrus', room: 0.75, solid: 0, simpleFrom: 45, hiddenFrom: 600, size: [0.75, 1.25], slim: [0.9, 1.2],
+    crown: { kind: 'reeds', count: 12, long: 2.9, wide: 0.27, radius: 0.8, leaf: [0.24, 14], color: [104, 136, 70] },
+    shadow: 'shrub', grows: { spacing: 95, chance: 0.75, radius: [9, 30], density: 0.085, above: [-1.1, 0.35], grass: [0, 1], near: 900, far: 0 } },
+  { name: 'Egyptian lotus', room: 0.9, solid: 0, simpleFrom: 40, hiddenFrom: 380, size: [0.7, 1.3], slim: [1, 1], floats: true,
+    crown: { kind: 'pads', count: 8, long: 0.36, wide: 0.36, radius: 1.15, leaf: [0, 0], color: [92, 138, 76], bloom: { color: [236, 238, 246], share: 0.3, size: 0.24 } },
+    grows: { spacing: 110, chance: 0.6, radius: [8, 24], density: 0.09, above: [-2.4, -0.45], grass: [0, 1], near: 900, far: 0 } },
 ];
+export const PLANT_SWAY = { bend: 0.55, tremble: 0.06 }; // metres that the tips move in a gust, and how much they tremble by themselves
 
 // Strata: rock layers, bottom to top, then repeating. Hard layers (hardness near 1) stand as small cliffs.
 // shade makes a layer lighter or darker. Their colours are drawn by the graphics card, so they stay sharp on wide triangles.
@@ -174,6 +222,20 @@ export const SURFACES = [
 ];
 export const ALONG_REPEAT = 16; // metres; shapes count their length in steps of this, for anything that has to follow them
 
+// The land beside and under a river, in metres above the water.
+export const SHORE = {
+  dry: 4, // from here up the water changes nothing
+  range: 16, // how far below that the ground can be told apart
+  edge: 90, // metres in from the sheet's edge over which all of this comes in
+  grassFrom: [0.7, 2.2], // grass starts to grow here, and is full there
+  // Small hollows and mounds. The river can flood the hollows. They are strongest at bumpsAt, and end bumpsReach above and below it.
+  bumps: [{ scale: 34, height: 1 }, { scale: 95, height: 1.5 }],
+  bumpsAt: 1.8,
+  bumpsReach: 5,
+};
+// The flood: the river slowly rises and falls by this many metres, once in so many seconds.
+export const FLOOD = { height: 0.45, seconds: 260 };
+
 // Places to look at, in world metres. (0, 0) is Memphis, x is east and z is south. The game starts at the first one.
 /** @typedef {{ name: string, x: number, z: number, y: number, yaw: number, pitch: number }} Place */
 /** @type {Place[]} */
@@ -181,9 +243,7 @@ export const PLACES = [
   { name: 'Saqqara, from the fields', x: -4600, z: -4000, y: 95, yaw: 1.1, pitch: -0.06 },
   { name: 'Saqqara plateau', x: -5300, z: -5200, y: 240, yaw: 1.06, pitch: -0.2 },
   { name: 'Memphis', x: 500, z: 400, y: 220, yaw: 1.1, pitch: -0.3 },
-  { name: 'Nile', x: 1500, z: 2200, y: 150, yaw: -0.2, pitch: -0.3 },
-  { name: 'Palm grove', x: 2062, z: 2236, y: 48, yaw: 0.72, pitch: 0 },
-  { name: 'Western branch of the Nile', x: -1400, z: -2000, y: 110, yaw: 0.2, pitch: -0.25 },
+  { name: 'Nile', x: 7300, z: 1500, y: 110, yaw: -0.5, pitch: -0.25 },
   { name: 'Giza plateau', x: -21200, z: -29300, y: 330, yaw: 1.17, pitch: -0.2 },
   { name: 'Tallest mountain', x: 11700, z: -18700, y: 620, yaw: -0.84, pitch: -0.12 },
   { name: 'Muqattam cliffs', x: 11800, z: -17000, y: 640, yaw: -0.8, pitch: -0.12 },
@@ -203,10 +263,27 @@ export const BLOTS = [
   { pixel: 8, amount: 0.5 },
 ];
 
+// Day and night. The sun rises in the east at 6 and sets in the west at 18; the moon stands opposite it.
+// Each time of day has its own light. sunHeight: from -1 to 1, how high the sun stands when that light is at its fullest; it fades in between.
+// The day itself uses LIGHT, SKY and FOG. Nights are blue, never black.
+export const DAY = {
+  minutes: 24, // that a whole day and night take
+  start: 9, // o'clock when the game begins
+  south: 0.45, // how far the sun leans to the south
+  full: 0.32, // sunHeight from where it is simply day
+  dusk: { sunHeight: 0.04, sky: [158, 140, 152], haze: [212, 138, 92], sun: [255, 178, 112], sunStrength: 2.1, around: [255, 214, 190], aroundStrength: 1.15 },
+  night: { sunHeight: -0.18, sky: [24, 36, 70], haze: [42, 52, 84], sun: [160, 186, 236], sunStrength: 1.1, around: [128, 152, 208], aroundStrength: 1.05 },
+  lowestShadow: 0.24, // shadows are never longer than with the light at this height
+  stars: 0.004, // share of the sky's squares with one
+};
+
+// Shimmering air over hot land, far away. strongest: game pixels that the picture is moved. from, full: metres.
+export const HEAT = { strongest: 1.5, from: 60, full: 900, inWater: 0.2 };
+
 export const LIGHT = {
-  sun: { color: 0xfff1d6, strength: 2.9, direction: [-0.7, 0.85, 0.3] },
+  sun: { color: [255, 241, 214], strength: 2.9, direction: [-0.7, 0.85, 0.3] }, // direction: only for the shade painted on dunes; the real one follows DAY
   // Light from all around: from the sky, and thrown back by the bright ground.
-  sky: { color: 0xe4f4ff, ground: 0xf0dcc0, strength: 1.5 },
+  sky: { color: [228, 244, 255], ground: [240, 220, 192], strength: 1.5 },
 };
 
 // The second player mode (P). Metres, seconds and degrees.
@@ -221,6 +298,17 @@ export const PHYSICS = {
   airControl: 3,
   stepDown: 0.6, // a drop bigger than this is a fall
   step: 1 / 60,
+  body: 0.28, // metres around the player that trunks stay out of
+  swimAt: 1.25, // metres of water in which the player starts to float
+  wading: 0.5, // share of the speed that is left in water that deep
+};
+
+// Sounds. Loudness of each from 0 to 1; sounds.js makes them.
+export const SOUNDS = {
+  volume: 0.9, wind: 0.5, leaves: 0.2, river: 0.55, sand: 0.22, steps: 0.6,
+  loop: 9, // seconds until a sound starts over, about. Each has its own length, so they never repeat together
+  versions: 5, // of every footstep
+  stride: [0.875, 1.8], // metres per step, walking and running: the same as in the animations
 };
 
 // How the player looks. characterMaker.js explains each attribute, and lists the colours.
@@ -245,7 +333,7 @@ export const SUN = { radius: 2.1, distance: 5600, sides: [1, 0.93, 0.85], spin: 
 // Ray-traced shadows of people and plants.
 export const SHADOWS = {
   most: 48, // shapes that can cast one at the same time
-  groups: 4, // of shapes that stand together, such as one person or a grove. Pixels outside a group's area skip it
+  groups: 4, // of shapes that stand together, such as one person or some trees. Pixels outside a group's area skip it
   reach: 130, // metres from the camera
   block: 0.125, // they are drawn in squares of this size
   light: 0.66, // how bright the ground in a shadow still is
@@ -260,6 +348,9 @@ export const WATER = {
   shades: 5, // steps of steepness: fewer look more like pixel art
   ripples: [{ size: 4, height: 0.75 }, { size: 2, height: 0.4 }], // metres wide, and how steep
   tint: { color: [92, 150, 190], share: 0.8 }, // the mirrored sky is tinted with this, or the brown haze makes ripples look like mud
+  clear: [0.4, 0.88], // how much of the bed the water hides, seen from above and at a low angle
+  deep: { color: [38, 84, 96], fade: 0.3 }, // what the bed turns into with every metre of depth
+  damp: [0.62, 0.57, 0.5], // how much darker wet ground is: red, green and blue
   reflection: 0.4, // share of the light that is mirrored at a low angle
 };
 

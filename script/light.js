@@ -2,8 +2,8 @@
 // Rays are traced in the shaders, against a short list of simple shapes near the camera: limbs, trunks, palm crowns and shrubs.
 // The shadows are drawn in small square blocks on the ground, so they fit the pixel look.
 import * as THREE from 'three';
-import { LIGHT, SHADOWS, SKY, SUN } from './config.js';
-import { toLinear } from './shorthands.js';
+import { DAY, LIGHT, SHADOWS, SKY, SUN } from './config.js';
+import { clamp, lerp, smooth, toLinear } from './shorthands.js';
 
 const glsl = (/** @type {number} */ value) => value.toFixed(4);
 const vec3 = (/** @type {number[]} */ values) => `vec3(${values.map(glsl)})`;
@@ -15,21 +15,73 @@ const vec3 = (/** @type {number[]} */ values) => `vec3(${values.map(glsl)})`;
 /** Colour of the haze where the player is. atmosphere.js sets it. */
 export const haze = { value: new THREE.Color() };
 
+/** Where the light comes from now: the sun, or the moon at night. setHour moves it. */
 export const SUN_DIRECTION = new THREE.Vector3(...LIGHT.sun.direction).normalize();
+const color = (/** @type {number[]} */ value) => new THREE.Color().setRGB(.../** @type {[number, number, number]} */ (toLinear(value)));
+
+/** What every material needs to know about the light. */
+export const lightUniforms = {
+  SUN: { value: SUN_DIRECTION }, skyColor: { value: color(SKY.color) }, sunGlow: { value: color(SUN.glowColor) }, sunTint: { value: color(SUN.color) },
+  shadowPower: { value: 1 }, // 0 = no shadows, 1 = as dark as they get
+};
+
+/** The light at an hour of the day. isDay: the sun is up, not the moon. place: direction of the one that is up. day, night: how much it is either, 0-1.
+ * Colours are 0-255. @param {number} hour 0-24 */
+export function lightAt(hour) {
+  const turn = ((hour - 6) / 12) * Math.PI;
+  const length = Math.hypot(1, DAY.south);
+  const sunHeight = Math.sin(turn) / length;
+  const isDay = sunHeight >= 0;
+  const flip = isDay ? 1 : -1;
+  const place = [(Math.cos(turn) / length) * flip, Math.abs(sunHeight), DAY.south / length];
+  const day = smooth(clamp((sunHeight - DAY.dusk.sunHeight) / (DAY.full - DAY.dusk.sunHeight), 0, 1));
+  const night = smooth(clamp((DAY.dusk.sunHeight - sunHeight) / (DAY.dusk.sunHeight - DAY.night.sunHeight), 0, 1));
+  const mix = (/** @type {number} */ noon, /** @type {number} */ dusk, /** @type {number} */ dark) => lerp(lerp(dusk, noon, day), dark, night);
+  const mixAll = (/** @type {number[]} */ noon, /** @type {number[]} */ dusk, /** @type {number[]} */ dark) => noon.map((value, i) => mix(value, dusk[i], dark[i]));
+  const rising = smooth(clamp(Math.abs(sunHeight) / 0.14, 0, 1)); // sun and moon change places while neither gives light
+  return {
+    isDay, place, day, night,
+    sky: mixAll(SKY.color, DAY.dusk.sky, DAY.night.sky),
+    tintHaze: (/** @type {number[]} */ haze) => mixAll(haze, DAY.dusk.haze, DAY.night.haze),
+    disc: isDay ? mixAll(SUN.color, [255, 190, 112], [255, 150, 90]) : [214, 226, 246], // the sun or moon itself
+    sun: mixAll(LIGHT.sun.color, DAY.dusk.sun, DAY.night.sun),
+    sunStrength: mix(LIGHT.sun.strength, DAY.dusk.sunStrength, DAY.night.sunStrength) * rising,
+    around: mixAll(LIGHT.sky.color, DAY.dusk.around, DAY.night.around),
+    ground: mixAll(LIGHT.sky.ground, DAY.dusk.around, DAY.night.around),
+    aroundStrength: mix(LIGHT.sky.strength, DAY.dusk.aroundStrength, DAY.night.aroundStrength),
+    shadowPower: rising * (isDay ? 1 : 0.6),
+  };
+}
+
+/** Gives all materials the light of an hour. @param {number} hour 0-24 */
+export function setHour(hour) {
+  const light = lightAt(hour);
+  const [x, y, z] = light.place;
+  SUN_DIRECTION.set(x, Math.max(y, DAY.lowestShadow), z).normalize();
+  lightUniforms.skyColor.value.copy(color(light.sky));
+  lightUniforms.sunTint.value.copy(color(light.disc));
+  lightUniforms.sunGlow.value.copy(light.isDay ? color(SUN.glowColor) : color([84, 104, 150]));
+  lightUniforms.shadowPower.value = light.shadowPower;
+  return light;
+}
 
 /** skyAt: the colour of the sky in a direction, for the sky itself and for its reflection. */
-export const SKY_CODE = `const vec3 SUN = ${vec3(SUN_DIRECTION.toArray())};
+export const SKY_CODE = `uniform vec3 SUN;
+uniform vec3 skyColor;
+uniform vec3 sunGlow;
+uniform vec3 sunTint;
+uniform float shadowPower;
 vec3 skyAt(vec3 direction, vec3 haze) {
-  vec3 color = mix(haze, ${vec3(toLinear(SKY.color))}, smoothstep(0.0, ${glsl(SKY.clearFrom)}, direction.y));
+  vec3 color = mix(haze, skyColor, smoothstep(0.0, ${glsl(SKY.clearFrom)}, direction.y));
   float near = max(0.0, dot(direction, SUN));
-  color += ${vec3(toLinear(SUN.glowColor))} * (${glsl(SUN.glow)} * pow(near, 90.0) + ${glsl(SUN.glow * 0.45)} * pow(near, 10.0));
+  color += sunGlow * (${glsl(SUN.glow)} * pow(near, 90.0) + ${glsl(SUN.glow * 0.45)} * pow(near, 10.0));
   return color;
 }
 // The same with the sun in it, as a square. Only for mirrors: the real one is a cube (atmosphere.js).
 vec3 skyWithSun(vec3 direction, vec3 haze) {
   vec3 across = normalize(cross(SUN, vec3(0.0, 1.0, 0.0)));
   vec2 off = abs(vec2(dot(direction, across), dot(direction, cross(across, SUN))));
-  return max(off.x, off.y) < ${Math.sin((SUN.radius * Math.PI) / 180).toFixed(6)} && dot(direction, SUN) > 0.0 ? ${vec3(toLinear(SUN.color))} : skyAt(direction, haze);
+  return max(off.x, off.y) < ${Math.sin((SUN.radius * Math.PI) / 180).toFixed(6)} && dot(direction, SUN) > 0.0 ? sunTint : skyAt(direction, haze);
 }`;
 
 // ============================================================================
@@ -37,7 +89,7 @@ vec3 skyWithSun(vec3 direction, vec3 haze) {
 // ============================================================================
 
 /** What a ray can hit. The number goes to the graphics card. */
-export const CASTER = { limb: 0, crown: 1, shrub: 2 };
+export const CASTER = { limb: 0, crown: 1, shrub: 2, tree: 3 };
 
 const from = Array.from({ length: SHADOWS.most }, () => new THREE.Vector4());
 const to = Array.from({ length: SHADOWS.most }, () => new THREE.Vector4());
@@ -47,11 +99,12 @@ const areas = Array.from({ length: SHADOWS.groups }, () => new THREE.Vector4());
 const ends = new Int32Array(SHADOWS.groups);
 /** All materials share these. Nothing is ever drawn into a shadow picture: every shadow is worked out from these few numbers. */
 export const casterUniforms = {
+  ...lightUniforms,
   casterFrom: { value: from }, casterTo: { value: to }, casterCount: { value: 0 },
   casterAreas: { value: areas }, casterEnds: { value: ends },
 };
 
-/** One shape in local metres. A limb runs from a to b. A crown or shrub sits around a, and b holds its turn (x) and half its height (y).
+/** One shape in local metres. A limb runs from a to b. A crown, shrub or tree sits around a, and b holds its turn (x) and half its height (y).
  * @typedef {{ kind: number, a: number[], b: number[], radius: number }} Caster */
 
 const SLOPE = 6; // metres that the ground may lie below the foot of a caster, on which its shadow still counts
@@ -128,6 +181,12 @@ int hitCaster(vec3 spot, vec3 ray, bool isShadow, int first, int last) {
       vec3 off = ballRay * ahead - ballOffset; // from the middle to where the ray comes closest
       if (dot(off, off) >= a.w * a.w) continue;
       if (!isShadow) return kind;
+      if (kind == ${CASTER.tree}) {
+        // Leaves with gaps between them, in soft patches. Fewer towards the edge.
+        vec2 patch0 = floor(vec2(dot(off, normalize(vec3(ballRay.z, 0.0, -ballRay.x))), off.y) * 3.0);
+        if (fract(sin(dot(patch0, vec2(12.9, 78.2)) + b.x) * 437.5) > 0.12 + 0.75 * dot(off, off) / (a.w * a.w)) return kind;
+        continue;
+      }
       // Its shadow shows the single sprays: they fan out from the foot, get thinner, and some are shorter.
       vec2 place = vec2(dot(off, normalize(vec3(ballRay.z, 0.0, -ballRay.x))), off.y + a.w) / a.w;
       float fan = atan(place.x, place.y) * 5.5 + b.x;
@@ -147,11 +206,11 @@ float shadowAt(vec3 spot) {
   for (int group = 0; group < ${SHADOWS.groups}; group++) {
     int last = casterEnds[group];
     vec4 area = casterAreas[group];
-    if (last > first && all(greaterThan(spot.xz, area.xy)) && all(lessThan(spot.xz, area.zw)) && hitCaster(spot, SUN, true, first, last) >= 0) return ${glsl(SHADOWS.light)};
+    if (last > first && all(greaterThan(spot.xz, area.xy)) && all(lessThan(spot.xz, area.zw)) && hitCaster(spot, SUN, true, first, last) >= 0) return mix(1.0, ${glsl(SHADOWS.light)}, shadowPower);
     first = last;
   }
   return 1.0;
 }`;
 
 /** What a ray sees when it hits each kind, for reflections. */
-export const REFLECTED_COLORS = `const vec3 CASTER_COLORS[3] = vec3[](${[[120, 84, 58], [84, 108, 56], [98, 114, 76]].map((color) => vec3(toLinear(color)))});`;
+export const REFLECTED_COLORS = `const vec3 CASTER_COLORS[4] = vec3[](${[[120, 84, 58], [84, 108, 56], [98, 114, 76], [88, 112, 60]].map((color) => vec3(toLinear(color)))});`;

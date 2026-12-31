@@ -22,9 +22,9 @@ self.onmessage = async ({ data }) => {
     self.postMessage({ chunkX, chunkZ, error: String(error) });
     return;
   }
-  const { tiles, parts } = shape;
+  const { tiles, parts, plants } = shape;
   // Hand the arrays over instead of copying them.
-  const transfer = [...tiles, ...parts].flatMap((shape) =>
+  const transfer = [...tiles, ...parts, ...(plants ? [plants] : [])].flatMap((shape) =>
     Object.values(shape).flatMap((value) => (ArrayBuffer.isView(value) ? [/** @type {ArrayBuffer} */ (value.buffer)] : [])));
-  self.postMessage({ chunkX, chunkZ, isFull, tiles, parts, milliseconds: performance.now() - start }, { transfer });
+  self.postMessage({ chunkX, chunkZ, isFull, tiles, parts, plants, milliseconds: performance.now() - start }, { transfer });
 };

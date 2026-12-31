@@ -1,7 +1,8 @@
 // Procedural generator: turns terrain info into everything a chunk draws.
 // Order of work: curves -> shapes -> ground -> chunks. terrainDecompresser.js reads the file.
 // There is no three.js here, so it also runs in a background worker and in tests.
-import { ALONG_REPEAT, CHUNK, DETAIL_LEVELS, DUNE_SEED, DUNES, FACETS, GRASS, LIGHT, PROFILES, ROCK, SHAPE, STEP_RISER, STRATA, TERRAIN } from './config.js';
+import { ALONG_REPEAT, CHUNK, DETAIL_LEVELS, DUNE_SEED, DUNES, FACETS, GRASS, LIGHT, PROFILES, ROCK, SHAPE, SHORE, STEP_RISER, STRATA, SURFACES, TERRAIN } from './config.js';
+import { growPlants } from './flora.js';
 import { clamp, gridKey, lerp, smooth, toLinear } from './shorthands.js';
 import { linkTo, openTerrain, REGION_SIZE } from './terrainDecompresser.js';
 
@@ -230,11 +231,17 @@ function makePart(stations, ends) {
   return { stations, ...ends, x, z, radius };
 }
 
+const WATER = SURFACES.findIndex(({ name }) => name === 'water');
+
+/** A shape made of nothing but water is a sheet: it lies in the land and does not bend it. The land under it is the river's bed.
+ * @param {{ style: ShapeStyle }} shape */
+export const isSheet = ({ style }) => style.textures.every((texture) => texture === WATER);
+
 /** Both rims of every shape, as curve pieces. They teach the land around a shape to meet it.
  * @param {Shape[]} shapes @returns {CurvePiece[]} */
 export function traceRims(shapes) {
   const stride = 4;
-  return shapes.flatMap(({ style, parts }) => {
+  return shapes.filter((shape) => !isSheet(shape)).flatMap(({ style, parts }) => {
     const traits = toTraits(style);
     return [style.edges[0], style.edges[style.edges.length - 1]].flatMap(([across, height]) =>
       parts.flatMap(({ stations }) => {
@@ -258,7 +265,8 @@ export function traceRims(shapes) {
 // ============================================================================
 
 /** surface holds the number of each vertex's surface, from SURFACES.
- * @typedef {{ positions: Float32Array, normals: Float32Array, surface: Float32Array, flow: Float32Array, strips: number, steps: number,
+ * isWater: it is a sheet of water, which can be waded into.
+ * @typedef {{ positions: Float32Array, normals: Float32Array, surface: Float32Array, flow: Float32Array, strips: number, steps: number, isWater: boolean,
  *   centre: number[], radius: number }} PartShape */
 
 // Vertices sit on a 1/64 m grid. Graphics cards hold those numbers exactly, so parts in
@@ -305,7 +313,7 @@ export function buildPartShape({ style }, part, chunkX, chunkZ, isFull = true) {
       }
     }
   }
-  return { positions, normals, surface, flow, strips, steps: stations.length - 1, ...measureBall(positions) };
+  return { positions, normals, surface, flow, strips, isWater: isSheet({ style }), steps: stations.length - 1, ...measureBall(positions) };
 }
 
 /** @param {Float32Array} positions */
@@ -390,6 +398,7 @@ function fitGround(shapes, heights, grid) {
   // neighbours share the land between them but each one always wins at its own rim.
   const pulls = new Float32Array(heights.length).fill(1);
   for (const { style, parts, reach } of shapes) {
+    if (isSheet({ style })) continue;
     const list = () => new Float32Array(heights.length);
     const limit = Math.fround(reach * reach); // rounded as the lists round it, so the two can be compared
     /** @type {NearestSpots} */
@@ -418,6 +427,39 @@ function fitGround(shapes, heights, grid) {
   }
   return { inside, steep };
 }
+
+/** Finds how wet the ground is beside and under sheets of water, and gives the shore small hollows and mounds. Some of them the river can flood.
+ * @param {Shape[]} shapes @param {Float32Array} heights changed in place @param {Grid} grid
+ * @returns {Uint8Array | null} 0 = dry, 255 = SHORE.range metres lower than dry ground. null: there is no water here */
+function wetGround(shapes, heights, grid) {
+  /** @type {Uint8Array | null} */
+  let wet = null;
+  for (const { style, parts, reach } of shapes.filter(isSheet)) {
+    const list = () => new Float32Array(heights.length);
+    const limit = Math.fround(reach * reach);
+    /** @type {NearestSpots} */
+    const nearest = { distSq: list().fill(limit), across: list(), beyond: list(), y: list(), width: list(), depth: list() };
+    for (const part of parts) findNearest(part, reach, grid, nearest);
+    const half = style.edges[style.edges.length - 1][0];
+    for (let spot = 0; spot < heights.length; spot++) {
+      if (nearest.distSq[spot] >= limit) continue;
+      const within = Math.min(half * nearest.width[spot] - Math.abs(nearest.across[spot]), -nearest.beyond[spot]);
+      if (within <= 0) continue;
+      const edge = smooth(clamp(within / SHORE.edge, 0, 1)); // no change may start suddenly
+      const above = heights[spot] - nearest.y[spot];
+      const x = grid.startX + (spot % grid.side) * grid.spacing + (grid.shifts ? grid.shifts[spot * 2] : 0);
+      const z = grid.startZ + Math.floor(spot / grid.side) * grid.spacing + (grid.shifts ? grid.shifts[spot * 2 + 1] : 0);
+      const near = edge * smooth(clamp(1 - Math.abs(above - SHORE.bumpsAt) / SHORE.bumpsReach, 0, 1));
+      if (near > 0) for (const { scale, height } of SHORE.bumps) heights[spot] += valueNoise(x / scale + 23.1, z / scale - 7.7) * height * near;
+      const soaked = clamp((SHORE.dry - heights[spot] + nearest.y[spot]) / SHORE.range, 0, 1) * edge;
+      if (soaked > 0) (wet ??= new Uint8Array(heights.length))[spot] = Math.max(wet[spot], soaked * 255);
+    }
+  }
+  return wet;
+}
+
+/** Metres that a spot lies above the water. @param {number} wet 0-255 */
+export const aboveWater = (wet) => SHORE.dry - (wet / 255) * SHORE.range;
 
 /** Checks one part against the grid spots around it, keeping the closest match for each.
  * @param {ShapePart} part @param {number} reach @param {Grid} grid @param {NearestSpots} nearest */
@@ -672,8 +714,8 @@ function growGrass(x, z, upward, grass) {
 /** Final colour of a spot, and how strongly layers and grooves are drawn over it. They only show where the ground is steep.
  * @param {number} x @param {number} z @param {number} upward slope: 1 = level ground, 0 = a wall
  * @param {Float32Array} traits @param {number} at where this spot's traits start @param {number} cover share of the ground under dunes
- * @param {{ colors: Uint16Array, marks: Uint8Array }} tile the largest number means full @param {number} vertex */
-function paintGround(x, z, upward, traits, at, cover, { colors, marks }, vertex) {
+ * @param {{ colors: Uint16Array, marks: Uint8Array }} tile the largest number means full @param {number} vertex @param {number} [wet] 0-255, see wetGround */
+function paintGround(x, z, upward, traits, at, cover, { colors, marks }, vertex, wet = 0) {
   const rockiness = traits[at + TRAIT.rockiness] * (1 - cover);
   const strata = traits[at + TRAIT.strata] * (1 - cover);
   const grooves = traits[at + TRAIT.grooves] * (1 - cover);
@@ -688,7 +730,7 @@ function paintGround(x, z, upward, traits, at, cover, { colors, marks }, vertex)
     marks[vertex * 4 + 1] = clamp(grooves * steep, 0, 1) * 255;
     marks[vertex * 4 + 2] = (layerDrift(x, z) / STRATA.drift + 1) * 0.5 * 255; // how far the layers have risen here
   }
-  marks[vertex * 4 + 3] = growGrass(x, z, upward, traits[at + TRAIT.grass]) * 255;
+  marks[vertex * 4 + 3] = growGrass(x, z, upward, traits[at + TRAIT.grass]) * clamp((aboveWater(wet) - SHORE.grassFrom[0]) / (SHORE.grassFrom[1] - SHORE.grassFrom[0]), 0, 1) * 255;
   for (let c = 0; c < 3; c++) colors[vertex * 3 + c] = clamp(lerp(lerp(traits[at + TRAIT.color + c], DUNE_COLOR[c], cover * 0.7), ROCK_COLOR[c], bare) * shade, 0, 1) * 65535;
 }
 
@@ -978,10 +1020,11 @@ export function createTerrainSampler(findPieces) {
 
 /** marks: strength of the layers, strength of the grooves, how far the layers have risen, and grass; see paintGround.
  * inside: metres within a shape's rim, where the shape covers the ground; below 0 is outside, null means no shape here.
+ * wet: how low the ground lies next to a river, see wetGround; null means there is no water here.
  * finest: the first detail level this tile has. keepDetail: never simplify this tile.
- * @typedef {{ positions: Float32Array, normals: Int16Array, colors: Uint16Array, marks: Uint8Array, inside: Float32Array | null, finest: number,
+ * @typedef {{ positions: Float32Array, normals: Int16Array, colors: Uint16Array, marks: Uint8Array, inside: Float32Array | null, wet: Uint8Array | null, finest: number,
  *   keepDetail: boolean, lowest: number, highest: number }} TileShape */
-/** @typedef {{ tiles: TileShape[], parts: PartShape[] }} ChunkShape */
+/** plants: see flora.js. @typedef {{ tiles: TileShape[], parts: PartShape[], plants: ReturnType<typeof growPlants> | null }} ChunkShape */
 
 export const TILE_SIZE = CHUNK.size / CHUNK.tilesPerSide;
 export const TILE_QUADS = TILE_SIZE / CHUNK.vertexSpacing;
@@ -1021,7 +1064,8 @@ export async function buildChunkShape(terrain, chunkX, chunkZ, isFull = true) {
         return owner.chunkX === chunkX && owner.chunkZ === chunkZ;
       })
       .map((part) => buildPartShape(shape, part, chunkX, chunkZ, isFull)));
-  return { tiles: (isFull ? buildTiles : buildFarTiles)(terrain.sampler, shapes, chunkX, chunkZ), parts };
+  const tiles = (isFull ? buildTiles : buildFarTiles)(terrain.sampler, shapes, chunkX, chunkZ);
+  return { tiles, parts, plants: isFull ? growPlants(tiles, terrain.findShapes(centreX, centreZ, CHUNK.size / 2 + BLOCK).filter(isSheet), chunkX, chunkZ) : null };
 }
 
 /** Nudges facet corners off the grid, the same way for everyone. Corners on a tile's border only move along it, so each
@@ -1059,13 +1103,14 @@ function fillBetween(values, side, size, wanted) {
   }
 }
 
-/** An empty tile. @param {number} count vertices @param {number} finest @param {boolean} hasShape @param {boolean} keepDetail @returns {TileShape} */
-const createTile = (count, finest, hasShape, keepDetail) => ({
+/** An empty tile. @param {number} count vertices @param {number} finest @param {boolean} hasShape @param {boolean} hasWater @param {boolean} keepDetail @returns {TileShape} */
+const createTile = (count, finest, hasShape, hasWater, keepDetail) => ({
   positions: new Float32Array(count * 3),
   normals: new Int16Array(count * 3),
   colors: new Uint16Array(count * 3),
   marks: new Uint8Array(count * 4),
   inside: hasShape ? new Float32Array(count) : null,
+  wet: hasWater ? new Uint8Array(count) : null,
   finest,
   keepDetail,
   lowest: Infinity,
@@ -1087,17 +1132,19 @@ function buildFarTiles(sampler, shapes, chunkX, chunkZ) {
   const grid = { side: gridSide, spacing, startX, startZ, shifts };
   const { heights, traits, covers } = sampler.sampleGrid(grid);
   const { inside } = fitGround(shapes, heights, grid);
+  const wet = wetGround(shapes, heights, grid);
 
   return Array.from({ length: CHUNK.tilesPerSide ** 2 }, (_, tile) => {
     const firstColumn = (tile % CHUNK.tilesPerSide) * (side - 1);
     const firstRow = Math.floor(tile / CHUNK.tilesPerSide) * (side - 1);
     const spots = Array.from({ length: side ** 2 }, (_, i) => (firstRow + Math.floor(i / side)) * gridSide + firstColumn + (i % side));
-    const shape = createTile(count, finest, spots.some((spot) => inside[spot] > FAR_OUTSIDE), false);
+    const shape = createTile(count, finest, spots.some((spot) => inside[spot] > FAR_OUTSIDE), spots.some((spot) => wet?.[spot]), false);
     spots.forEach((spot, vertex) => {
       shape.positions[vertex * 3] = (spot % gridSide) * spacing + shifts[spot * 2] - CHUNK.size / 2;
       shape.positions[vertex * 3 + 1] = heights[spot];
       shape.positions[vertex * 3 + 2] = Math.floor(spot / gridSide) * spacing + shifts[spot * 2 + 1] - CHUNK.size / 2;
       if (shape.inside) shape.inside[vertex] = inside[spot];
+      if (shape.wet && wet) shape.wet[vertex] = wet[spot];
       shape.lowest = Math.min(shape.lowest, heights[spot]);
       shape.highest = Math.max(shape.highest, heights[spot]);
     });
@@ -1105,7 +1152,7 @@ function buildFarTiles(sampler, shapes, chunkX, chunkZ) {
       const spot = (firstRow + tileRow / stride) * gridSide + firstColumn + tileColumn / stride;
       const x = startX + (spot % gridSide) * spacing + shifts[spot * 2];
       const z = startZ + Math.floor(spot / gridSide) * spacing + shifts[spot * 2 + 1];
-      paintGround(x, z, upward, traits, spot * TRAIT_COUNT, covers[spot], shape, vertex);
+      paintGround(x, z, upward, traits, spot * TRAIT_COUNT, covers[spot], shape, vertex, wet?.[spot]);
     });
     return shape;
   });
@@ -1121,15 +1168,19 @@ function buildTiles(sampler, shapes, chunkX, chunkZ) {
   // Facet corners first. Then the fine grid, which lies exactly on the facets until a shape bends it.
   const corners = nudgeCorners(startX, startZ);
   const { heights: cornerHeights, traits, covers } = sampler.sampleGrid({ side: FACET_SIDE, spacing: spacing * 2, startX, startZ, shifts: corners });
+  const cornerWet = wetGround(shapes, cornerHeights, { side: FACET_SIDE, spacing: spacing * 2, startX, startZ, shifts: corners });
   const heights = new Float32Array(CHUNK_SIDE ** 2);
+  const wet = new Float32Array(cornerWet ? heights.length : 0);
   const shifts = new Float32Array(CHUNK_SIDE ** 2 * 2);
   cornerHeights.forEach((height, corner) => {
     const spot = Math.floor(corner / FACET_SIDE) * 2 * CHUNK_SIDE + (corner % FACET_SIDE) * 2;
     heights[spot] = height;
+    if (cornerWet) wet[spot] = cornerWet[corner];
     shifts[spot * 2] = corners[corner * 2];
     shifts[spot * 2 + 1] = corners[corner * 2 + 1];
   });
   fillBetween(heights, CHUNK_SIDE, 1);
+  if (cornerWet) fillBetween(wet, CHUNK_SIDE, 1);
   fillBetween(shifts, CHUNK_SIDE, 2);
   const fit = fitGround(shapes, heights, { side: CHUNK_SIDE, spacing, startX, startZ, shifts });
 
@@ -1139,11 +1190,13 @@ function buildTiles(sampler, shapes, chunkX, chunkZ) {
     const ground = new Float32Array(TILE_SIDE ** 2);
     const inside = new Float32Array(TILE_SIDE ** 2);
     let keepDetail = false;
+    let hasWater = false;
     for (let vertex = 0; vertex < ground.length; vertex++) {
       const spot = (firstRow + Math.floor(vertex / TILE_SIDE)) * CHUNK_SIDE + firstColumn + (vertex % TILE_SIDE);
       ground[vertex] = heights[spot];
       inside[vertex] = fit.inside[spot];
       if (fit.steep[spot]) keepDetail = true;
+      if (wet[spot]) hasWater = true;
     }
 
     // Where no shape lies on the ground, it stays on its facets. A border counts for both tiles that share it, so they agree.
@@ -1160,7 +1213,7 @@ function buildTiles(sampler, shapes, chunkX, chunkZ) {
     // Under the middle of a wide river nobody sees the ground, so only tiles with a rim on them need the fine grid.
     const finest = hasShape && inside.some((metres) => metres <= 0) ? 0 : 1;
     const { step, side, count } = TILE_LAYOUTS[finest];
-    const shape = createTile(count, finest, hasShape, keepDetail);
+    const shape = createTile(count, finest, hasShape, hasWater, keepDetail);
     for (let vertex = 0; vertex < side ** 2; vertex++) {
       const column = firstColumn + (vertex % side) * step;
       const row = firstRow + Math.floor(vertex / side) * step;
@@ -1170,6 +1223,7 @@ function buildTiles(sampler, shapes, chunkX, chunkZ) {
       shape.positions[vertex * 3 + 1] = ground[from];
       shape.positions[vertex * 3 + 2] = row * spacing + shifts[spot * 2 + 1] - CHUNK.size / 2;
       if (shape.inside) shape.inside[vertex] = inside[from];
+      if (shape.wet) shape.wet[vertex] = wet[spot];
       shape.lowest = Math.min(shape.lowest, ground[from]);
       shape.highest = Math.max(shape.highest, ground[from]);
     }
@@ -1185,7 +1239,7 @@ function buildTiles(sampler, shapes, chunkX, chunkZ) {
         const at = row * FACET_SIDE + column;
         const x = startX + column * spacing * 2 + corners[at * 2];
         const z = startZ + row * spacing * 2 + corners[at * 2 + 1];
-        paintGround(x, z, upward, traits, at * TRAIT_COUNT, covers[at], shape, vertex);
+        paintGround(x, z, upward, traits, at * TRAIT_COUNT, covers[at], shape, vertex, cornerWet?.[at]);
       });
     }
     return shape;
@@ -1196,7 +1250,7 @@ function buildTiles(sampler, shapes, chunkX, chunkZ) {
  * @param {TileShape} tile @param {number} stride
  * @param {(column: number, row: number, isLower: boolean, upward: number, vertex: number) => void} paint column, row: the grid spot this facet belongs to;
  * isLower: it is the bottom right half of its square; upward: 1 = level, 0 = a wall */
-function paintFacets({ positions, normals, colors, marks, inside, finest }, stride, paint) {
+function paintFacets({ positions, normals, colors, marks, inside, wet, finest }, stride, paint) {
   const { step, side, starts } = TILE_LAYOUTS[finest];
   let vertex = starts[stride];
   for (let row = 0; row < TILE_QUADS; row += stride) {
@@ -1235,6 +1289,7 @@ function paintFacets({ positions, normals, colors, marks, inside, finest }, stri
         }
         for (let i = 0; i < 4; i++) marks[own * 4 + i] = marks[vertex * 4 + i];
         if (inside) inside[vertex] = inside[own];
+        if (wet) wet[vertex] = wet[own];
         vertex++;
       }
     }
@@ -1289,6 +1344,7 @@ const slideTo = (step, stride) =>
  * So the camera never dips under the ground it sees, and physics knows how steep it is.
  * @param {ArrayLike<number>} positions of one tile @param {number} finest its first detail level
  * @param {number} x @param {number} z metres from the tile's north-west corner
+ * @returns spot: the triangle's own corner, for asking what grows there
  */
 export function readTileGround(positions, finest, x, z) {
   const { step, side } = TILE_LAYOUTS[finest];
@@ -1296,7 +1352,7 @@ export function readTileGround(positions, finest, x, z) {
   const column = clamp(Math.floor(x / (CHUNK.vertexSpacing * step)), 0, last);
   const row = clamp(Math.floor(z / (CHUNK.vertexSpacing * step)), 0, last);
   // Corners are nudged by less than one square, so the triangle belongs to this square or one right beside it.
-  let best = { height: 0, slopeX: 0, slopeZ: 0 };
+  let best = { height: 0, slopeX: 0, slopeZ: 0, spot: 0 };
   let closest = -Infinity;
   for (let squareZ = Math.max(0, row - 1); squareZ <= Math.min(last, row + 1); squareZ++) {
     for (let squareX = Math.max(0, column - 1); squareX <= Math.min(last, column + 1); squareX++) {
@@ -1318,6 +1374,7 @@ export function readTileGround(positions, finest, x, z) {
           height: positions[own + 1] + riseB * shareB + riseC * shareC,
           slopeX: (riseB * cz - riseC * bz) / area,
           slopeZ: (riseC * bx - riseB * cx) / area,
+          spot: own / 3,
         };
       }
     }

@@ -1,13 +1,13 @@
-// Model and plant tests: the player's file, its animations and the groves. Run with: npm test
+// Model and plant tests: the player's file, its animations and the plants. Run with: npm test
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { listStyles, makeCharacter, randomLook } from '../script/characterMaker.js';
-import { GROVES, PLAYER_LOOK, SHADOWS } from '../script/config.js';
+import { PLANTS, PLAYER_LOOK, SHADOWS } from '../script/config.js';
 import { CASTER, casterUniforms, setCasters, SUN_DIRECTION } from '../script/light.js';
-import { placeGrove } from '../script/plants.js';
+import { buildPlant, toCasters } from '../script/plants.js';
 import { createPerson, poseModel, readModel } from '../script/playerModel.js';
-import { createRandom } from '../script/scatter.js';
+import { createRandom } from '../script/shorthands.js';
 
 const file = await readFile(new URL('../assets/models/player.model', import.meta.url));
 const model = readModel(file.buffer.slice(file.byteOffset, file.byteOffset + file.length));
@@ -100,13 +100,16 @@ test('attributes change the body the way they say', () => {
     makeCharacter(model, { ...PLAYER_LOOK, clothes: 'shorts' }).triangles.filter(([, , , color]) => /skin/.test(model.palette[color].name)).length, 'a coat hides skin');
 });
 
-test('a grove is the same every time, and its plants leave each other room', () => {
-  for (const grove of GROVES) {
-    const plants = placeGrove(grove);
-    assert.deepEqual(placeGrove(grove), plants);
-    assert.equal(plants.length, grove.palms + grove.tamarisks + grove.bushes);
-    assert.ok(plants.every(({ x, z }) => Math.hypot(x, z) <= grove.radius));
-    plants.forEach((a, i) => plants.slice(i + 1).forEach((b) => assert.ok(Math.hypot(a.x - b.x, a.z - b.z) > 1.7)));
+test('every plant can be built at every level, and gets simpler with distance', () => {
+  for (const plant of PLANTS) {
+    const counts = [0, 1, 2].map((level) => {
+      const { position, normal } = buildPlant(plant, 5, level).attributes;
+      assert.ok([...position.array, ...normal.array].every(Number.isFinite), plant.name);
+      return position.count / 3;
+    });
+    assert.ok(counts[0] > counts[1] && counts[1] > counts[2] && counts[2] <= 70 && counts[0] < 1500, `${plant.name}: ${counts} triangles`);
+    assert.deepEqual(buildPlant(plant, 5, 0).attributes.position.array, buildPlant(plant, 5, 0).attributes.position.array);
+    for (const { radius, a } of toCasters(plant, 1, 2, 3, 0.5, 1, 1)) assert.ok(radius > 0 && a.every(Number.isFinite), plant.name);
   }
 });
 

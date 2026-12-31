@@ -2,6 +2,7 @@
 // They stand on the ground's own triangles, so they always touch it. Where they stand follows from the place in the world.
 import * as THREE from 'three';
 import { CHUNK } from './config.js';
+import { createRandom } from './shorthands.js';
 
 const STEP = 3; // metres the camera moves before the things are chosen again
 
@@ -13,17 +14,6 @@ const STEP = 3; // metres the camera moves before the things are chosen again
  *   shadow?: { shape: { positions: number[], normals: number[] }, material: THREE.Material },
  *   shadowReach?: number, range?: (value: number) => number[],
  *   sink: number, density: (facet: import('./chunkManager.js').Facet) => number }} Kind */
-
-/** Random numbers from 0 to 1 that are the same every time. @param {number} seed */
-export function createRandom(seed) {
-  let state = seed | 0;
-  return () => {
-    state = (state + 0x6d2b79f5) | 0;
-    let value = Math.imul(state ^ (state >>> 15), 1 | state);
-    value ^= value + Math.imul(value ^ (value >>> 7), 61 | value);
-    return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 /** @param {ArrayLike<number>} values @param {number[]} corners @param {number} u @param {number} v */
 const lerp3 = (values, [a, b, c], u, v) => values[a] * (1 - u - v) + values[b] * u + values[c] * v;

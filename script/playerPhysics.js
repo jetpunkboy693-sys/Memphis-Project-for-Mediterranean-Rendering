@@ -5,13 +5,37 @@ import { PHYSICS } from './config.js';
 /** The polygon at a spot. slopeX, slopeZ: metres it climbs per metre east and south.
  * @typedef {{ height: number, slopeX: number, slopeZ: number }} Ground */
 
+/** Something round that nobody can walk through, such as a trunk. top: its height in the world. @typedef {{ x: number, z: number, radius: number, top: number }} Solid */
+
+/** Moves the feet out of anything solid, and takes away the speed towards it, so the player slides around it.
+ * @param {{ x: number, y: number, z: number }} feet changed in place @param {Solid[]} solids @param {{ x: number, z: number }} [velocity] changed too */
+export function pushOut(feet, solids, velocity) {
+  for (const { x, z, radius, top } of solids) {
+    if (feet.y > top) continue;
+    const room = radius + PHYSICS.body;
+    let [offX, offZ] = [feet.x - x, feet.z - z];
+    let away = Math.hypot(offX, offZ);
+    if (away >= room) continue;
+    if (away < 1e-6) [offX, offZ, away] = [1, 0, 1]; // right in the middle: any way out will do
+    [offX, offZ] = [offX / away, offZ / away];
+    feet.x = x + offX * room;
+    feet.z = z + offZ * room;
+    const inwards = velocity ? velocity.x * offX + velocity.z * offZ : 0;
+    if (velocity && inwards < 0) {
+      velocity.x -= offX * inwards;
+      velocity.z -= offZ * inwards;
+    }
+  }
+}
+
 const TOO_STEEP = Math.tan((PHYSICS.steepestWalk * Math.PI) / 180);
 
 /** Is this polygon steeper than a person can climb? @param {Ground} ground */
 export const isTooSteep = ({ slopeX, slopeZ }) => Math.hypot(slopeX, slopeZ) > TOO_STEEP;
 
-/** @param {(x: number, z: number) => Ground | null} getGround local position in; null while that land is loading */
-export function createPlayerPhysics(getGround) {
+/** @param {(x: number, z: number) => Ground | null} getGround local position in; null while that land is loading
+ * @param {(x: number, z: number) => Solid[]} [getSolids] what stands in the way there */
+export function createPlayerPhysics(getGround, getSolids = () => []) {
   const velocity = { x: 0, y: 0, z: 0 };
   let onGround = false;
 
@@ -39,8 +63,8 @@ export function createPlayerPhysics(getGround) {
     onGround = false;
   }
 
-  /** @param {{ x: number, y: number, z: number }} feet @param {{ x: number, z: number }} wish @param {boolean} jump @param {number} seconds */
-  function step(feet, wish, jump, seconds) {
+  /** @param {{ x: number, y: number, z: number }} feet @param {{ x: number, z: number }} wish @param {boolean} jump @param {number} seconds @param {Solid[]} solids */
+  function step(feet, wish, jump, seconds, solids) {
     const here = getGround(feet.x, feet.z);
     if (!here) return; // wait for the land, or the player would fall through it
     if (onGround) pushOnGround(here, wish, jump, seconds);
@@ -71,6 +95,8 @@ export function createPlayerPhysics(getGround) {
     }
     feet.x += velocity.x * seconds;
     feet.z += velocity.z * seconds;
+    pushOut(feet, solids, velocity);
+    next = getGround(feet.x, feet.z) ?? next;
 
     // --- Up and down: stay on the ground, step off an edge, or land ---
     if (onGround && feet.y - next.height > PHYSICS.stepDown) {
@@ -98,8 +124,9 @@ export function createPlayerPhysics(getGround) {
     /** Moves the feet. @param {{ x: number, y: number, z: number }} feet changed in place
      * @param {{ x: number, z: number }} wish the speed the player asks for @param {boolean} jump @param {number} seconds */
     update(feet, wish, jump, seconds) {
+      const solids = getSolids(feet.x, feet.z); // nobody gets further than their reach in one frame
       const steps = Math.ceil(seconds / PHYSICS.step); // small steps, so a slow computer gets the same jump
-      for (let i = 0; i < steps; i++) step(feet, wish, jump, seconds / steps);
+      for (let i = 0; i < steps; i++) step(feet, wish, jump, seconds / steps, solids);
     },
   };
 }

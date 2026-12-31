@@ -7,8 +7,8 @@ import { loadTerrain } from './proceduralGenerator.js';
 
 const DETAIL_TINTS = [0x66ff66, 0xffdd55, 0xff6666, 0x6688ff];
 
-/** @param {{ scene: THREE.Scene, renderer: THREE.WebGLRenderer, chunkManager: any, origin: any, player: any, playerCamera: any, terrainFile: Uint8Array }} game */
-export async function createDebugPanel({ scene, renderer, chunkManager, origin, player, playerCamera, terrainFile }) {
+/** @param {{ scene: THREE.Scene, renderer: THREE.WebGLRenderer, atmosphere: any, chunkManager: any, origin: any, player: any, playerCamera: any, terrainFile: Uint8Array }} game */
+export async function createDebugPanel({ scene, renderer, atmosphere, chunkManager, origin, player, playerCamera, terrainFile }) {
   const gui = new GUI({ title: 'Engine debug' });
   const stats = { fps: '', position: '', chunk: '', triangles: '', 'tiles per detail': '', 'last chunk built in': '' };
   for (const name of Object.keys(stats)) gui.add(stats, /** @type {any} */ (name)).disable().listen();
@@ -54,6 +54,7 @@ export async function createDebugPanel({ scene, renderer, chunkManager, origin, 
   };
   gui.add(player, 'walking').name('walk (F)').listen();
   gui.add(player, 'physics').name('physics (P)').listen().onChange(player.setPhysics);
+  gui.add(atmosphere, 'hour', 0, 24, 0.1).name('time of day').listen();
   gui.add(switches, 'curves').name('show curves + points').onChange((/** @type {boolean} */ on) => {
     overlay.visible = on;
     drawOverlay();

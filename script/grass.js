@@ -2,10 +2,11 @@
 // Further away the ground itself draws waving grass (addGrass in renderer.js).
 import * as THREE from 'three';
 import { GRASS, ROCKS, WIND } from './config.js';
-import { casterUniforms, RAY_CODE, SKY_CODE, SUN_DIRECTION } from './light.js';
+import { casterUniforms, lightUniforms, RAY_CODE, SKY_CODE } from './light.js';
 import { DITHER_CODE, makeSolid, toGlsl, WIND_CODE, windTime } from './renderer.js';
+import { aboveWater } from './proceduralGenerator.js';
 import { buildBlade, CUBE, CUBE_CODE } from './shapes.js';
-import { lerp, toLinear } from './shorthands.js';
+import { clamp, lerp, toLinear } from './shorthands.js';
 
 /** @typedef {import('./scatter.js').Kind} Kind */
 
@@ -37,19 +38,18 @@ const widthCode = (name) => (name === 'near' ? '1.0' : `mix(${toGlsl((GRASS.near
 function createGrassShadow(name) {
   const { width, height } = GRASS[name];
   const { light, reach } = GRASS.shadow;
-  const slant = [-SUN_DIRECTION.x / SUN_DIRECTION.y, -SUN_DIRECTION.z / SUN_DIRECTION.y].map(toGlsl); // metres of shadow per metre of height
   const material = makeSolid(new THREE.MeshLambertMaterial(), `grass shadow ${name}`, {
-    uniforms: { windTime },
+    uniforms: { windTime, ...lightUniforms },
     vertex: {
-      common: `${WIND_CODE}\nattribute vec4 place;\nattribute vec4 tint;\nflat varying vec3 vTint;\nflat varying float vShow;`,
+      common: `${WIND_CODE}\nuniform vec3 SUN;\nuniform float shadowPower;\nattribute vec4 place;\nattribute vec4 tint;\nflat varying vec3 vTint;\nflat varying float vShow;`,
       begin_vertex: `float away = distance(cameraPosition.xz, (modelMatrix * vec4(place.xyz, 1.0)).xz);
 vShow = ${showCode(name, reach)};
 float size = vShow > 0.0 ? 0.65 + 0.7 * place.w : 0.0;
-vec2 far = (vec2(${slant}) * ${toGlsl(height)} + windPush(place.xz, place.w) * ${toGlsl(WIND.sway)}) * size;
+vec2 far = (-SUN.xz / SUN.y * ${toGlsl(height)} + windPush(place.xz, place.w) * ${toGlsl(WIND.sway)}) * size;
 vec2 side = normalize(vec2(-far.y, far.x) + vec2(0.00001, 0.0)) * ${toGlsl(width / 2)} * ${widthCode(name)};
 transformed = place.xyz + vec3(0.0, 0.06, 0.0);
 transformed.xz += side * position.x + far * position.y;
-vTint = tint.rgb * ${toGlsl(GRASS.groundShade * light)};`,
+vTint = tint.rgb * ${toGlsl(GRASS.groundShade)} * mix(1.0, ${toGlsl(light)}, shadowPower);`,
     },
     fragment: { common: `${DITHER_CODE}\nflat varying vec3 vTint;\nflat varying float vShow;`, color_fragment: `${DITHER_AWAY}\ndiffuseColor.rgb *= vTint;` },
   });
@@ -106,7 +106,7 @@ vTint = tint.rgb * ${toGlsl(GRASS.brightness)} * (0.76 + up * (0.42 + 0.2 * frac
 
 /** @returns {Kind} */
 function createRockKind() {
-  const { radius, density, size, most, grey, brown } = ROCKS;
+  const { radius, density, onBanks, size, most, grey, brown } = ROCKS;
   const color = (/** @type {number[]} */ value) => `vec3(${toLinear(value).map(toGlsl)})`;
   const material = makeSolid(new THREE.MeshLambertMaterial(), 'rock', {
     vertex: {
@@ -134,7 +134,14 @@ vTint = mix(stone, tint.rgb * 0.72, 0.6 * (1.0 - tint.a)) * (0.8 + 0.4 * fract(p
     },
     fragment: { common: 'flat varying vec3 vTint;', color_fragment: 'diffuseColor.rgb *= min(vTint, vec3(1.0));' },
   });
-  return { shape: CUBE, material, most, radius, nearest: 0, highestEye: radius * 0.7, sink: 0, density: () => density };
+  return {
+    shape: CUBE, material, most, radius, nearest: 0, highestEye: radius * 0.7, sink: 0,
+    // The river leaves many more of them on its wet banks and in the shallows.
+    density({ tile, own }) {
+      const above = aboveWater(tile.mesh.geometry.attributes.wet?.array[own] ?? 0);
+      return density + (onBanks - density) * clamp(1 - Math.abs(above - 0.1) / 1.6, 0, 1);
+    },
+  };
 }
 
 /** Everything that lies or grows on the ground near the camera. */

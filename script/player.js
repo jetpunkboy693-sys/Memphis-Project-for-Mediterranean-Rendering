@@ -1,7 +1,7 @@
 // Player: input and movement. Fly around, walk on the ground, or switch physics on (see playerPhysics.js).
 import * as THREE from 'three';
-import { CHUNK } from './config.js';
-import { createPlayerPhysics } from './playerPhysics.js';
+import { CHUNK, PHYSICS } from './config.js';
+import { createPlayerPhysics, pushOut } from './playerPhysics.js';
 import { clamp, lerp } from './shorthands.js';
 
 // Metres, and metres per second. The player is a person of about 2 m, so the land feels as big as it is.
@@ -17,13 +17,22 @@ const LOOK_SPEED = 0.0022;
 /**
  * @param {HTMLElement} canvas
  * @param {ReturnType<typeof import('./worldOrigin.js').createWorldOrigin>} origin
- * @param {(x: number, z: number) => import('./playerPhysics.js').Ground | null} getGround local position in; null while that land is loading
+ * @param {(x: number, z: number) => import('./playerPhysics.js').Ground & { grass?: number } | null} getLand local position in; null while that land is loading
+ * @param {(x: number, z: number) => number | null} getWater height of the water there
+ * @param {(x: number, z: number) => import('./playerPhysics.js').Solid[]} getSolids trunks there
  */
-export function createPlayer(canvas, origin, getGround) {
+export function createPlayer(canvas, origin, getLand, getWater, getSolids) {
+  /** What carries the player: land, or deep water, in which they float. @param {number} x @param {number} z */
+  function getGround(x, z) {
+    const land = getLand(x, z);
+    const float = (getWater(x, z) ?? -Infinity) - PHYSICS.swimAt;
+    return land && land.height < float ? { height: float, slopeX: 0, slopeZ: 0 } : land;
+  }
+
   const keys = new Set();
-  const physics = createPlayerPhysics(getGround);
-  /** position is where the eyes are. velocity and isOnGround only count while physics is on. */
-  const player = { position: new THREE.Vector3(), yaw: 0, pitch: -0.12, walking: false, physics: false, velocity: physics.velocity, isOnGround: physics.isOnGround, update, goTo, setPhysics };
+  const physics = createPlayerPhysics(getGround, getSolids);
+  /** position is where the eyes are. pace: metres per second that the player moves over the ground. velocity and isOnGround only count while physics is on. */
+  const player = { position: new THREE.Vector3(), yaw: 0, pitch: -0.12, walking: false, physics: false, velocity: physics.velocity, isOnGround: physics.isOnGround, update, goTo, setPhysics, getUnder, pace: 0 };
   origin.trackObject(player);
 
   // --- Input ---
@@ -52,6 +61,15 @@ export function createPlayer(canvas, origin, getGround) {
     physics.reset();
   }
 
+  /** What is under the player. depth: metres of water over the ground, below 0 on dry land. */
+  function getUnder() {
+    const { x, z } = player.position;
+    const land = getLand(x, z);
+    if (!land) return null;
+    const feet = player.position.y - EYE_HEIGHT;
+    return { grass: land.grass ?? 0, depth: (getWater(x, z) ?? -Infinity) - land.height, above: feet - land.height, feet };
+  }
+
   /** Share of the walking speed that is left when going uphill. @param {number} climb metres up per metre ahead */
   const slowUphill = (climb) => Math.max(SLOWEST_CLIMB, Math.exp(-CLIMB_EFFORT * Math.max(0, climb)));
 
@@ -64,6 +82,8 @@ export function createPlayer(canvas, origin, getGround) {
     if (onFoot) step.applyAxisAngle(THREE.Object3D.DEFAULT_UP, player.yaw);
     else step.applyEuler(look.set(player.pitch, player.yaw, 0)).add({ x: 0, y: axis('KeyE', 'KeyQ'), z: 0 });
     if (step.lengthSq() > 1) step.normalize();
+    if (onFoot) speed *= lerp(1, PHYSICS.wading, clamp((getUnder()?.depth ?? 0) / PHYSICS.swimAt, 0, 1));
+    player.pace = step.lengthSq() ? speed : 0;
     if (player.physics) {
       const under = getGround(player.position.x, player.position.z);
       if (under && physics.isOnGround()) speed *= slowUphill(step.x * under.slopeX + step.z * under.slopeZ);
@@ -79,6 +99,11 @@ export function createPlayer(canvas, origin, getGround) {
       if (here && ahead) speed *= slowUphill(ahead.height - here.height);
     }
     player.position.addScaledVector(step, speed * seconds);
+    if (player.walking) {
+      player.position.y -= EYE_HEIGHT;
+      pushOut(player.position, getSolids(player.position.x, player.position.z));
+      player.position.y += EYE_HEIGHT;
+    }
 
     const ground = getGround(player.position.x, player.position.z);
     if (!ground) return; // that chunk is still loading

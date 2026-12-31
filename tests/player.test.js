@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { FOG, PHYSICS } from '../script/config.js';
 import { mixFog } from '../script/atmosphere.js';
+import { lightAt } from '../script/light.js';
+import { LOOP_NAMES, makeSound, SAMPLE_RATE, STEP_NAMES } from '../script/sounds.js';
 import { createPlayerPhysics, isTooSteep } from '../script/playerPhysics.js';
 
 const STILL = { x: 0, z: 0 };
@@ -79,4 +81,43 @@ test('each region can have its own haze, blended at its edge', () => {
   assert.deepEqual(mixFog(2000, 0, fog), FOG.base);
   const [red] = mixFog(1500, 0, fog).color;
   assert.ok(Math.abs(red - FOG.base.color[0] / 2) < 1);
+});
+
+test('nobody walks through a trunk, but everybody gets around it', () => {
+  const trunk = { x: 0, z: 0.05, radius: 0.4, top: 9 };
+  const physics = createPlayerPhysics(() => ({ height: 0, slopeX: 0, slopeZ: 0 }), () => [trunk]);
+  const feet = { x: -4, y: 0, z: 0 };
+  let closest = Infinity;
+  for (let i = 0; i < 400; i++) {
+    physics.update(feet, { x: 2.5, z: 0 }, false, 1 / 60);
+    closest = Math.min(closest, Math.hypot(feet.x - trunk.x, feet.z - trunk.z));
+  }
+  assert.ok(closest > trunk.radius + PHYSICS.body - 1e-6, `came as close as ${closest} m`);
+  assert.ok(feet.x > 1, `got stuck at ${feet.x}`);
+});
+
+test('light changes softly through the day, and there is always some', () => {
+  let last = lightAt(0);
+  for (let hour = 0.05; hour <= 24; hour += 0.05) {
+    const now = lightAt(hour);
+    assert.ok(now.aroundStrength > 0.7 && now.place[1] >= 0);
+    assert.ok(Math.abs(now.sunStrength - last.sunStrength) < 0.3, `jumps at ${hour}`);
+    now.sky.forEach((channel, i) => assert.ok(Math.abs(channel - last.sky[i]) < 12, `the sky jumps at ${hour}`));
+    last = now;
+  }
+  assert.ok(lightAt(12).day === 1 && lightAt(0).night === 1 && lightAt(8).place[0] > 0 && lightAt(16).place[0] < 0, 'the sun goes from east to west');
+});
+
+test('sounds have no clicks, never clip, and loops close', () => {
+  for (const name of STEP_NAMES) {
+    const sound = makeSound('step', name, 2);
+    assert.ok(sound.every((value) => Math.abs(value) <= 0.95) && Math.abs(sound[0]) < 0.02 && Math.abs(sound[sound.length - 1]) < 0.01, name);
+  }
+  for (const name of LOOP_NAMES) {
+    const sound = makeSound('loop', name, 1);
+    assert.ok(sound.length > SAMPLE_RATE * 7 && sound.every((value) => Math.abs(value) < 1), name);
+    const steps = sound.map((value, i) => Math.abs(value - sound[(i + 1) % sound.length]));
+    const largest = steps.subarray(0, -1).reduce((most, step) => Math.max(most, step), 0);
+    assert.ok(steps[steps.length - 1] <= largest, `${name} clicks where it starts over`);
+  }
 });
