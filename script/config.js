@@ -119,7 +119,6 @@ export const GREEN = {
   contrast: 2.1, // more makes the patches differ more, so single ones lie deeper in the fields
   soft: [-6, 12], // each patch changes from sand to green over this
   ragged: [{ scale: 230, amount: 60 }, { scale: 60, amount: 22 }], // and the border itself winds by this much
-  blobs: 320, // blobs of plants get smaller over this distance, down to a single tree at the border
   colors: { field: [127, 150, 83], desert: [219, 192, 144] }, // of the ground on both sides
 };
 
@@ -136,7 +135,7 @@ export const ROCKS = {
 
 export const WIND = { direction: [0.8, 0.6], sway: 0.16 }; // sway: metres that a tip of grass moves
 
-// Plants. Every kind is a list of attributes: plants.js makes a trunk and leaves from them, flora.js decides where they grow. Colours are 0-255.
+// Plants. Every kind is a list of attributes: plants.js makes a trunk and leaves from them, flora.js grows them where plants.bin says. Colours are 0-255.
 // room: metres around one that others stay out of. solid: metres around its middle that nobody can walk through.
 // simpleFrom: distance at which a plant of few triangles takes over. hiddenFrom: distance at which it is no longer drawn.
 // size, slim: every single plant lies somewhere in these ranges. slim: below 1 is wide, above 1 is narrow.
@@ -144,61 +143,62 @@ export const WIND = { direction: [0.8, 0.6], sway: 0.16 }; // sway: metres that 
 //   forks: branches, that start at forkAt (a share of the height) and end `reach` metres away from the middle.
 // crown: how the leaves grow on every branch; see CROWNS in plants.js. leaf: [how fat one is, 0-1, how many per metre].
 // shadow: what its shadow is worked out from: palm, tree or shrub.
-// grows: blobs of plants. There can be one per square of `spacing` metres, with this chance, of this radius, and `density` plants per square metre.
-//   above: metres above the water. grass: how green the land is, 0-1. near: metres from the river over which they get rare. far: the share left far away.
+// id: 16 bits, which stand for this plant in plants.bin and cities.bin, so they may never change. The first 4 say what it is: 1 palm, 2 tree, 3 shrub, 4 reed, 5 floating.
+//   The other 12 are its number among those.
+// above: metres above the water at which it can live. Where it grows is drawn by hand: see assets/plants/source.
 export const FLORA_SEED = 3;
 /** @typedef {{ height: number, radius: number[], lean?: number, rows?: number, stripe?: number, forks?: number, forkAt?: number, reach?: number, sides?: number, color: number[] }} Trunk */
 /** @typedef {{ kind: 'fronds' | 'fans' | 'cards' | 'reeds' | 'pads', count: number, long: number, wide: number, radius?: number, flat?: number, rise?: number, leaf: number[],
  *   color: number[], bloom?: { color: number[], share: number, size: number } }} Crown */
-/** @typedef {{ name: string, room: number, solid: number, simpleFrom: number, hiddenFrom: number, size: number[], slim: number[], floats?: boolean, trunk?: Trunk, crown: Crown,
- *   shadow?: 'palm' | 'tree' | 'shrub', grows: { spacing: number, chance: number, radius: number[], density: number, above: number[], grass: number[], near: number, far: number } }} Plant */
+/** @typedef {{ name: string, id: number, room: number, solid: number, simpleFrom: number, hiddenFrom: number, size: number[], slim: number[], floats?: boolean, trunk?: Trunk, crown: Crown,
+ *   shadow?: 'palm' | 'tree' | 'shrub', above: number[] }} Plant */
 /** @type {Plant[]} */
 export const PLANTS = [
-  { name: 'date palm', room: 2.2, solid: 0.32, simpleFrom: 60, hiddenFrom: 1900, size: [0.7, 1.25], slim: [0.9, 1.2],
+  { name: 'date palm', id: 0b0001_000000000001, room: 2.2, solid: 0.32, simpleFrom: 60, hiddenFrom: 1900, size: [0.7, 1.25], slim: [0.9, 1.2],
     trunk: { height: 9, radius: [0.3, 0.19], lean: 0.8, rows: 3.2, stripe: 1, color: [168, 134, 98] },
     crown: { kind: 'fronds', count: 19, long: 3.6, wide: 0.62, rise: 1.25, leaf: [0.62, 7], color: [122, 150, 78], bloom: { color: [176, 104, 52], share: 0.16, size: 0.19 } },
-    shadow: 'palm', grows: { spacing: 200, chance: 0.55, radius: [18, 75], density: 0.014, above: [1, 99], grass: [0.3, 1], near: 550, far: 0.3 } },
-  { name: 'doum palm', room: 2.6, solid: 0.3, simpleFrom: 60, hiddenFrom: 1700, size: [0.75, 1.2], slim: [0.9, 1.15],
+    shadow: 'palm', above: [1, 99] },
+  { name: 'doum palm', id: 0b0001_000000000010, room: 2.6, solid: 0.3, simpleFrom: 60, hiddenFrom: 1700, size: [0.75, 1.2], slim: [0.9, 1.15],
     trunk: { height: 7.5, radius: [0.27, 0.13], lean: 0.3, rows: 5, stripe: 0.45, forks: 4, forkAt: 0.42, reach: 1.9, color: [138, 114, 92] },
     crown: { kind: 'fans', count: 9, long: 1.35, wide: 1.1, rise: 0.9, leaf: [0.7, 9], color: [126, 150, 96], bloom: { color: [150, 92, 50], share: 0.25, size: 0.13 } },
-    shadow: 'tree', grows: { spacing: 420, chance: 0.6, radius: [14, 45], density: 0.009, above: [1.5, 99], grass: [0.12, 1], near: 750, far: 0.25 } },
-  { name: 'Nile acacia', room: 3.2, solid: 0.3, simpleFrom: 60, hiddenFrom: 1500, size: [0.7, 1.3], slim: [0.75, 1.05],
+    shadow: 'tree', above: [1.5, 99] },
+  { name: 'Nile acacia', id: 0b0010_000000000001, room: 3.2, solid: 0.3, simpleFrom: 60, hiddenFrom: 1500, size: [0.7, 1.3], slim: [0.75, 1.05],
     trunk: { height: 6, radius: [0.26, 0.07], lean: 0.5, rows: 1.5, stripe: 0.25, forks: 6, forkAt: 0.35, reach: 2.6, color: [98, 76, 60] },
     crown: { kind: 'cards', count: 15, long: 1.35, wide: 0.6, radius: 1.35, flat: 0.45, rise: 0.25, leaf: [0.5, 11], color: [118, 142, 78], bloom: { color: [226, 184, 62], share: 0.3, size: 0.08 } },
-    shadow: 'tree', grows: { spacing: 220, chance: 0.6, radius: [20, 70], density: 0.0045, above: [0.8, 99], grass: [0, 1], near: 450, far: 0.05 } },
-  { name: 'sycamore fig', room: 5.5, solid: 0.62, simpleFrom: 70, hiddenFrom: 1700, size: [0.8, 1.3], slim: [0.8, 1],
+    shadow: 'tree', above: [0.8, 99] },
+  { name: 'sycamore fig', id: 0b0010_000000000010, room: 5.5, solid: 0.62, simpleFrom: 70, hiddenFrom: 1700, size: [0.8, 1.3], slim: [0.8, 1],
     trunk: { height: 7.5, radius: [0.6, 0.16], lean: 0.2, rows: 0.8, stripe: 0.15, forks: 7, forkAt: 0.28, reach: 3.2, color: [178, 152, 116] },
     crown: { kind: 'cards', count: 17, long: 1.7, wide: 0.95, radius: 1.95, flat: 0.75, rise: 0.1, leaf: [0.95, 3.6], color: [94, 128, 66], bloom: { color: [196, 116, 76], share: 0.3, size: 0.1 } },
-    shadow: 'tree', grows: { spacing: 380, chance: 0.6, radius: [8, 40], density: 0.0024, above: [1.5, 99], grass: [0.35, 1], near: 450, far: 0.2 } },
-  { name: 'olive', room: 3, solid: 0.34, simpleFrom: 55, hiddenFrom: 1200, size: [0.75, 1.2], slim: [0.85, 1.1], // rare
+    shadow: 'tree', above: [1.5, 99] },
+  { name: 'olive', id: 0b0010_000000000011, room: 3, solid: 0.34, simpleFrom: 55, hiddenFrom: 1200, size: [0.75, 1.2], slim: [0.85, 1.1], // rare
     trunk: { height: 3.7, radius: [0.34, 0.09], lean: 0.5, rows: 1.2, stripe: 0.4, forks: 5, forkAt: 0.3, reach: 1.3, color: [132, 118, 100] },
     crown: { kind: 'cards', count: 15, long: 1.05, wide: 0.42, radius: 1.05, flat: 0.8, rise: 0.35, leaf: [0.55, 7], color: [142, 156, 118], bloom: { color: [74, 72, 56], share: 0.25, size: 0.05 } },
-    shadow: 'tree', grows: { spacing: 900, chance: 0.4, radius: [10, 26], density: 0.009, above: [2, 99], grass: [0.3, 1], near: 1250, far: 0.3 } },
-  { name: 'Egyptian willow', room: 3, solid: 0.32, simpleFrom: 60, hiddenFrom: 1400, size: [0.75, 1.25], slim: [0.85, 1.1],
+    shadow: 'tree', above: [2, 99] },
+  { name: 'Egyptian willow', id: 0b0010_000000000100, room: 3, solid: 0.32, simpleFrom: 60, hiddenFrom: 1400, size: [0.75, 1.25], slim: [0.85, 1.1],
     trunk: { height: 6, radius: [0.32, 0.08], lean: 0.6, rows: 1.2, stripe: 0.3, forks: 5, forkAt: 0.4, reach: 1.7, color: [118, 100, 78] },
     crown: { kind: 'cards', count: 17, long: 2.3, wide: 0.45, radius: 1.35, flat: 0.6, rise: -1.5, leaf: [0.42, 6], color: [138, 162, 88] },
-    shadow: 'tree', grows: { spacing: 170, chance: 0.75, radius: [12, 40], density: 0.0065, above: [0.35, 3.6], grass: [0, 1], near: 200, far: 0 } },
-  { name: 'tamarisk', room: 2, solid: 0.42, simpleFrom: 55, hiddenFrom: 800, size: [0.7, 1.3], slim: [0.85, 1.2],
+    shadow: 'tree', above: [0.35, 3.6] },
+  { name: 'tamarisk', id: 0b0011_000000000001, room: 2, solid: 0.42, simpleFrom: 55, hiddenFrom: 800, size: [0.7, 1.3], slim: [0.85, 1.2],
     trunk: { height: 1.5, radius: [0.16, 0.05], forks: 5, forkAt: 0.12, reach: 0.7, sides: 3, color: [122, 94, 72] },
     crown: { kind: 'cards', count: 15, long: 1.75, wide: 0.4, radius: 0.75, flat: 0.8, rise: 1.6, leaf: [0.5, 12], color: [134, 152, 106], bloom: { color: [196, 150, 146], share: 0.35, size: 0.1 } },
-    shadow: 'shrub', grows: { spacing: 210, chance: 0.6, radius: [14, 60], density: 0.006, above: [0.5, 99], grass: [0, 0.75], near: 400, far: 0.07 } },
-  { name: 'henna', room: 1.1, solid: 0, simpleFrom: 45, hiddenFrom: 420, size: [0.7, 1.25], slim: [0.8, 1.1],
+    shadow: 'shrub', above: [0.5, 99] },
+  { name: 'henna', id: 0b0011_000000000010, room: 1.1, solid: 0, simpleFrom: 45, hiddenFrom: 420, size: [0.7, 1.25], slim: [0.8, 1.1],
     trunk: { height: 0.8, radius: [0.07, 0.03], forks: 3, forkAt: 0.1, reach: 0.4, sides: 3, color: [140, 116, 90] },
     crown: { kind: 'cards', count: 12, long: 1, wide: 0.32, radius: 0.55, flat: 0.9, rise: 0.9, leaf: [0.7, 6.5], color: [112, 144, 70], bloom: { color: [232, 214, 176], share: 0.5, size: 0.11 } },
-    shadow: 'shrub', grows: { spacing: 240, chance: 0.6, radius: [8, 26], density: 0.03, above: [1.2, 99], grass: [0.3, 1], near: 450, far: 0.2 } },
-  { name: 'white broom', room: 1.4, solid: 0, simpleFrom: 45, hiddenFrom: 500, size: [0.7, 1.4], slim: [0.75, 1.05], // the one that likes the desert
+    shadow: 'shrub', above: [1.2, 99] },
+  { name: 'white broom', id: 0b0011_000000000011, room: 1.4, solid: 0, simpleFrom: 45, hiddenFrom: 500, size: [0.7, 1.4], slim: [0.75, 1.05], // the one that likes the desert
     trunk: { height: 0.5, radius: [0.09, 0.03], forks: 4, forkAt: 0.1, reach: 0.35, sides: 3, color: [150, 130, 102] },
     crown: { kind: 'cards', count: 9, long: 1.6, wide: 0.22, radius: 0.4, flat: 0.8, rise: 1.9, leaf: [0.22, 5], color: [150, 160, 116], bloom: { color: [240, 234, 222], share: 0.8, size: 0.1 } },
-    shadow: 'shrub', grows: { spacing: 330, chance: 0.4, radius: [20, 80], density: 0.0022, above: [3, 999], grass: [0, 0.06], near: 2500, far: 0.35 } },
-  { name: 'bush', room: 0.8, solid: 0, simpleFrom: 40, hiddenFrom: 320, size: [0.6, 1.3], slim: [0.7, 1.1],
+    shadow: 'shrub', above: [3, 999] },
+  { name: 'bush', id: 0b0011_000000000100, room: 0.8, solid: 0, simpleFrom: 40, hiddenFrom: 320, size: [0.6, 1.3], slim: [0.7, 1.1],
     crown: { kind: 'cards', count: 26, long: 0.85, wide: 0.26, radius: 0.45, flat: 0.5, rise: 1.1, leaf: [0.6, 8], color: [116, 138, 78], bloom: { color: [214, 200, 110], share: 0.12, size: 0.06 } },
-    shadow: 'shrub', grows: { spacing: 120, chance: 0.6, radius: [10, 40], density: 0.011, above: [0.5, 99], grass: [0.1, 1], near: 350, far: 0.2 } },
-  { name: 'papyrus', room: 0.75, solid: 0, simpleFrom: 45, hiddenFrom: 600, size: [0.75, 1.25], slim: [0.9, 1.2],
+    shadow: 'shrub', above: [0.5, 99] },
+  { name: 'papyrus', id: 0b0100_000000000001, room: 0.75, solid: 0, simpleFrom: 45, hiddenFrom: 600, size: [0.75, 1.25], slim: [0.9, 1.2],
     crown: { kind: 'reeds', count: 12, long: 2.9, wide: 0.27, radius: 0.8, leaf: [0.24, 14], color: [104, 136, 70] },
-    shadow: 'shrub', grows: { spacing: 95, chance: 0.75, radius: [9, 30], density: 0.085, above: [-1.1, 0.35], grass: [0, 1], near: 450, far: 0 } },
-  { name: 'Egyptian lotus', room: 0.9, solid: 0, simpleFrom: 40, hiddenFrom: 380, size: [0.7, 1.3], slim: [1, 1], floats: true,
+    shadow: 'shrub', above: [-1.1, 0.35] },
+  { name: 'Egyptian lotus', id: 0b0101_000000000001, room: 0.9, solid: 0, simpleFrom: 40, hiddenFrom: 380, size: [0.7, 1.3], slim: [1, 1], floats: true,
     crown: { kind: 'pads', count: 8, long: 0.36, wide: 0.36, radius: 1.15, leaf: [0, 0], color: [92, 138, 76], bloom: { color: [236, 238, 246], share: 0.3, size: 0.24 } },
-    grows: { spacing: 110, chance: 0.6, radius: [8, 24], density: 0.09, above: [-2.4, -0.45], grass: [0, 1], near: 450, far: 0 } },
+    above: [-2.4, -0.45] },
 ];
 export const PLANT_SWAY = { bend: 0.55, tremble: 0.06 }; // metres that the tips move in a gust, and how much they tremble by themselves
 

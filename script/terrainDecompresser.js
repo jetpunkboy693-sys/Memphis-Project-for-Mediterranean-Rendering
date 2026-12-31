@@ -67,7 +67,7 @@ export const BIOME_MARGIN = 512; // metres that a region knows of the outlines a
 /** @typedef {import('./bitPacker.js').NumberCoder} NumberCoder */
 
 /** Every kind of number in the file. The packer learns each kind apart. Only the order matters, and it may not change. */
-const FIELD = Object.fromEntries([
+export const FIELD = Object.fromEntries([
   'plain', 'biome', 'ringSize', 'across', 'edgeHeight', 'texture', 'directory',
   'count', 'head', 'size', 'levelHeight', 'height', 'ringX', 'ringZ', 'startX', 'startZ',
   'firstX', 'firstZ', 'firstIsNorth', 'turnFree', 'turnLevel', 'strideFree', 'strideLevel',
@@ -75,7 +75,7 @@ const FIELD = Object.fromEntries([
 ].map((name, number) => [name, number]));
 
 /** Packs or unpacks a list. @template T @param {NumberCoder} coder @param {T[] | undefined} list @param {(item: T | undefined, i: number) => T} codeItem */
-function codeList(coder, list, codeItem) {
+export function codeList(coder, list, codeItem) {
   const count = coder.codeNumber(list?.length ?? 0, FIELD.count);
   return Array.from({ length: count }, (_, i) => codeItem(list?.[i], i));
 }
@@ -169,7 +169,7 @@ const USUAL_STEP = 320; // metres between points, as the tracer spaces them. Onl
  * @param {NumberCoder} coder @param {number[]} xs @param {number[]} zs they hold the first point; the others are added
  * @param {number} size @param {boolean} isLevel @param {number} grid @param {{ xs: number[], zs: number[] }} [entry]
  */
-function codeSteps({ codeNumber }, xs, zs, size, isLevel, grid, entry) {
+export function codeSteps({ codeNumber }, xs, zs, size, isLevel, grid, entry) {
   let lengthSq = (USUAL_STEP / grid) ** 2; // average so far
   let steps = 0;
   let bend = 0;

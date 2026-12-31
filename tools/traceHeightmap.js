@@ -46,14 +46,14 @@ const NILE = { lowest: 12.5, highest: 19, spacing: 480, clearance: 60, margin: 9
 /** See slideNile. eastBank: metres of green land that stay between the river's middle and the eastern desert. west, east: metres around the river's middle that move as one.
  * stretched: how far to the west the fields are stretched. */
 const SLIDE = { eastBank: 800, west: 900, east: 500, stretched: 4000 };
-/** Lines that run along the banks. away: metres from the water, below 0 is in it. rise: metres above the water. most: the land may be lower than that.
+/** Lines that run along the banks. name: for the tools that draw plants beside them. away: metres from the water, below 0 is in it. rise: metres above the water. most: the land may be lower than that.
  * Small islands lie inside the shore line only, so that one is a bit above the water. shortest: rings smaller than this are dropped. */
 const BANKS = [
   { away: -90, rise: -4.5, shortest: 500 },
   { away: -35, rise: -2, shortest: 400 },
-  { away: -14, rise: -2, shortest: 200 }, // keeps narrow channels open, or islands would grow onto the land
-  { away: 8, rise: 0.3, shortest: 260 },
-  { away: 42, rise: 1.5, shortest: 260 },
+  { name: 'shallows', away: -14, rise: -2, shortest: 200 }, // keeps narrow channels open, or islands would grow onto the land
+  { name: 'shore', away: 8, rise: 0.3, shortest: 260 },
+  { name: 'bank', away: 42, rise: 1.5, shortest: 260 },
 ];
 
 const SOURCE_STYLES = {
@@ -476,7 +476,7 @@ function spacePoints({ spots, closed }, shortest = SHORTEST_LINE) {
 // CHECKING
 // ============================================================================
 
-/** @typedef {{ grid: number, closed?: boolean, points: number[][] }} Chain */
+/** @typedef {{ name?: string, grid: number, closed?: boolean, points: number[][] }} Chain */
 
 /** How much the land is stretched at a height. @param {number} height */
 const stretchAt = (height) => /** @type {number[]} */ (DESERT.findLast(([from]) => height >= from) ?? DESERT[0])[1];
@@ -598,9 +598,9 @@ async function run() {
     return readSheet(sheet, column, row);
   };
 
-  const banks = BANKS.flatMap(({ away: distance, rise, shortest }) => traceLevel(away, distance)
+  const banks = BANKS.flatMap(({ name, away: distance, rise, shortest }) => traceLevel(away, distance)
     .flatMap((line) => spacePoints(line, shortest))
-    .map((line) => toChain(line, (spot) => readRiver(nile, spot.z).level + rise)));
+    .map((line) => ({ ...(name && { name }), ...toChain(line, (spot) => readRiver(nile, spot.z).level + rise) })));
   const lines = LEVELS.flatMap((level) => traceLevel(land, level)
     .flatMap((line) => keepParts(line, (spot) => read(away, spot) > NILE.clearance))
     .flatMap((line) => spacePoints(line))

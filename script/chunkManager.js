@@ -357,10 +357,10 @@ function createShapeParts(solidLooks, waterLooks, fader) {
 /**
  * @param {THREE.Scene} scene
  * @param {ReturnType<typeof import('./worldOrigin.js').createWorldOrigin>} origin
- * @param {Uint8Array} terrainFile
+ * @param {{ terrain: Uint8Array, plants: Uint8Array }} files
  * @param {(message: string) => void} onError called when land cannot be built
  */
-export function createChunkManager(scene, origin, terrainFile, onError) {
+export function createChunkManager(scene, origin, files, onError) {
   /** @type {Map<string, Chunk>} */
   const chunks = new Map();
   const groundLooks = createLooks(createGroundMaterial);
@@ -382,7 +382,7 @@ export function createChunkManager(scene, origin, terrainFile, onError) {
   let version = 0; // goes up whenever other land appears
   let player = { x: 0, y: 0, z: 0 }; // local position, as of the last frame
   const worker = new Worker(new URL('./chunkWorker.js', import.meta.url), { type: 'module' });
-  worker.postMessage({ type: 'load', file: terrainFile });
+  worker.postMessage({ type: 'load', file: files.terrain, plantFile: files.plants });
   worker.onerror = (event) => onError(`The chunk worker stopped: ${event.message}`);
   worker.onmessage = ({ data }) => {
     const chunk = job;

@@ -1,6 +1,7 @@
 // Main: loads the terrain, connects the parts and runs the game loop.
 import * as THREE from 'three';
 import modelUrl from '../assets/models/player.model?url';
+import plantsUrl from '../assets/plants/plants.bin?url';
 import terrainUrl from '../assets/terrain/terrain.bin?url';
 import { createAtmosphere } from './atmosphere.js';
 import { HEAT, PLACES, VIEW } from './config.js';
@@ -21,7 +22,7 @@ const MAX_FRAME_TIME = 0.1; // seconds; stops huge jumps after a pause
 
 async function startGame() {
   // --- Files ---
-  const [terrainFile, modelFile] = await Promise.all([terrainUrl, modelUrl].map(async (url) => {
+  const [terrainFile, modelFile, plantFile] = await Promise.all([terrainUrl, modelUrl, plantsUrl].map(async (url) => {
     const response = await fetch(url);
     if (!response.ok) throw new Error(`${url} did not load (${response.status})`);
     return response.arrayBuffer();
@@ -38,7 +39,7 @@ async function startGame() {
   const renderer = createRenderer(canvas, camera, () => crt.fit());
   const heat = createHeat(renderer);
   const origin = createWorldOrigin();
-  const chunkManager = createChunkManager(scene, origin, new Uint8Array(terrainFile), showError);
+  const chunkManager = createChunkManager(scene, origin, { terrain: new Uint8Array(terrainFile), plants: new Uint8Array(plantFile) }, showError);
   const plants = createPlants(scene, origin, chunkManager);
   const player = createPlayer(canvas, origin, chunkManager.getGround, chunkManager.getWater, plants.getSolids);
   const playerCamera = createPlayerCamera(scene, camera, player, chunkManager.getGround, modelFile);

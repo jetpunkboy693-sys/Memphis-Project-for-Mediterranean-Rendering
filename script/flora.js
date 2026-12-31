@@ -1,9 +1,12 @@
-// Flora: decides where plants grow. They stand in blobs: loose groups of one kind, whose place, size and number follow from the
-// place in the world, so nothing is stored. It runs in the background worker, together with the rest of a chunk.
+// Flora: grows single plants along the lines and inside the shapes of plants.bin. Every kind has its own loose grid over the whole world, with room
+// for one plant in each square; the drawing decides which of them really stand there. So nothing about a single plant is stored, and
+// neighbouring chunks always agree. It runs in the background worker, together with the rest of a chunk.
 // What the plants look like is made in plants.js.
-import { CHUNK, FLORA_SEED, GREEN, PLANTS } from './config.js';
-import { aboveWater, readTileGround, TILE_SIZE } from './proceduralGenerator.js';
-import { clamp, createRandom, lerp } from './shorthands.js';
+import { cutRing } from './biomes.js';
+import { CHUNK, FLORA_SEED, PLANTS } from './config.js';
+import { PER_HECTARE } from './plantDecompresser.js';
+import { aboveWater, readTileGround, TILE_SIZE, valueNoise } from './proceduralGenerator.js';
+import { clamp, createRandom, lerp, smooth } from './shorthands.js';
 
 /** Numbers stored for each plant: x, y, z in its chunk, which of PLANTS it is, its turn, its size, and how slim it is. */
 export const PLANT_NUMBERS = 7;
@@ -11,28 +14,97 @@ export const PLANT_NUMBERS = 7;
 export const CELL_SIZE = 128;
 export const CELLS = CHUNK.size / CELL_SIZE;
 
-const FURTHEST = 2000; // metres; past this it makes no difference how far the river is
-const SMALLEST = 5; // metres; the smallest blob still has room for one or two trees
-const LONELY = 0.3; // share of the single trees that also stand out in the desert
-const FACET = CHUNK.vertexSpacing * 2;
-const FACETS_ACROSS = CHUNK.size / FACET + 1;
 const STEEPEST = 0.6; // metres up per metre; nothing roots on steeper ground
+const EDGE = 18; // metres over which an area gets thinner towards its edge
+const CLUMP_SIZE = 38; // metres
 
-/** @param {import('./proceduralGenerator.js').Shape[]} sheets rivers */
-const createRiverRuler = (sheets) => {
-  const spots = sheets.flatMap(({ style, parts }) => parts.map(({ x, z, stations }) => ({ x, z, half: style.edges[style.edges.length - 1][0] * stations[0].width })));
-  return (/** @type {number} */ x, /** @type {number} */ z) => {
-    let best = FURTHEST;
-    for (const spot of spots) best = Math.min(best, Math.hypot(x - spot.x, z - spot.z) - spot.half);
-    return Math.max(0, best);
+/** Which of PLANTS a 16-bit number stands for. */
+export const KIND_BY_ID = new Map(PLANTS.map(({ id }, kind) => [id, kind]));
+
+// ============================================================================
+// REACH
+// How thickly a line or area is planted at a spot. The chunk is cut into small squares, and each one knows only the pieces of outline near it,
+// so asking is quick however long the line is.
+// ============================================================================
+
+const SQUARE = 16; // metres
+const SQUARES = CHUNK.size / SQUARE;
+const CORNER = SQUARE * Math.SQRT1_2; // from a square's middle to its corner
+
+/** Squared distance from a spot to a piece of a line. @param {number[]} piece ax, az, bx, bz @param {number} x @param {number} z */
+function distToPieceSq([ax, az, bx, bz], x, z) {
+  const [alongX, alongZ] = [bx - ax, bz - az];
+  const t = clamp(((x - ax) * alongX + (z - az) * alongZ) / (alongX * alongX + alongZ * alongZ || 1), 0, 1);
+  return (ax + alongX * t - x) ** 2 + (az + alongZ * t - z) ** 2;
+}
+
+/** Do the lines from p to q and along a piece cross? @param {number[]} piece @param {number} px @param {number} pz @param {number} qx @param {number} qz */
+function crosses([ax, az, bx, bz], px, pz, qx, qz) {
+  const side = (/** @type {number} */ x, /** @type {number} */ z) => (qx - px) * (z - pz) - (qz - pz) * (x - px) > 0;
+  const other = (/** @type {number} */ x, /** @type {number} */ z) => (bx - ax) * (z - az) - (bz - az) * (x - ax) > 0;
+  return side(ax, az) !== side(bx, bz) && other(px, pz) !== other(qx, qz);
+}
+
+/** @param {import('./plantDecompresser.js').FoundPlanting} line @param {number} west @param {number} north of the chunk */
+function measureReach({ rings, isArea, width }, west, north) {
+  const reach = isArea ? EDGE : width / 2;
+  /** Pieces near each square. @type {Map<number, number[][]>} */
+  const near = new Map();
+  /** Where an area's outline crosses the middle of each row of squares. @type {number[][]} */
+  const crossings = Array.from({ length: isArea ? SQUARES : 0 }, () => []);
+  for (const ring of rings) {
+    cutRing(ring, (worldAx, worldAz, worldBx, worldBz) => {
+      const [ax, az, bx, bz] = [worldAx - west, worldAz - north, worldBx - west, worldBz - north];
+      const piece = [ax, az, bx, bz];
+      if (isArea) {
+        const [top, bottom] = [Math.min(az, bz) / SQUARE - 0.5, Math.max(az, bz) / SQUARE - 0.5];
+        for (let row = Math.max(0, Math.ceil(top)); row < Math.min(SQUARES, bottom); row++) crossings[row].push(ax + (((row + 0.5) * SQUARE - az) / (bz - az)) * (bx - ax));
+      }
+      const range = reach + CORNER;
+      const toSquare = (/** @type {number} */ value) => clamp(Math.floor(value / SQUARE), -1, SQUARES);
+      for (let row = Math.max(0, toSquare(Math.min(az, bz) - range)); row <= Math.min(SQUARES - 1, toSquare(Math.max(az, bz) + range)); row++) {
+        for (let column = Math.max(0, toSquare(Math.min(ax, bx) - range)); column <= Math.min(SQUARES - 1, toSquare(Math.max(ax, bx) + range)); column++) {
+          if (distToPieceSq(piece, (column + 0.5) * SQUARE, (row + 0.5) * SQUARE) > range * range) continue;
+          const square = row * SQUARES + column;
+          const list = near.get(square);
+          if (list) list.push(piece);
+          else near.set(square, [piece]);
+        }
+      }
+    }, isArea);
+  }
+  const inside = new Uint8Array(isArea ? SQUARES * SQUARES : 0);
+  crossings.forEach((list, row) => {
+    list.sort((a, b) => a - b);
+    for (let i = 0; i + 1 < list.length; i += 2) {
+      for (let column = Math.max(0, Math.ceil(list[i] / SQUARE - 0.5)); column < Math.min(SQUARES, list[i + 1] / SQUARE - 0.5); column++) inside[row * SQUARES + column] = 1;
+    }
+  });
+
+  return {
+    /** Is anything planted in this square? @param {number} square */
+    touches: (square) => near.has(square) || inside[square] === 1,
+    /** From 0 to 1. @param {number} square the one the spot lies in @param {number} x @param {number} z from the chunk's corner */
+    shareAt(square, x, z) {
+      const pieces = near.get(square);
+      if (!pieces) return inside[square] ? 1 : 0;
+      const away = Math.sqrt(pieces.reduce((best, piece) => Math.min(best, distToPieceSq(piece, x, z)), Infinity));
+      if (!isArea) return Math.max(0, 1 - (away / reach) ** 2); // thickest right on the line
+      const [middleX, middleZ] = [((square % SQUARES) + 0.5) * SQUARE, (Math.floor(square / SQUARES) + 0.5) * SQUARE];
+      const isInside = pieces.reduce((side, piece) => side !== crosses(piece, middleX, middleZ, x, z), inside[square] === 1);
+      return isInside ? Math.min(1, 0.25 + away / reach) : 0;
+    },
   };
-};
+}
 
-/** Grows the plants of one chunk. @param {{ tiles: import('./proceduralGenerator.js').TileShape[], greens: Float32Array }} land greens: metres from the desert at every facet corner @param {import('./proceduralGenerator.js').Shape[]} sheets rivers nearby
+// ============================================================================
+// GROWING
+// ============================================================================
+
+/** Grows the plants of one chunk. @param {import('./proceduralGenerator.js').TileShape[]} tiles @param {import('./plantDecompresser.js').FoundPlanting[]} plantings those that touch the chunk
  * @param {number} chunkX @param {number} chunkZ @returns {{ list: Float32Array, starts: Uint16Array }} starts: where the plants of each cell begin */
-export function growPlants({ tiles, greens }, sheets, chunkX, chunkZ) {
+export function growPlants(tiles, plantings, chunkX, chunkZ) {
   const [west, north] = [(chunkX - 0.5) * CHUNK.size, (chunkZ - 0.5) * CHUNK.size];
-  const distToRiver = createRiverRuler(sheets);
   /** @type {number[][][]} */
   const cells = Array.from({ length: CELLS ** 2 }, () => []);
   /** Plants by square of 8 m, to keep them out of each other's way. @type {Map<number, number[][]>} */
@@ -49,51 +121,50 @@ export function growPlants({ tiles, greens }, sheets, chunkX, chunkZ) {
     return true;
   };
 
-  PLANTS.forEach(({ room, floats, size, slim, grows }, kind) => {
-    const { spacing, chance, radius, density, above, grass, near, far } = grows;
-    const likesDesert = grass[1] < 0.1;
-    // Blobs lie on a loose grid. Those of the squares around the chunk can reach into it.
-    for (let cellZ = Math.floor(north / spacing) - 1; cellZ <= Math.floor((north + CHUNK.size) / spacing) + 1; cellZ++) {
-      for (let cellX = Math.floor(west / spacing) - 1; cellX <= Math.floor((west + CHUNK.size) / spacing) + 1; cellX++) {
-        const random = createRandom(Math.imul(cellX, 73856093) ^ Math.imul(cellZ, 19349663) ^ Math.imul(kind + FLORA_SEED * 31, 83492791));
-        const middleX = (cellX + random()) * spacing;
-        const middleZ = (cellZ + random()) * spacing;
-        const share = far + (1 - far) * Math.exp(-distToRiver(middleX, middleZ) / near); // sparser away from the river
-        if (random() > chance * share) continue;
-        const reach = lerp(radius[0], radius[1], random());
-        const count = Math.max(1, Math.round(Math.PI * reach * reach * density * lerp(0.6, 1, share)));
-        for (let i = 0; i < count; i++) {
-          const angle = random() * Math.PI * 2;
-          const away = i ? reach * random() ** 0.65 : 0; // one in the middle, and thinner towards the edge
-          const [turn, big, thin] = [random() * Math.PI * 2, random(), random()];
-          const x = middleX + Math.cos(angle) * away - west;
-          const z = middleZ + Math.sin(angle) * away - north;
-          if (x < 0 || z < 0 || x >= CHUNK.size || z >= CHUNK.size) continue; // a neighbour's
-          if (!likesDesert) {
-            // Blobs shrink towards the desert, until only the tree in their middle is left. Right at the border those get rare too.
-            const corner = Math.round(z / FACET) * FACETS_ACROSS + Math.round(x / FACET);
-            const green = greens[corner];
-            const left = green <= 0 ? 0 : clamp((green - GREEN.fade) / (GREEN.blobs - GREEN.fade), 0, 1);
-            if (green <= 0 && grass[0] > 0) continue;
-            if (i && away > Math.max(SMALLEST, reach * left)) continue;
-            if (green > 0 ? green < GREEN.fade * thin : big > LONELY) continue;
-          }
-          const [column, row] = [Math.floor(x / TILE_SIZE), Math.floor(z / TILE_SIZE)];
-          const tile = tiles[row * CHUNK.tilesPerSide + column];
-          const { height, slopeX, slopeZ, spot } = readTileGround(tile.positions, tile.finest, x - column * TILE_SIZE, z - row * TILE_SIZE);
-          if (Math.hypot(slopeX, slopeZ) > STEEPEST || (tile.inside && tile.inside[spot] > -4)) continue;
-          const water = tile.wet?.[spot] ? tile.positions[spot * 3 + 1] - aboveWater(tile.wet[spot]) : -Infinity;
-          const rise = Math.min(height - water, 50); // or no water near
-          const green = tile.marks[spot * 4 + 3] / 255;
-          if (rise < above[0] || rise > above[1] || green < grass[0] || green > grass[1] || !isFree(x, z, room)) continue;
-          const plant = [x, floats ? water : height, z, kind, turn, lerp(size[0], size[1], big), lerp(slim[0], slim[1], thin)];
-          const key = square(x, z);
-          taken.set(key, [...(taken.get(key) ?? []), plant]);
-          cells[Math.floor(z / CELL_SIZE) * CELLS + Math.floor(x / CELL_SIZE)].push(plant);
+  /** @param {number} x @param {number} z @param {number} kind @param {() => number} random */
+  function plantAt(x, z, kind, random) {
+    const { room, floats, size, slim, above } = PLANTS[kind];
+    const [turn, big, thin] = [random() * Math.PI * 2, random(), random()];
+    const [column, row] = [Math.floor(x / TILE_SIZE), Math.floor(z / TILE_SIZE)];
+    const tile = tiles[row * CHUNK.tilesPerSide + column];
+    const { height, slopeX, slopeZ, spot } = readTileGround(tile.positions, tile.finest, x - column * TILE_SIZE, z - row * TILE_SIZE);
+    if (Math.hypot(slopeX, slopeZ) > STEEPEST || (tile.inside && tile.inside[spot] > -4)) return;
+    const water = tile.wet?.[spot] ? tile.positions[spot * 3 + 1] - aboveWater(tile.wet[spot]) : -Infinity;
+    const rise = Math.min(height - water, 50); // or no water near
+    if (rise < above[0] || rise > above[1] || !isFree(x, z, room)) return;
+    const plant = [x, floats ? water : height, z, kind, turn, lerp(size[0], size[1], big), lerp(slim[0], slim[1], thin)];
+    const key = square(x, z);
+    const others = taken.get(key);
+    if (others) others.push(plant);
+    else taken.set(key, [plant]);
+    cells[Math.floor(z / CELL_SIZE) * CELLS + Math.floor(x / CELL_SIZE)].push(plant);
+  }
+
+  // Big trees choose their place first, and small things fill what is left.
+  const jobs = plantings.flatMap((line) => {
+    const reach = measureReach(line, west, north);
+    return line.mix.plants.map(([id, count]) => ({ line, reach, kind: KIND_BY_ID.get(id) ?? -1, id, spacing: 1 / Math.sqrt(count * PER_HECTARE) }));
+  }).filter(({ kind }) => kind >= 0).sort((a, b) => PLANTS[b.kind].room - PLANTS[a.kind].room);
+
+  for (const { line: { mix, region }, reach, kind, id, spacing } of jobs) {
+    // Go through the small squares that are planted, and in each through the grid of this kind.
+    for (let from = 0; from < SQUARES * SQUARES; from++) {
+      if (!reach.touches(from)) continue;
+      const [left, top] = [west + (from % SQUARES) * SQUARE, north + Math.floor(from / SQUARES) * SQUARE];
+      for (let cellZ = Math.floor(top / spacing); cellZ * spacing < top + SQUARE; cellZ++) {
+        for (let cellX = Math.floor(left / spacing); cellX * spacing < left + SQUARE; cellX++) {
+          const random = createRandom(Math.imul(cellX, 73856093) ^ Math.imul(cellZ, 19349663) ^ Math.imul(id + FLORA_SEED * 31, 83492791));
+          const worldX = (cellX + 0.5 + (random() - 0.5) * (1 - mix.order)) * spacing;
+          const worldZ = (cellZ + 0.5 + (random() - 0.5) * (1 - mix.order)) * spacing;
+          if (worldX < left || worldZ < top || worldX >= left + SQUARE || worldZ >= top + SQUARE) continue; // another square's
+          if (worldX < region[0] || worldZ < region[1] || worldX >= region[2] || worldZ >= region[3]) continue; // another region's
+          const [x, z] = [worldX - west, worldZ - north];
+          const clump = mix.clumps ? lerp(1, smooth(clamp(valueNoise(worldX / CLUMP_SIZE + id, worldZ / CLUMP_SIZE - id) * 1.5 + 0.5, 0, 1)), mix.clumps) : 1;
+          if (random() < reach.shareAt(from, x, z) * clump) plantAt(x, z, kind, random);
         }
       }
     }
-  });
+  }
 
   const starts = new Uint16Array(cells.length + 1);
   cells.forEach((cell, i) => (starts[i + 1] = starts[i] + cell.length));

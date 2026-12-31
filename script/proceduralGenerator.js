@@ -531,7 +531,7 @@ function hashCorner(x, z) {
 }
 
 /** @param {number} x @param {number} z */
-function valueNoise(x, z) {
+export function valueNoise(x, z) {
   const cellX = Math.floor(x);
   const cellZ = Math.floor(z);
   const blendX = smooth(x - cellX);
@@ -1099,9 +1099,10 @@ export const TILE_LAYOUTS = DETAIL_LEVELS.map(({ stride: step }, finest) => {
  * Positions are relative to the chunk centre, so numbers stay small.
  * @param {Terrain} terrain @param {number} chunkX @param {number} chunkZ
  * @param {boolean} [isFull] false: only the last detail level, for chunks far away
+ * @param {Awaited<ReturnType<typeof import('./plantDecompresser.js').openPlants>> | null} [plantFile] what grows where
  * @returns {Promise<ChunkShape>}
  */
-export async function buildChunkShape(terrain, chunkX, chunkZ, isFull = true) {
+export async function buildChunkShape(terrain, chunkX, chunkZ, isFull = true, plantFile = null) {
   const [centreX, centreZ] = [chunkX * CHUNK.size, chunkZ * CHUNK.size];
   await terrain.prepare(centreX, centreZ, CHUNK.size / 2 + CHUNK.vertexSpacing);
   const shapes = terrain.findShapes(centreX, centreZ, CHUNK.size / 2 + CHUNK.vertexSpacing);
@@ -1113,8 +1114,8 @@ export async function buildChunkShape(terrain, chunkX, chunkZ, isFull = true) {
       })
       .map((part) => buildPartShape(shape, part, chunkX, chunkZ, isFull)));
   if (!isFull) return { tiles: buildFarTiles(terrain.sampler, shapes, chunkX, chunkZ), parts, plants: null };
-  const land = buildTiles(terrain.sampler, shapes, chunkX, chunkZ);
-  return { tiles: land.tiles, parts, plants: growPlants(land, terrain.findShapes(centreX, centreZ, CHUNK.size / 2 + BLOCK).filter(isSheet), chunkX, chunkZ) };
+  const tiles = buildTiles(terrain.sampler, shapes, chunkX, chunkZ);
+  return { tiles, parts, plants: growPlants(tiles, plantFile?.findPlantings(centreX, centreZ, CHUNK.size / 2) ?? [], chunkX, chunkZ) };
 }
 
 /** Nudges facet corners off the grid, the same way for everyone. Corners on a tile's border only move along it, so each
@@ -1214,7 +1215,7 @@ function buildFarTiles(sampler, shapes, chunkX, chunkZ) {
 
 /** @param {ReturnType<typeof createTerrainSampler>} sampler
  * @param {Shape[]} shapes @param {number} chunkX @param {number} chunkZ
- * @returns {{ tiles: TileShape[], greens: Float32Array }} greens: for every facet corner, see measureGreen */
+ * @returns {TileShape[]} */
 function buildTiles(sampler, shapes, chunkX, chunkZ) {
   const spacing = CHUNK.vertexSpacing;
   const startX = chunkX * CHUNK.size - CHUNK.size / 2;
@@ -1305,7 +1306,7 @@ function buildTiles(sampler, shapes, chunkX, chunkZ) {
     }
     return shape;
   });
-  return { tiles, greens };
+  return tiles;
 }
 
 /** Fills in the vertices that hold the facets of one detail level.
