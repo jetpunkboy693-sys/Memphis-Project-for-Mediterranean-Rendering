@@ -40,7 +40,7 @@ export const TERRAIN = {
   // Patches of lighter and darker ground, so flat land is not one single colour.
   patches: [{ scale: 840, amount: 0.05 }, { scale: 140, amount: 0.04 }],
   // Ground used far from every curve.
-  base: { height: 180, color: [214, 184, 136], roughness: 0.2 },
+  base: { height: 180, color: [214, 184, 136], roughness: 0.2, dunes: 0.8 },
 };
 
 // How a curve and the land beside it run. The order is the number stored in terrain files: only ever add to the end.
@@ -62,6 +62,21 @@ export const ROCK = {
   color: [188, 148, 108],
   bareFrom: 0.03, // steepness where rock starts to show: 0 = level, 1 = a wall
   bareTo: 0.16,
+};
+
+// Dunes: long ridges of sand that run from north-north-west to south-south-east, as in Egypt's western desert.
+// Their west side is gentle and their east side steep, so the sun leaves the steep side in shade.
+// They lie in fields, with open ground between them. Sizes are metres, at dunes = 1.
+export const DUNES = {
+  height: 36,
+  spacing: 250, // from crest to crest
+  across: [0.921, 0.39], // direction across the ridges, as x and z, towards the steep side. Length 1
+  crestAt: 0.73, // where the crest is between two hollows, 0-1
+  bend: 130, // how far the crests wander, and over what distance
+  bendScale: 620,
+  fieldScale: 2100, // size of the dune fields
+  color: [224, 184, 128],
+  steepShade: 0.84, // brightness of the steep side
 };
 
 // Strata: rock layers, bottom to top, then repeating. Hard layers (hardness near 1) stand as small cliffs.
@@ -144,14 +159,14 @@ export const LIGHT = {
 
 // The second player mode (P). Metres, seconds and degrees.
 export const PHYSICS = {
-  gravity: 9.81,
-  jumpSpeed: 5, // reaches about 1.3 m
+  gravity: 20, // twice the real one, or jumps feel floaty
+  jumpSpeed: 7, // reaches about 1.2 m and lands after 0.7 s
   steepestWalk: 45, // polygons steeper than this cannot be climbed, and the player slides down them
   slideFriction: 0.35,
   fastestSlide: 30,
   fastestFall: 90,
   grip: 12, // how quickly the player gets up to speed on the ground, and in the air
-  airControl: 1.5,
+  airControl: 3,
   stepDown: 0.6, // a drop bigger than this is a fall
   step: 1 / 60,
 };

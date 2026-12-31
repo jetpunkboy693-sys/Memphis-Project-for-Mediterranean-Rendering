@@ -1,7 +1,7 @@
 // Terrain tests: packing, curves, chunk borders. Run with: npm test
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DETAIL_LEVELS, PROFILES, TERRAIN } from '../script/config.js';
+import { DETAIL_LEVELS, DUNES, PROFILES, TERRAIN } from '../script/config.js';
 import { buildChunkShape, buildCurves, buildTileIndex, createTerrainSampler, loadTerrain, readTileGround, sampleLink, TILE_QUADS, TILE_SIZE } from '../script/proceduralGenerator.js';
 import { linkTo, openTerrain, REGION_SIZE } from '../script/terrainDecompresser.js';
 import { joinSources, packTerrain, readSource } from '../tools/compilePoints.js';
@@ -247,6 +247,14 @@ test('profiles, strata and rockiness change the land, and only where asked', () 
     assert.ok(heights.every((height, i) => Math.abs(height - plain[i]) < 40), `${name} drifts`);
   }
   assert.deepEqual(climbSlope({ profile: profileOf('straight') }), plain, 'a straight profile changes lines, not land');
+});
+
+test('dunes are gentle enough to walk on, and leave the land level', () => {
+  const [plain, sandy] = [climbSlope({}), climbSlope({ dunes: 1 })];
+  const extra = sandy.map((height, i) => height - plain[i]);
+  assert.ok(extra.every((height) => Math.abs(height) <= DUNES.height));
+  const steepest = DUNES.height / (DUNES.spacing * (1 - DUNES.crestAt));
+  assert.ok(Math.atan(steepest) * (180 / Math.PI) < 35);
 });
 
 test('a straight profile gives sharp corners', () => {
