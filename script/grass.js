@@ -92,6 +92,7 @@ vTint = tint.rgb * ${toGlsl(GRASS.brightness)} * (0.76 + up * (0.42 + 0.2 * frac
     most,
     radius: to[1],
     nearest: from[0],
+    isGreen: true,
     range: createRange(name),
     shadowReach: GRASS.shadow.reach,
     highestEye: GRASS.highestEye,

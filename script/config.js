@@ -30,17 +30,17 @@ export const DETAIL_FADE = 0.4; // seconds in which old and new detail are dithe
 export const FACETS = { shift: 2.8, relief: 2.6, reliefScale: 30, fullFrom: 0.12 };
 
 export const TERRAIN = {
-  curveStep: 96, // length of the straight pieces a curve is cut into
-  fieldSpacing: 32, // grid used to spread the ground between curves
-  fieldBlock: 2048, // spacing of the solved blocks
-  baseDistance: 6000, // ground returns to open land about this far from any curve
-  maxRoughHeight: 140, // bump height in metres at roughness = 1
-  roughScale: 1280, // width of the largest bumps
+  curveStep: 48, // length of the straight pieces a curve is cut into
+  fieldSpacing: 16, // grid used to spread the ground between curves
+  fieldBlock: 1024, // spacing of the solved blocks
+  baseDistance: 3000, // ground returns to open land about this far from any curve
+  maxRoughHeight: 70, // bump height in metres at roughness = 1
+  roughScale: 640, // width of the largest bumps
   roughOctaves: 4,
   // Patches of lighter and darker ground, so flat land is not one single colour.
-  patches: [{ scale: 840, amount: 0.05 }, { scale: 140, amount: 0.04 }],
+  patches: [{ scale: 420, amount: 0.05 }, { scale: 70, amount: 0.04 }],
   // Ground used far from every curve.
-  base: { height: 180, color: [214, 184, 136], roughness: 0.2, dunes: 0.8 },
+  base: { height: 90, color: [214, 184, 136], roughness: 0.2, dunes: 0.8 },
 };
 
 // How a curve and the land beside it run. The order is the number stored in terrain files: only ever add to the end.
@@ -50,15 +50,15 @@ export const TERRAIN = {
 export const PROFILES = [
   { name: 'smooth' },
   { name: 'straight', straight: true },
-  { name: 'stepped', stepHeight: 16, flatness: 0.95 },
-  { name: 'cliffs', stepHeight: 64, flatness: 0.8 },
+  { name: 'stepped', stepHeight: 8, flatness: 0.95 },
+  { name: 'cliffs', stepHeight: 32, flatness: 0.8 },
 ];
 export const STEP_RISER = 0.3; // how much of a step's width its steep part takes
 
 // Rockiness: sharp crags, and bare rock where the ground is steep.
 export const ROCK = {
-  maxHeight: 28, // metres, at rockiness = 1
-  scale: 220, // width of the largest crags
+  maxHeight: 14, // metres, at rockiness = 1
+  scale: 110, // width of the largest crags
   color: [188, 148, 108],
   bareFrom: 0.03, // steepness where rock starts to show: 0 = level, 1 = a wall
   bareTo: 0.16,
@@ -69,12 +69,12 @@ export const ROCK = {
 export const DUNE_SEED = 7;
 export const DUNES = {
   // One hill per square of `spacing` metres, up to `height` metres high at dunes = 1. Small ones lie on and between the big ones.
-  hills: [{ spacing: 420, height: 46 }, { spacing: 190, height: 9 }],
+  hills: [{ spacing: 210, height: 23 }, { spacing: 95, height: 4.5 }],
   sink: 0.3, // share of the height that lies below the old ground, so the land as a whole stays level
   chance: 0.6, // share of the squares that have a hill
-  fieldScale: 2100, // size of the areas with dunes, which have open ground between them
+  fieldScale: 1050, // size of the areas with dunes, which have open ground between them
   fieldShare: 0.1, // how rare those areas are: -1 = dunes everywhere, 1 = nowhere
-  highest: [250, 330], // height of the land, in metres, from where dunes get lower and where there are none
+  highest: [125, 165], // height of the land, in metres, from where dunes get lower and where there are none
   color: [226, 188, 132],
   shade: 0.8, // how much darker the side away from the sun gets, and how much lighter the other
 };
@@ -96,6 +96,15 @@ export const GRASS = {
   highestEye: 70, // seen from higher up, blades are smaller than a pixel, so there are none
   patchScale: 240, // size of the patches of thicker and thinner grass
   thinnest: 0.6, // how thick it still is in the thinnest ones: there are no bare spots
+};
+
+// Where the green land ends and the desert begins. Metres.
+export const GREEN = {
+  reach: 64, // how far from the border the ground can still tell where it is
+  fade: 25, // over which grass and plants thin out before the border
+  ragged: { scale: 30, amount: 9 }, // the border winds by this much
+  blobs: 320, // blobs of plants get smaller over this distance, down to a single tree at the border
+  colors: { field: [127, 150, 83], desert: [219, 192, 144] }, // of the ground on both sides
 };
 
 // Rocks: cubes of all sizes, spread evenly over all land, also between the grass, near the camera only. Colours are 0-255.
@@ -132,48 +141,48 @@ export const PLANTS = [
   { name: 'date palm', room: 2.2, solid: 0.32, simpleFrom: 60, hiddenFrom: 1900, size: [0.7, 1.25], slim: [0.9, 1.2],
     trunk: { height: 9, radius: [0.3, 0.19], lean: 0.8, rows: 3.2, stripe: 1, color: [168, 134, 98] },
     crown: { kind: 'fronds', count: 19, long: 3.6, wide: 0.62, rise: 1.25, leaf: [0.62, 7], color: [122, 150, 78], bloom: { color: [176, 104, 52], share: 0.16, size: 0.19 } },
-    shadow: 'palm', grows: { spacing: 200, chance: 0.55, radius: [18, 75], density: 0.014, above: [1, 99], grass: [0.3, 1], near: 1100, far: 0.3 } },
+    shadow: 'palm', grows: { spacing: 200, chance: 0.55, radius: [18, 75], density: 0.014, above: [1, 99], grass: [0.3, 1], near: 550, far: 0.3 } },
   { name: 'doum palm', room: 2.6, solid: 0.3, simpleFrom: 60, hiddenFrom: 1700, size: [0.75, 1.2], slim: [0.9, 1.15],
     trunk: { height: 7.5, radius: [0.27, 0.13], lean: 0.3, rows: 5, stripe: 0.45, forks: 4, forkAt: 0.42, reach: 1.9, color: [138, 114, 92] },
     crown: { kind: 'fans', count: 9, long: 1.35, wide: 1.1, rise: 0.9, leaf: [0.7, 9], color: [126, 150, 96], bloom: { color: [150, 92, 50], share: 0.25, size: 0.13 } },
-    shadow: 'tree', grows: { spacing: 420, chance: 0.6, radius: [14, 45], density: 0.009, above: [1.5, 99], grass: [0.12, 1], near: 1500, far: 0.25 } },
+    shadow: 'tree', grows: { spacing: 420, chance: 0.6, radius: [14, 45], density: 0.009, above: [1.5, 99], grass: [0.12, 1], near: 750, far: 0.25 } },
   { name: 'Nile acacia', room: 3.2, solid: 0.3, simpleFrom: 60, hiddenFrom: 1500, size: [0.7, 1.3], slim: [0.75, 1.05],
     trunk: { height: 6, radius: [0.26, 0.07], lean: 0.5, rows: 1.5, stripe: 0.25, forks: 6, forkAt: 0.35, reach: 2.6, color: [98, 76, 60] },
     crown: { kind: 'cards', count: 15, long: 1.35, wide: 0.6, radius: 1.35, flat: 0.45, rise: 0.25, leaf: [0.5, 11], color: [118, 142, 78], bloom: { color: [226, 184, 62], share: 0.3, size: 0.08 } },
-    shadow: 'tree', grows: { spacing: 220, chance: 0.6, radius: [20, 70], density: 0.0045, above: [0.8, 99], grass: [0, 1], near: 900, far: 0.05 } },
+    shadow: 'tree', grows: { spacing: 220, chance: 0.6, radius: [20, 70], density: 0.0045, above: [0.8, 99], grass: [0, 1], near: 450, far: 0.05 } },
   { name: 'sycamore fig', room: 5.5, solid: 0.62, simpleFrom: 70, hiddenFrom: 1700, size: [0.8, 1.3], slim: [0.8, 1],
     trunk: { height: 7.5, radius: [0.6, 0.16], lean: 0.2, rows: 0.8, stripe: 0.15, forks: 7, forkAt: 0.28, reach: 3.2, color: [178, 152, 116] },
     crown: { kind: 'cards', count: 17, long: 1.7, wide: 0.95, radius: 1.95, flat: 0.75, rise: 0.1, leaf: [0.95, 3.6], color: [94, 128, 66], bloom: { color: [196, 116, 76], share: 0.3, size: 0.1 } },
-    shadow: 'tree', grows: { spacing: 380, chance: 0.6, radius: [8, 40], density: 0.0024, above: [1.5, 99], grass: [0.35, 1], near: 900, far: 0.2 } },
+    shadow: 'tree', grows: { spacing: 380, chance: 0.6, radius: [8, 40], density: 0.0024, above: [1.5, 99], grass: [0.35, 1], near: 450, far: 0.2 } },
   { name: 'olive', room: 3, solid: 0.34, simpleFrom: 55, hiddenFrom: 1200, size: [0.75, 1.2], slim: [0.85, 1.1], // rare
     trunk: { height: 3.7, radius: [0.34, 0.09], lean: 0.5, rows: 1.2, stripe: 0.4, forks: 5, forkAt: 0.3, reach: 1.3, color: [132, 118, 100] },
     crown: { kind: 'cards', count: 15, long: 1.05, wide: 0.42, radius: 1.05, flat: 0.8, rise: 0.35, leaf: [0.55, 7], color: [142, 156, 118], bloom: { color: [74, 72, 56], share: 0.25, size: 0.05 } },
-    shadow: 'tree', grows: { spacing: 900, chance: 0.4, radius: [10, 26], density: 0.009, above: [2, 99], grass: [0.3, 1], near: 2500, far: 0.3 } },
+    shadow: 'tree', grows: { spacing: 900, chance: 0.4, radius: [10, 26], density: 0.009, above: [2, 99], grass: [0.3, 1], near: 1250, far: 0.3 } },
   { name: 'Egyptian willow', room: 3, solid: 0.32, simpleFrom: 60, hiddenFrom: 1400, size: [0.75, 1.25], slim: [0.85, 1.1],
     trunk: { height: 6, radius: [0.32, 0.08], lean: 0.6, rows: 1.2, stripe: 0.3, forks: 5, forkAt: 0.4, reach: 1.7, color: [118, 100, 78] },
     crown: { kind: 'cards', count: 17, long: 2.3, wide: 0.45, radius: 1.35, flat: 0.6, rise: -1.5, leaf: [0.42, 6], color: [138, 162, 88] },
-    shadow: 'tree', grows: { spacing: 170, chance: 0.75, radius: [12, 40], density: 0.0065, above: [0.35, 3.6], grass: [0, 1], near: 400, far: 0 } },
+    shadow: 'tree', grows: { spacing: 170, chance: 0.75, radius: [12, 40], density: 0.0065, above: [0.35, 3.6], grass: [0, 1], near: 200, far: 0 } },
   { name: 'tamarisk', room: 2, solid: 0.42, simpleFrom: 55, hiddenFrom: 800, size: [0.7, 1.3], slim: [0.85, 1.2],
     trunk: { height: 1.5, radius: [0.16, 0.05], forks: 5, forkAt: 0.12, reach: 0.7, sides: 3, color: [122, 94, 72] },
     crown: { kind: 'cards', count: 15, long: 1.75, wide: 0.4, radius: 0.75, flat: 0.8, rise: 1.6, leaf: [0.5, 12], color: [134, 152, 106], bloom: { color: [196, 150, 146], share: 0.35, size: 0.1 } },
-    shadow: 'shrub', grows: { spacing: 210, chance: 0.6, radius: [14, 60], density: 0.006, above: [0.5, 99], grass: [0, 0.75], near: 800, far: 0.07 } },
+    shadow: 'shrub', grows: { spacing: 210, chance: 0.6, radius: [14, 60], density: 0.006, above: [0.5, 99], grass: [0, 0.75], near: 400, far: 0.07 } },
   { name: 'henna', room: 1.1, solid: 0, simpleFrom: 45, hiddenFrom: 420, size: [0.7, 1.25], slim: [0.8, 1.1],
     trunk: { height: 0.8, radius: [0.07, 0.03], forks: 3, forkAt: 0.1, reach: 0.4, sides: 3, color: [140, 116, 90] },
     crown: { kind: 'cards', count: 12, long: 1, wide: 0.32, radius: 0.55, flat: 0.9, rise: 0.9, leaf: [0.7, 6.5], color: [112, 144, 70], bloom: { color: [232, 214, 176], share: 0.5, size: 0.11 } },
-    shadow: 'shrub', grows: { spacing: 240, chance: 0.6, radius: [8, 26], density: 0.03, above: [1.2, 99], grass: [0.3, 1], near: 900, far: 0.2 } },
+    shadow: 'shrub', grows: { spacing: 240, chance: 0.6, radius: [8, 26], density: 0.03, above: [1.2, 99], grass: [0.3, 1], near: 450, far: 0.2 } },
   { name: 'white broom', room: 1.4, solid: 0, simpleFrom: 45, hiddenFrom: 500, size: [0.7, 1.4], slim: [0.75, 1.05], // the one that likes the desert
     trunk: { height: 0.5, radius: [0.09, 0.03], forks: 4, forkAt: 0.1, reach: 0.35, sides: 3, color: [150, 130, 102] },
     crown: { kind: 'cards', count: 9, long: 1.6, wide: 0.22, radius: 0.4, flat: 0.8, rise: 1.9, leaf: [0.22, 5], color: [150, 160, 116], bloom: { color: [240, 234, 222], share: 0.8, size: 0.1 } },
-    shadow: 'shrub', grows: { spacing: 330, chance: 0.4, radius: [20, 80], density: 0.0022, above: [3, 999], grass: [0, 0.06], near: 5000, far: 0.35 } },
+    shadow: 'shrub', grows: { spacing: 330, chance: 0.4, radius: [20, 80], density: 0.0022, above: [3, 999], grass: [0, 0.06], near: 2500, far: 0.35 } },
   { name: 'bush', room: 0.8, solid: 0, simpleFrom: 40, hiddenFrom: 320, size: [0.6, 1.3], slim: [0.7, 1.1],
     crown: { kind: 'cards', count: 26, long: 0.85, wide: 0.26, radius: 0.45, flat: 0.5, rise: 1.1, leaf: [0.6, 8], color: [116, 138, 78], bloom: { color: [214, 200, 110], share: 0.12, size: 0.06 } },
-    shadow: 'shrub', grows: { spacing: 120, chance: 0.6, radius: [10, 40], density: 0.011, above: [0.5, 99], grass: [0.1, 1], near: 700, far: 0.2 } },
+    shadow: 'shrub', grows: { spacing: 120, chance: 0.6, radius: [10, 40], density: 0.011, above: [0.5, 99], grass: [0.1, 1], near: 350, far: 0.2 } },
   { name: 'papyrus', room: 0.75, solid: 0, simpleFrom: 45, hiddenFrom: 600, size: [0.75, 1.25], slim: [0.9, 1.2],
     crown: { kind: 'reeds', count: 12, long: 2.9, wide: 0.27, radius: 0.8, leaf: [0.24, 14], color: [104, 136, 70] },
-    shadow: 'shrub', grows: { spacing: 95, chance: 0.75, radius: [9, 30], density: 0.085, above: [-1.1, 0.35], grass: [0, 1], near: 900, far: 0 } },
+    shadow: 'shrub', grows: { spacing: 95, chance: 0.75, radius: [9, 30], density: 0.085, above: [-1.1, 0.35], grass: [0, 1], near: 450, far: 0 } },
   { name: 'Egyptian lotus', room: 0.9, solid: 0, simpleFrom: 40, hiddenFrom: 380, size: [0.7, 1.3], slim: [1, 1], floats: true,
     crown: { kind: 'pads', count: 8, long: 0.36, wide: 0.36, radius: 1.15, leaf: [0, 0], color: [92, 138, 76], bloom: { color: [236, 238, 246], share: 0.3, size: 0.24 } },
-    grows: { spacing: 110, chance: 0.6, radius: [8, 24], density: 0.09, above: [-2.4, -0.45], grass: [0, 1], near: 900, far: 0 } },
+    grows: { spacing: 110, chance: 0.6, radius: [8, 24], density: 0.09, above: [-2.4, -0.45], grass: [0, 1], near: 450, far: 0 } },
 ];
 export const PLANT_SWAY = { bend: 0.55, tremble: 0.06 }; // metres that the tips move in a gust, and how much they tremble by themselves
 
@@ -181,16 +190,16 @@ export const PLANT_SWAY = { bend: 0.55, tremble: 0.06 }; // metres that the tips
 // shade makes a layer lighter or darker. Their colours are drawn by the graphics card, so they stay sharp on wide triangles.
 export const STRATA = {
   layers: [
-    { thickness: 14, hardness: 0.2, shade: 0.92 },
-    { thickness: 10, hardness: 0.8, shade: 1.08 },
-    { thickness: 8, hardness: 0.1, shade: 0.82 },
-    { thickness: 18, hardness: 0.75, shade: 1.05 },
-    { thickness: 12, hardness: 0.15, shade: 0.94 },
-    { thickness: 6, hardness: 0.7, shade: 1.12 },
-    { thickness: 12, hardness: 0.25, shade: 0.87 },
+    { thickness: 7, hardness: 0.2, shade: 0.92 },
+    { thickness: 5, hardness: 0.8, shade: 1.08 },
+    { thickness: 4, hardness: 0.1, shade: 0.82 },
+    { thickness: 9, hardness: 0.75, shade: 1.05 },
+    { thickness: 6, hardness: 0.15, shade: 0.94 },
+    { thickness: 3, hardness: 0.7, shade: 1.12 },
+    { thickness: 6, hardness: 0.25, shade: 0.87 },
   ],
-  drift: 24, // metres the layers rise and sink across the land
-  driftScale: 3000,
+  drift: 12, // metres the layers rise and sink across the land
+  driftScale: 1500,
   seam: { height: 1, shade: 0.8 }, // the dark line at the foot of each layer, in metres
   beds: { height: 2, amount: 0.07 }, // thin beds inside a layer, each a little lighter or darker
 };
@@ -226,29 +235,29 @@ export const ALONG_REPEAT = 16; // metres; shapes count their length in steps of
 export const SHORE = {
   dry: 4, // from here up the water changes nothing
   range: 16, // how far below that the ground can be told apart
-  edge: 90, // metres in from the sheet's edge over which all of this comes in
+  edge: 60, // metres in from the sheet's edge over which all of this comes in
   grassFrom: [0.7, 2.2], // grass starts to grow here, and is full there
   // Small hollows and mounds. The river can flood the hollows. They are strongest at bumpsAt, and end bumpsReach above and below it.
   bumps: [{ scale: 34, height: 0.35 }, { scale: 95, height: 0.6 }],
   bumpsAt: 1.8,
-  bumpsReach: 5,
+  bumpsReach: 3,
 };
 // The flood: the river slowly rises and falls by this many metres, once in so many seconds.
-export const FLOOD = { height: 0.45, seconds: 260 };
+export const FLOOD = { height: 0.3, seconds: 260 };
 
 // Places to look at, in world metres. (0, 0) is Memphis, x is east and z is south. The game starts at the first one.
 /** @typedef {{ name: string, x: number, z: number, y: number, yaw: number, pitch: number }} Place */
 /** @type {Place[]} */
 export const PLACES = [
-  { name: 'Saqqara, from the fields', x: -4600, z: -4000, y: 95, yaw: 1.1, pitch: -0.06 },
-  { name: 'Saqqara plateau', x: -5300, z: -5200, y: 240, yaw: 1.06, pitch: -0.2 },
-  { name: 'Memphis', x: 500, z: 400, y: 220, yaw: 1.1, pitch: -0.3 },
-  { name: 'Nile', x: 7300, z: 1500, y: 110, yaw: -0.5, pitch: -0.25 },
-  { name: 'Giza plateau', x: -21200, z: -29300, y: 330, yaw: 1.17, pitch: -0.2 },
-  { name: 'Tallest mountain', x: 11700, z: -18700, y: 620, yaw: -0.84, pitch: -0.12 },
-  { name: 'Muqattam cliffs', x: 11800, z: -17000, y: 640, yaw: -0.8, pitch: -0.12 },
-  { name: 'Dunes', x: -21500, z: 4600, y: 330, yaw: 0.6, pitch: -0.16 },
-  { name: 'Western desert', x: -21300, z: -4500, y: 460, yaw: 0.9, pitch: -0.18 },
+  { name: 'Saqqara, from the fields', x: -2300, z: -2000, y: 62, yaw: 1.1, pitch: -0.06 },
+  { name: 'Saqqara plateau', x: -2650, z: -2600, y: 128, yaw: 1.06, pitch: -0.2 },
+  { name: 'Memphis', x: 250, z: 200, y: 118, yaw: 1.1, pitch: -0.3 },
+  { name: 'Nile', x: 3650, z: 750, y: 75, yaw: -0.5, pitch: -0.25 },
+  { name: 'Giza plateau', x: -10600, z: -14650, y: 173, yaw: 1.17, pitch: -0.2 },
+  { name: 'Tallest mountain', x: 5850, z: -9350, y: 318, yaw: -0.84, pitch: -0.12 },
+  { name: 'Muqattam cliffs', x: 5900, z: -8500, y: 328, yaw: -0.8, pitch: -0.12 },
+  { name: 'Dunes', x: -10750, z: 2300, y: 173, yaw: 0.6, pitch: -0.16 },
+  { name: 'Western desert', x: -10650, z: -2250, y: 238, yaw: 0.9, pitch: -0.18 },
   { name: '4,000 km away (test)', x: 4e6, z: -4e6, y: 330, yaw: 0, pitch: -0.12 },
 ];
 

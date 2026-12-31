@@ -1,9 +1,9 @@
 // Flora: decides where plants grow. They stand in blobs: loose groups of one kind, whose place, size and number follow from the
 // place in the world, so nothing is stored. It runs in the background worker, together with the rest of a chunk.
 // What the plants look like is made in plants.js.
-import { CHUNK, FLORA_SEED, PLANTS } from './config.js';
+import { CHUNK, FLORA_SEED, GREEN, PLANTS } from './config.js';
 import { aboveWater, readTileGround, TILE_SIZE } from './proceduralGenerator.js';
-import { createRandom, lerp } from './shorthands.js';
+import { clamp, createRandom, lerp } from './shorthands.js';
 
 /** Numbers stored for each plant: x, y, z in its chunk, which of PLANTS it is, its turn, its size, and how slim it is. */
 export const PLANT_NUMBERS = 7;
@@ -11,7 +11,11 @@ export const PLANT_NUMBERS = 7;
 export const CELL_SIZE = 128;
 export const CELLS = CHUNK.size / CELL_SIZE;
 
-const FURTHEST = 3500; // metres; past this it makes no difference how far the river is
+const FURTHEST = 2000; // metres; past this it makes no difference how far the river is
+const SMALLEST = 5; // metres; the smallest blob still has room for one or two trees
+const LONELY = 0.3; // share of the single trees that also stand out in the desert
+const FACET = CHUNK.vertexSpacing * 2;
+const FACETS_ACROSS = CHUNK.size / FACET + 1;
 const STEEPEST = 0.6; // metres up per metre; nothing roots on steeper ground
 
 /** @param {import('./proceduralGenerator.js').Shape[]} sheets rivers */
@@ -24,9 +28,9 @@ const createRiverRuler = (sheets) => {
   };
 };
 
-/** Grows the plants of one chunk. @param {import('./proceduralGenerator.js').TileShape[]} tiles @param {import('./proceduralGenerator.js').Shape[]} sheets rivers nearby
+/** Grows the plants of one chunk. @param {{ tiles: import('./proceduralGenerator.js').TileShape[], greens: Float32Array, rooms: Float32Array }} land greens, rooms: metres from the desert at every facet corner @param {import('./proceduralGenerator.js').Shape[]} sheets rivers nearby
  * @param {number} chunkX @param {number} chunkZ @returns {{ list: Float32Array, starts: Uint16Array }} starts: where the plants of each cell begin */
-export function growPlants(tiles, sheets, chunkX, chunkZ) {
+export function growPlants({ tiles, greens, rooms }, sheets, chunkX, chunkZ) {
   const [west, north] = [(chunkX - 0.5) * CHUNK.size, (chunkZ - 0.5) * CHUNK.size];
   const distToRiver = createRiverRuler(sheets);
   /** @type {number[][][]} */
@@ -47,6 +51,7 @@ export function growPlants(tiles, sheets, chunkX, chunkZ) {
 
   PLANTS.forEach(({ room, floats, size, slim, grows }, kind) => {
     const { spacing, chance, radius, density, above, grass, near, far } = grows;
+    const likesDesert = grass[1] < 0.1;
     // Blobs lie on a loose grid. Those of the squares around the chunk can reach into it.
     for (let cellZ = Math.floor(north / spacing) - 1; cellZ <= Math.floor((north + CHUNK.size) / spacing) + 1; cellZ++) {
       for (let cellX = Math.floor(west / spacing) - 1; cellX <= Math.floor((west + CHUNK.size) / spacing) + 1; cellX++) {
@@ -59,11 +64,20 @@ export function growPlants(tiles, sheets, chunkX, chunkZ) {
         const count = Math.max(1, Math.round(Math.PI * reach * reach * density * lerp(0.6, 1, share)));
         for (let i = 0; i < count; i++) {
           const angle = random() * Math.PI * 2;
-          const away = reach * random() ** 0.65; // thinner towards the edge
+          const away = i ? reach * random() ** 0.65 : 0; // one in the middle, and thinner towards the edge
           const [turn, big, thin] = [random() * Math.PI * 2, random(), random()];
           const x = middleX + Math.cos(angle) * away - west;
           const z = middleZ + Math.sin(angle) * away - north;
           if (x < 0 || z < 0 || x >= CHUNK.size || z >= CHUNK.size) continue; // a neighbour's
+          if (!likesDesert) {
+            // Blobs shrink towards the desert, until only the tree in their middle is left. Right at the border those get rare too.
+            const corner = Math.round(z / FACET) * FACETS_ACROSS + Math.round(x / FACET);
+            const [green, roomHere] = [greens[corner], rooms[corner]];
+            const left = green <= 0 ? 0 : clamp((roomHere - GREEN.fade) / (GREEN.blobs - GREEN.fade), 0, 1);
+            if (green <= 0 && grass[0] > 0) continue;
+            if (i && away > Math.max(SMALLEST, reach * left)) continue;
+            if (green > 0 ? green < GREEN.fade * thin : big > LONELY) continue;
+          }
           const [column, row] = [Math.floor(x / TILE_SIZE), Math.floor(z / TILE_SIZE)];
           const tile = tiles[row * CHUNK.tilesPerSide + column];
           const { height, slopeX, slopeZ, spot } = readTileGround(tile.positions, tile.finest, x - column * TILE_SIZE, z - row * TILE_SIZE);

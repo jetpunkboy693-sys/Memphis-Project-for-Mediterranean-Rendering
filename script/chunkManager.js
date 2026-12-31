@@ -1,7 +1,7 @@
 // Chunk manager: keeps the land around the player loaded, at the right detail, in the right place.
 import * as THREE from 'three';
 import { CHUNK, DETAIL_FADE, DETAIL_LEVELS, DETAIL_MARGIN, PLAYER_VIEW } from './config.js';
-import { buildPartIndex, buildTileIndex, readPartGround, readTileGround, TILE_LAYOUTS, TILE_SIZE } from './proceduralGenerator.js';
+import { buildPartIndex, buildTileIndex, grassLeft, readPartGround, readTileGround, TILE_LAYOUTS, TILE_SIZE } from './proceduralGenerator.js';
 import { createGroundMaterial, createShapeMaterial, createWaterMaterial, FADE, fadeProgress, floodRise, originChunk } from './renderer.js';
 import { distToSquare, gridKey } from './shorthands.js';
 
@@ -173,12 +173,12 @@ function createGroundTiles(looks, fader) {
      * @param {{ x: number, z: number }} chunk @param {import('three').Group} group */
     add(shapes, chunk, group) {
       bordersChanged = true;
-      return shapes.map(({ positions, normals, colors, marks, inside, wet, finest, keepDetail, lowest, highest }, i) => {
+      return shapes.map(({ positions, normals, colors, marks, inside, wet, dry, finest, keepDetail, lowest, highest }, i) => {
         const column = i % CHUNK.tilesPerSide;
         const row = Math.floor(i / CHUNK.tilesPerSide);
         const mesh = createLandMesh(
           // Without `inside` the graphics card reads 0, which means "not under a shape".
-          { position: [positions, 3], normal: [normals, 3], color: [colors, 3], marks: [marks, 4], ...(inside && { inside: [inside, 1] }), ...(wet && { wet: [wet, 1] }) },
+          { position: [positions, 3], normal: [normals, 3], color: [colors, 3], marks: [marks, 4], ...(inside && { inside: [inside, 1] }), ...(wet && { wet: [wet, 1] }), ...(dry && { dry: [dry, 1] }) },
           [tileCentre(column), (lowest + highest) / 2, tileCentre(row)],
           Math.hypot(TILE_SIZE, TILE_SIZE, highest - lowest) / 2,
         );
@@ -233,9 +233,9 @@ function createGroundTiles(looks, fader) {
       const tileZ = Math.floor(cornerZ / TILE_SIZE);
       const tile = tiles.get(gridKey(tileX, tileZ));
       if (!tile) return null;
-      const { position, marks } = tile.mesh.geometry.attributes;
+      const { position, marks, dry } = tile.mesh.geometry.attributes;
       const ground = readTileGround(position.array, tile.finest, cornerX - tileX * TILE_SIZE, cornerZ - tileZ * TILE_SIZE);
-      return { ...ground, grass: marks.array[ground.spot * 4 + 3] / 255 };
+      return { ...ground, grass: (marks.array[ground.spot * 4 + 3] / 255) * grassLeft(dry?.array[ground.spot] ?? 0) };
     },
 
     /** Goes through the finest triangles around a spot. Tiles that only have the last detail level are left out.

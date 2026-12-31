@@ -38,9 +38,9 @@ const FIX_ROUNDS = 2; // more rounds hardly help
 /** Makes the land bolder, like a game world: everything above the floodplain grows by `gain`. The floodplain and the rivers
  * keep their real heights. From `from` to `full` metres the change comes in gradually. */
 const BOLD = { gain: 1.7, from: 22, full: 32 };
-/** The game's land is this many times bigger than the real one, in every direction. This file works in real metres;
+/** The game's land is this many times bigger than the real one, in every direction: 1 is true to life, and fits a player of 2 m. This file works in real metres;
  * the number goes into the source file, and npm run points applies it. After changing it, move the PLACES in config.js too. */
-const SCALE = 2;
+const SCALE = 1;
 // The river, in survey metres. lowest, highest: heights at which flat ground is water. margin: how far the sheet of water reaches past the banks,
 // so that it can flood low ground beside them.
 const NILE = { lowest: 12.5, highest: 19, spacing: 480, clearance: 60, margin: 90, widest: 1200, sheetHalf: 200, fieldsAbove: 11 };
@@ -61,8 +61,8 @@ const SOURCE_STYLES = {
 const profile = (/** @type {string} */ name) => PROFILES.findIndex((entry) => entry.name === name);
 const SOURCE_LOOKS = {
   floodplain: { color: '#7f9653', roughness: 0.015, grass: 1 },
-  bank: { color: '#94845a', roughness: 0.02, grass: 0.45 },
-  bed: { color: '#8a7650', roughness: 0.02 },
+  bank: { color: '#94845a', roughness: 0.02, grass: 1 },
+  bed: { color: '#8a7650', roughness: 0.02, grass: 1 },
   desertEdge: { color: '#dbc090', roughness: 0.12, dunes: 0.5 },
   plateau: { color: '#cfae7c', roughness: 0.2, rockiness: 0.2, strata: 0.2, grooves: 0.3, dunes: 1 },
   scarp: { color: '#c49d6e', roughness: 0.12, rockiness: 0.65, strata: 0.7, grooves: 0.6 },

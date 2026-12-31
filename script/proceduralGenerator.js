@@ -1,7 +1,7 @@
 // Procedural generator: turns terrain info into everything a chunk draws.
 // Order of work: curves -> shapes -> ground -> chunks. terrainDecompresser.js reads the file.
 // There is no three.js here, so it also runs in a background worker and in tests.
-import { ALONG_REPEAT, CHUNK, DETAIL_LEVELS, DUNE_SEED, DUNES, FACETS, GRASS, LIGHT, PROFILES, ROCK, SHAPE, SHORE, STEP_RISER, STRATA, SURFACES, TERRAIN } from './config.js';
+import { ALONG_REPEAT, CHUNK, DETAIL_LEVELS, DUNE_SEED, DUNES, FACETS, GRASS, GREEN, LIGHT, PROFILES, ROCK, SHAPE, SHORE, STEP_RISER, STRATA, SURFACES, TERRAIN } from './config.js';
 import { growPlants } from './flora.js';
 import { clamp, gridKey, lerp, smooth, toLinear } from './shorthands.js';
 import { linkTo, openTerrain, REGION_SIZE } from './terrainDecompresser.js';
@@ -30,6 +30,7 @@ const toTraits = ({ color, roughness, profile = 0, rockiness = 0, strata = 0, gr
 const BASE_TRAITS = toTraits(TERRAIN.base);
 const ROCK_COLOR = toLinear(ROCK.color);
 const DUNE_COLOR = toLinear(DUNES.color);
+const GREEN_SHIFT = toLinear(GREEN.colors.field).map((channel, c) => channel - toLinear(GREEN.colors.desert)[c]);
 
 // ============================================================================
 // CURVES
@@ -702,20 +703,28 @@ function addDetail(x, z, height, traits, at, cover) {
   return height;
 }
 
+/** How green the ground's own colour is, 0-1. It ends a little after the grass does. The same sum as in the shader. @param {number} green metres from the desert */
+const greenShare = (green) => smooth(clamp((green + GREEN.fade * 0.4) / (GREEN.fade * 1.4), 0, 1));
+
+/** Distance from the desert as one byte: 0 = GREEN.reach metres or more inside the green land, 255 = as far outside. @param {number} green metres */
+const codeGreen = (green) => Math.round(clamp(0.5 - green / GREEN.reach / 2, 0, 1) * 255);
+/** Share of the grass that is left near the desert, 0-1. @param {number} code see codeGreen */
+export const grassLeft = (code) => smooth(clamp(((0.5 - code / 255) * 2 * GREEN.reach) / GREEN.fade, 0, 1));
+
 /** How thick the grass is, 0-1. It covers all fields, thicker in some places than in others, and thins out towards bare land and slopes.
- * @param {number} x @param {number} z @param {number} upward 1 = level @param {number} grass the land's own value */
-function growGrass(x, z, upward, grass) {
-  if (grass < 0.1 || upward < 0.8) return 0;
+ * @param {number} x @param {number} z @param {number} upward 1 = level @param {number} green metres from the desert */
+function growGrass(x, z, upward, green) {
+  if (green <= -GREEN.reach || upward < 0.8) return 0; // up to the border and a bit past it; the fade itself is worked out per blade and per pixel
   const patch = valueNoise(x / GRASS.patchScale + 3.7, z / GRASS.patchScale - 61.2) + 0.5 * valueNoise(x / (GRASS.patchScale * 0.3) - 17.1, z / (GRASS.patchScale * 0.3) + 9.6);
   const thickness = lerp(GRASS.thinnest, 1, smooth(clamp(patch * 0.7 + 0.5, 0, 1)));
-  return thickness * smooth(clamp((grass - 0.1) / 0.5, 0, 1)) * clamp((upward - 0.8) / 0.12, 0, 1);
+  return thickness * clamp((upward - 0.8) / 0.12, 0, 1);
 }
 
 /** Final colour of a spot, and how strongly layers and grooves are drawn over it. They only show where the ground is steep.
  * @param {number} x @param {number} z @param {number} upward slope: 1 = level ground, 0 = a wall
  * @param {Float32Array} traits @param {number} at where this spot's traits start @param {number} cover share of the ground under dunes
- * @param {{ colors: Uint16Array, marks: Uint8Array }} tile the largest number means full @param {number} vertex @param {number} [wet] 0-255, see wetGround */
-function paintGround(x, z, upward, traits, at, cover, { colors, marks }, vertex, wet = 0) {
+ * @param {{ colors: Uint16Array, marks: Uint8Array }} tile the largest number means full @param {number} vertex @param {number} green see measureGreen @param {number} [wet] 0-255, see wetGround */
+function paintGround(x, z, upward, traits, at, cover, { colors, marks }, vertex, green, wet = 0) {
   const rockiness = traits[at + TRAIT.rockiness] * (1 - cover);
   const strata = traits[at + TRAIT.strata] * (1 - cover);
   const grooves = traits[at + TRAIT.grooves] * (1 - cover);
@@ -730,8 +739,10 @@ function paintGround(x, z, upward, traits, at, cover, { colors, marks }, vertex,
     marks[vertex * 4 + 1] = clamp(grooves * steep, 0, 1) * 255;
     marks[vertex * 4 + 2] = (layerDrift(x, z) / STRATA.drift + 1) * 0.5 * 255; // how far the layers have risen here
   }
-  marks[vertex * 4 + 3] = growGrass(x, z, upward, traits[at + TRAIT.grass]) * clamp((aboveWater(wet) - SHORE.grassFrom[0]) / (SHORE.grassFrom[1] - SHORE.grassFrom[0]), 0, 1) * 255;
-  for (let c = 0; c < 3; c++) colors[vertex * 3 + c] = clamp(lerp(lerp(traits[at + TRAIT.color + c], DUNE_COLOR[c], cover * 0.7), ROCK_COLOR[c], bare) * shade, 0, 1) * 65535;
+  marks[vertex * 4 + 3] = growGrass(x, z, upward, green) * clamp((aboveWater(wet) - SHORE.grassFrom[0]) / (SHORE.grassFrom[1] - SHORE.grassFrom[0]), 0, 1) * 255;
+  // The colours of field and desert blend over hundreds of metres. This moves the change to where the grass ends.
+  const shift = greenShare(green) - traits[at + TRAIT.grass];
+  for (let c = 0; c < 3; c++) colors[vertex * 3 + c] = clamp(lerp(lerp(Math.max(0, traits[at + TRAIT.color + c] + GREEN_SHIFT[c] * shift), DUNE_COLOR[c], cover * 0.7), ROCK_COLOR[c], bare) * shade, 0, 1) * 65535;
 }
 
 // ============================================================================
@@ -891,7 +902,7 @@ function spreadPlane(plane, share, strength, targets, basePush, side, passes) {
 // ============================================================================
 
 const BLOCK = TERRAIN.fieldBlock; // distance between block centres; each block reaches this far each way
-const MAX_BLOCKS = 100; // a 7 x 7 chunk area needs 81; finished blocks kept in memory, about 0.2 MB each
+const MAX_BLOCKS = 300; // a 7 x 7 chunk area needs 289; finished blocks kept in memory, about 0.2 MB each
 
 /** How far past a position the sampler may look for curves: two blocks, plus the reach of the coarsest grid. */
 export const FIELD_MARGIN = BLOCK * 2 + TERRAIN.fieldSpacing * SOLVE_STEPS[0].coarseness * 1.5;
@@ -978,12 +989,66 @@ export function createTerrainSampler(findPieces) {
     return out;
   }
 
+  /** How far each spot of a grid lies inside the green land, in metres; below 0 is desert.
+   * @param {Grid} grid @param {boolean} isWide also measure it for spots up to GREEN.blobs from the border, for plants
+   * @returns {{ greens: Float32Array, rooms: Float32Array | null }} greens: exact near the border, and just a big number further away. rooms: rougher, but right everywhere */
+  function measureGreen(grid, isWide) {
+    const { side, spacing: step, startX, startZ, shifts } = grid;
+    // The sheet reaches past the grid, so that neighbouring chunks agree on their border.
+    const pad = isWide ? Math.ceil(GREEN.blobs / TRAIT_SPACING) + 1 : 1;
+    const { sheet: [grass], width, first } = joinBlocks({
+      side: side + Math.ceil((2 * pad * TRAIT_SPACING) / step), spacing: step, startX: startX - pad * TRAIT_SPACING, startZ: startZ - pad * TRAIT_SPACING,
+    }, TRAIT_SPACING, TRAIT_SIDE, (field) => [field.traits[TRAIT.grass]]);
+    const depth = grass.length / width;
+
+    // Grass fades slowly from the fields to the desert. Its value and how fast it changes tell where it is one half, which is the border.
+    const near = grass.map((value, at) => {
+      const [column, row] = [at % width, Math.floor(at / width)];
+      const [left, right] = [column ? at - 1 : at, column < width - 1 ? at + 1 : at];
+      const [above, below] = [row ? at - width : at, row < depth - 1 ? at + width : at];
+      const change = Math.hypot((grass[right] - grass[left]) / (right - left), ((grass[below] - grass[above]) * width) / (below - above)) / TRAIT_SPACING;
+      return clamp((value - 0.5) / Math.max(change, 1e-4), -400, 400);
+    });
+    /** The two passes of a classic distance map. @type {Float32Array | null} */
+    let wide = null;
+    if (isWide) {
+      const far = grass.map((value) => (value < 0.5 ? 0 : 1e6));
+      const reach = (/** @type {number} */ at, /** @type {number} */ way) => {
+        const column = at % width;
+        const row = Math.floor(at / width);
+        const look = (/** @type {number} */ stepX, /** @type {number} */ stepZ) => {
+          if (column + stepX < 0 || column + stepX >= width || row + stepZ < 0 || row + stepZ >= depth) return;
+          far[at] = Math.min(far[at], far[at + stepX + stepZ * width] + Math.hypot(stepX, stepZ) * TRAIT_SPACING);
+        };
+        for (const [stepX, stepZ] of [[-1, 0], [-1, -1], [0, -1], [1, -1]]) look(stepX * way, stepZ * way);
+      };
+      for (let at = 0; at < far.length; at++) reach(at, 1);
+      for (let at = far.length - 1; at >= 0; at--) reach(at, -1);
+      wide = far;
+    }
+
+    const greens = new Float32Array(side * side);
+    const rooms = isWide ? new Float32Array(side * side) : null;
+    for (let spot = 0; spot < greens.length; spot++) {
+      const x = startX + (spot % side) * step + (shifts ? shifts[spot * 2] : 0);
+      const z = startZ + Math.floor(spot / side) * step + (shifts ? shifts[spot * 2 + 1] : 0);
+      const [placeX, placeZ] = [x / TRAIT_SPACING - first.column, z / TRAIT_SPACING - first.row];
+      const [left, top] = [Math.floor(placeX), Math.floor(placeZ)];
+      const [u, v] = [placeX - left, placeZ - top];
+      const at = top * width + left;
+      const read = (/** @type {Float32Array} */ plane) => lerp(lerp(plane[at], plane[at + 1], u), lerp(plane[at + width], plane[at + width + 1], u), v);
+      greens[spot] = read(near) + valueNoise(x / GREEN.ragged.scale + 51.7, z / GREEN.ragged.scale - 33.3) * GREEN.ragged.amount;
+      if (rooms && wide) rooms[spot] = Math.min(read(wide), GREEN.blobs);
+    }
+    return { greens, rooms };
+  }
+
   /**
    * Samples a whole square grid at once. This is much faster than asking spot by spot.
-   * @param {Grid} grid
-   * @returns {{ heights: Float32Array, traits: Float32Array, covers: Float32Array }} traits: TRAIT_COUNT numbers per spot. covers: share under dunes
+   * @param {Grid} grid @param {'heights' | 'far' | 'full'} [want] heights: leave out how green the land is. full: also what plants need
+   * @returns {{ heights: Float32Array, traits: Float32Array, covers: Float32Array, greens: Float32Array, rooms: Float32Array | null }} traits: TRAIT_COUNT numbers per spot. covers: share under dunes. greens, rooms: see measureGreen
    */
-  function sampleGrid(grid) {
+  function sampleGrid(grid, want = 'heights') {
     const { side, spacing, startX, startZ, shifts } = grid;
     const heights = readField(grid, TERRAIN.fieldSpacing, HEIGHT_SIDE, (field) => [field.heights], 1);
     const traits = readField(grid, TRAIT_SPACING, TRAIT_SIDE, (field) => field.traits, TRAIT_COUNT);
@@ -997,7 +1062,7 @@ export function createTerrainSampler(findPieces) {
       // The land is finished here; now the wind lays sand over it.
       if (cover > 0) heights[spot] += (sumDunes(x, z).height - DUNES.sink * DUNES.hills[0].height) * cover;
     }
-    return { heights, traits, covers };
+    return { heights, traits, covers, ...(want === 'heights' ? { greens: new Float32Array(0), rooms: null } : measureGreen(grid, want === 'full')) };
   }
 
   return {
@@ -1021,8 +1086,9 @@ export function createTerrainSampler(findPieces) {
 /** marks: strength of the layers, strength of the grooves, how far the layers have risen, and grass; see paintGround.
  * inside: metres within a shape's rim, where the shape covers the ground; below 0 is outside, null means no shape here.
  * wet: how low the ground lies next to a river, see wetGround; null means there is no water here.
+ * dry: how near the desert is, see codeGreen; null means that all of the tile is on one side.
  * finest: the first detail level this tile has. keepDetail: never simplify this tile.
- * @typedef {{ positions: Float32Array, normals: Int16Array, colors: Uint16Array, marks: Uint8Array, inside: Float32Array | null, wet: Uint8Array | null, finest: number,
+ * @typedef {{ positions: Float32Array, normals: Int16Array, colors: Uint16Array, marks: Uint8Array, inside: Float32Array | null, wet: Uint8Array | null, dry: Uint8Array | null, finest: number,
  *   keepDetail: boolean, lowest: number, highest: number }} TileShape */
 /** plants: see flora.js. @typedef {{ tiles: TileShape[], parts: PartShape[], plants: ReturnType<typeof growPlants> | null }} ChunkShape */
 
@@ -1064,8 +1130,9 @@ export async function buildChunkShape(terrain, chunkX, chunkZ, isFull = true) {
         return owner.chunkX === chunkX && owner.chunkZ === chunkZ;
       })
       .map((part) => buildPartShape(shape, part, chunkX, chunkZ, isFull)));
-  const tiles = (isFull ? buildTiles : buildFarTiles)(terrain.sampler, shapes, chunkX, chunkZ);
-  return { tiles, parts, plants: isFull ? growPlants(tiles, terrain.findShapes(centreX, centreZ, CHUNK.size / 2 + BLOCK).filter(isSheet), chunkX, chunkZ) : null };
+  if (!isFull) return { tiles: buildFarTiles(terrain.sampler, shapes, chunkX, chunkZ), parts, plants: null };
+  const land = buildTiles(terrain.sampler, shapes, chunkX, chunkZ);
+  return { tiles: land.tiles, parts, plants: growPlants(land, terrain.findShapes(centreX, centreZ, CHUNK.size / 2 + BLOCK).filter(isSheet), chunkX, chunkZ) };
 }
 
 /** Nudges facet corners off the grid, the same way for everyone. Corners on a tile's border only move along it, so each
@@ -1103,14 +1170,18 @@ function fillBetween(values, side, size, wanted) {
   }
 }
 
-/** An empty tile. @param {number} count vertices @param {number} finest @param {boolean} hasShape @param {boolean} hasWater @param {boolean} keepDetail @returns {TileShape} */
-const createTile = (count, finest, hasShape, hasWater, keepDetail) => ({
+/** Does any land here lie near the border? @param {ArrayLike<number>} codes see codeGreen */
+const isMixed = (codes) => Array.prototype.some.call(codes, (code) => code !== codes[0] || (code > 0 && code < 255));
+
+/** An empty tile. @param {number} count vertices @param {number} finest @param {boolean} hasShape @param {boolean} hasWater @param {boolean} hasBorder @param {boolean} keepDetail @returns {TileShape} */
+const createTile = (count, finest, hasShape, hasWater, hasBorder, keepDetail) => ({
   positions: new Float32Array(count * 3),
   normals: new Int16Array(count * 3),
   colors: new Uint16Array(count * 3),
   marks: new Uint8Array(count * 4),
   inside: hasShape ? new Float32Array(count) : null,
   wet: hasWater ? new Uint8Array(count) : null,
+  dry: hasBorder ? new Uint8Array(count) : null,
   finest,
   keepDetail,
   lowest: Infinity,
@@ -1130,7 +1201,7 @@ function buildFarTiles(sampler, shapes, chunkX, chunkZ) {
   const gridSide = (CHUNK_SIDE - 1) / stride + 1;
   const shifts = nudgeCorners(startX, startZ, stride / 2);
   const grid = { side: gridSide, spacing, startX, startZ, shifts };
-  const { heights, traits, covers } = sampler.sampleGrid(grid);
+  const { heights, traits, covers, greens } = sampler.sampleGrid(grid, 'far');
   const { inside } = fitGround(shapes, heights, grid);
   const wet = wetGround(shapes, heights, grid);
 
@@ -1138,13 +1209,14 @@ function buildFarTiles(sampler, shapes, chunkX, chunkZ) {
     const firstColumn = (tile % CHUNK.tilesPerSide) * (side - 1);
     const firstRow = Math.floor(tile / CHUNK.tilesPerSide) * (side - 1);
     const spots = Array.from({ length: side ** 2 }, (_, i) => (firstRow + Math.floor(i / side)) * gridSide + firstColumn + (i % side));
-    const shape = createTile(count, finest, spots.some((spot) => inside[spot] > FAR_OUTSIDE), spots.some((spot) => wet?.[spot]), false);
+    const shape = createTile(count, finest, spots.some((spot) => inside[spot] > FAR_OUTSIDE), spots.some((spot) => wet?.[spot]), isMixed(spots.map((spot) => codeGreen(greens[spot]))), false);
     spots.forEach((spot, vertex) => {
       shape.positions[vertex * 3] = (spot % gridSide) * spacing + shifts[spot * 2] - CHUNK.size / 2;
       shape.positions[vertex * 3 + 1] = heights[spot];
       shape.positions[vertex * 3 + 2] = Math.floor(spot / gridSide) * spacing + shifts[spot * 2 + 1] - CHUNK.size / 2;
       if (shape.inside) shape.inside[vertex] = inside[spot];
       if (shape.wet && wet) shape.wet[vertex] = wet[spot];
+      if (shape.dry) shape.dry[vertex] = codeGreen(greens[spot]);
       shape.lowest = Math.min(shape.lowest, heights[spot]);
       shape.highest = Math.max(shape.highest, heights[spot]);
     });
@@ -1152,14 +1224,15 @@ function buildFarTiles(sampler, shapes, chunkX, chunkZ) {
       const spot = (firstRow + tileRow / stride) * gridSide + firstColumn + tileColumn / stride;
       const x = startX + (spot % gridSide) * spacing + shifts[spot * 2];
       const z = startZ + Math.floor(spot / gridSide) * spacing + shifts[spot * 2 + 1];
-      paintGround(x, z, upward, traits, spot * TRAIT_COUNT, covers[spot], shape, vertex, wet?.[spot]);
+      paintGround(x, z, upward, traits, spot * TRAIT_COUNT, covers[spot], shape, vertex, greens[spot], wet?.[spot]);
     });
     return shape;
   });
 }
 
 /** @param {ReturnType<typeof createTerrainSampler>} sampler
- * @param {Shape[]} shapes @param {number} chunkX @param {number} chunkZ @returns {TileShape[]} */
+ * @param {Shape[]} shapes @param {number} chunkX @param {number} chunkZ
+ * @returns {{ tiles: TileShape[], greens: Float32Array, rooms: Float32Array }} greens, rooms: for every facet corner, see measureGreen */
 function buildTiles(sampler, shapes, chunkX, chunkZ) {
   const spacing = CHUNK.vertexSpacing;
   const startX = chunkX * CHUNK.size - CHUNK.size / 2;
@@ -1167,36 +1240,41 @@ function buildTiles(sampler, shapes, chunkX, chunkZ) {
 
   // Facet corners first. Then the fine grid, which lies exactly on the facets until a shape bends it.
   const corners = nudgeCorners(startX, startZ);
-  const { heights: cornerHeights, traits, covers } = sampler.sampleGrid({ side: FACET_SIDE, spacing: spacing * 2, startX, startZ, shifts: corners });
+  const { heights: cornerHeights, traits, covers, greens, rooms } = sampler.sampleGrid({ side: FACET_SIDE, spacing: spacing * 2, startX, startZ, shifts: corners }, 'full');
   const cornerWet = wetGround(shapes, cornerHeights, { side: FACET_SIDE, spacing: spacing * 2, startX, startZ, shifts: corners });
   const heights = new Float32Array(CHUNK_SIDE ** 2);
   const wet = new Float32Array(cornerWet ? heights.length : 0);
+  const dry = new Float32Array(heights.length);
   const shifts = new Float32Array(CHUNK_SIDE ** 2 * 2);
   cornerHeights.forEach((height, corner) => {
     const spot = Math.floor(corner / FACET_SIDE) * 2 * CHUNK_SIDE + (corner % FACET_SIDE) * 2;
     heights[spot] = height;
     if (cornerWet) wet[spot] = cornerWet[corner];
+    dry[spot] = codeGreen(greens[corner]);
     shifts[spot * 2] = corners[corner * 2];
     shifts[spot * 2 + 1] = corners[corner * 2 + 1];
   });
   fillBetween(heights, CHUNK_SIDE, 1);
   if (cornerWet) fillBetween(wet, CHUNK_SIDE, 1);
+  fillBetween(dry, CHUNK_SIDE, 1);
   fillBetween(shifts, CHUNK_SIDE, 2);
   const fit = fitGround(shapes, heights, { side: CHUNK_SIDE, spacing, startX, startZ, shifts });
 
-  return Array.from({ length: CHUNK.tilesPerSide ** 2 }, (_, tile) => {
+  const tiles = Array.from({ length: CHUNK.tilesPerSide ** 2 }, (_, tile) => {
     const firstColumn = (tile % CHUNK.tilesPerSide) * TILE_QUADS;
     const firstRow = Math.floor(tile / CHUNK.tilesPerSide) * TILE_QUADS;
     const ground = new Float32Array(TILE_SIDE ** 2);
     const inside = new Float32Array(TILE_SIDE ** 2);
     let keepDetail = false;
     let hasWater = false;
+    const codes = new Float32Array(TILE_SIDE ** 2);
     for (let vertex = 0; vertex < ground.length; vertex++) {
       const spot = (firstRow + Math.floor(vertex / TILE_SIDE)) * CHUNK_SIDE + firstColumn + (vertex % TILE_SIDE);
       ground[vertex] = heights[spot];
       inside[vertex] = fit.inside[spot];
       if (fit.steep[spot]) keepDetail = true;
       if (wet[spot]) hasWater = true;
+      codes[vertex] = dry[spot];
     }
 
     // Where no shape lies on the ground, it stays on its facets. A border counts for both tiles that share it, so they agree.
@@ -1213,7 +1291,7 @@ function buildTiles(sampler, shapes, chunkX, chunkZ) {
     // Under the middle of a wide river nobody sees the ground, so only tiles with a rim on them need the fine grid.
     const finest = hasShape && inside.some((metres) => metres <= 0) ? 0 : 1;
     const { step, side, count } = TILE_LAYOUTS[finest];
-    const shape = createTile(count, finest, hasShape, hasWater, keepDetail);
+    const shape = createTile(count, finest, hasShape, hasWater, isMixed(codes), keepDetail);
     for (let vertex = 0; vertex < side ** 2; vertex++) {
       const column = firstColumn + (vertex % side) * step;
       const row = firstRow + Math.floor(vertex / side) * step;
@@ -1224,6 +1302,7 @@ function buildTiles(sampler, shapes, chunkX, chunkZ) {
       shape.positions[vertex * 3 + 2] = row * spacing + shifts[spot * 2 + 1] - CHUNK.size / 2;
       if (shape.inside) shape.inside[vertex] = inside[from];
       if (shape.wet) shape.wet[vertex] = wet[spot];
+      if (shape.dry) shape.dry[vertex] = dry[spot];
       shape.lowest = Math.min(shape.lowest, ground[from]);
       shape.highest = Math.max(shape.highest, ground[from]);
     }
@@ -1239,18 +1318,19 @@ function buildTiles(sampler, shapes, chunkX, chunkZ) {
         const at = row * FACET_SIDE + column;
         const x = startX + column * spacing * 2 + corners[at * 2];
         const z = startZ + row * spacing * 2 + corners[at * 2 + 1];
-        paintGround(x, z, upward, traits, at * TRAIT_COUNT, covers[at], shape, vertex, cornerWet?.[at]);
+        paintGround(x, z, upward, traits, at * TRAIT_COUNT, covers[at], shape, vertex, greens[at], cornerWet?.[at]);
       });
     }
     return shape;
   });
+  return { tiles, greens, rooms: /** @type {Float32Array} */ (rooms) };
 }
 
 /** Fills in the vertices that hold the facets of one detail level.
  * @param {TileShape} tile @param {number} stride
  * @param {(column: number, row: number, isLower: boolean, upward: number, vertex: number) => void} paint column, row: the grid spot this facet belongs to;
  * isLower: it is the bottom right half of its square; upward: 1 = level, 0 = a wall */
-function paintFacets({ positions, normals, colors, marks, inside, wet, finest }, stride, paint) {
+function paintFacets({ positions, normals, colors, marks, inside, wet, dry, finest }, stride, paint) {
   const { step, side, starts } = TILE_LAYOUTS[finest];
   let vertex = starts[stride];
   for (let row = 0; row < TILE_QUADS; row += stride) {
@@ -1290,6 +1370,7 @@ function paintFacets({ positions, normals, colors, marks, inside, wet, finest },
         for (let i = 0; i < 4; i++) marks[own * 4 + i] = marks[vertex * 4 + i];
         if (inside) inside[vertex] = inside[own];
         if (wet) wet[vertex] = wet[own];
+        if (dry) dry[vertex] = dry[own];
         vertex++;
       }
     }
@@ -1439,7 +1520,7 @@ export async function loadTerrain(file) {
     /** Unpacks everything needed to sample the ground inside a square. Do this before anything else there.
      * @param {number} centreX @param {number} centreZ @param {number} halfSize */
     async prepare(centreX, centreZ, halfSize) {
-      const wanted = listRegions(centreX, centreZ, halfSize + FIELD_MARGIN);
+      const wanted = listRegions(centreX, centreZ, halfSize + FIELD_MARGIN + GREEN.blobs + TRAIT_SPACING * 3);
       const ready = await Promise.all(wanted.map(({ x, z, key }) => regions.get(key) ?? buildRegion(x, z)));
       wanted.forEach(({ key }, i) => {
         regions.delete(key); // moves it to the end of the line
