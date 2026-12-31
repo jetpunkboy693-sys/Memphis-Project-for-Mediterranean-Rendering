@@ -1,7 +1,7 @@
 // Procedural generator: turns terrain info into everything a chunk draws.
 // Order of work: curves -> shapes -> ground -> chunks. terrainDecompresser.js reads the file.
 // There is no three.js here, so it also runs in a background worker and in tests.
-import { ALONG_REPEAT, CHUNK, DETAIL_LEVELS, DUNES, FACETS, PROFILES, ROCK, SHAPE, STEP_RISER, STRATA, TERRAIN } from './config.js';
+import { ALONG_REPEAT, CHUNK, DETAIL_LEVELS, DUNE_SEED, DUNES, FACETS, LIGHT, PROFILES, ROCK, SHAPE, STEP_RISER, STRATA, TERRAIN } from './config.js';
 import { clamp, gridKey, lerp, smooth, toLinear } from './shorthands.js';
 import { linkTo, openTerrain, REGION_SIZE } from './terrainDecompresser.js';
 
@@ -573,21 +573,66 @@ function coverWithDunes(x, z, dunes) {
   return ((dunes - 0.1) / 0.9) * smooth(clamp((field + 0.35) / 0.5, 0, 1));
 }
 
-/** Where a spot lies between two hollows: 0-1, rising until DUNES.crestAt. @param {number} x @param {number} z */
-function placeOnDune(x, z) {
-  const bend = valueNoise(x / DUNES.bendScale - 13.7, z / DUNES.bendScale + 88.1) * DUNES.bend;
-  const along = (x * DUNES.across[0] + z * DUNES.across[1] + bend) / DUNES.spacing;
-  return along - Math.floor(along);
+/** One hill: its middle, then how x and z turn into its long and its wide direction (1 = its edge), and its height.
+ * @typedef {{ cellX: number, cellZ: number, x: number, z: number, longX: number, longZ: number, wideX: number, wideZ: number, height: number }} Dune */
+
+/** Hills made lately, so that neighbouring spots do not make them again. One list per kind. @type {Dune[][]} */
+const recentDunes = DUNES.hills.map(() => []);
+
+/** The hill that belongs to a square. @param {number} kind @param {number} cellX @param {number} cellZ @returns {Dune} */
+function getDune(kind, cellX, cellZ) {
+  const place = (cellX & 63) * 64 + (cellZ & 63);
+  const recent = recentDunes[kind][place];
+  if (recent && recent.cellX === cellX && recent.cellZ === cellZ) return recent;
+  const { spacing, height } = DUNES.hills[kind];
+  const random = (/** @type {number} */ which) =>
+    hashCorner(cellX + DUNE_SEED * 7919 + (kind * 8 + which) * 104729, cellZ - (kind * 8 + which) * 15485863) / 2 + 0.5;
+  const angle = random(2) * Math.PI;
+  const long = lerp(0.6, 1, random(3)) * spacing; // never more than one square, so only the squares around a spot matter
+  const wide = long * lerp(0.6, 1, random(4));
+  return (recentDunes[kind][place] = {
+    cellX,
+    cellZ,
+    x: (cellX + random(0)) * spacing,
+    z: (cellZ + random(1)) * spacing,
+    longX: Math.cos(angle) / long,
+    longZ: Math.sin(angle) / long,
+    wideX: -Math.sin(angle) / wide,
+    wideZ: Math.cos(angle) / wide,
+    height: height * lerp(0.4, 1, random(5)),
+  });
 }
 
-/** Height of the dunes, in metres. Half of it is below the ground's own height, so the land as a whole stays level.
- * @param {number} x @param {number} z @param {number} cover 0-1 */
-function duneHeight(x, z, cover) {
-  const part = placeOnDune(x, z);
-  const rise = part < DUNES.crestAt ? (part / DUNES.crestAt) ** 1.4 : (1 - part) / (1 - DUNES.crestAt);
-  // Ridges swell and shrink along their length, so none of them is an endless wall.
-  const size = 0.7 + 0.3 * valueNoise(x / (DUNES.bendScale * 0.6) + 29.4, z / (DUNES.bendScale * 0.6) + 5.8);
-  return (rise * size - 0.35) * cover * DUNES.height;
+/** All hills at a spot together: their height, and how much they climb per metre east and south. @param {number} x @param {number} z */
+function sumDunes(x, z) {
+  let [height, slopeX, slopeZ] = [0, 0, 0];
+  for (let kind = 0; kind < DUNES.hills.length; kind++) {
+    const { spacing } = DUNES.hills[kind];
+    const cellX = Math.floor(x / spacing);
+    const cellZ = Math.floor(z / spacing);
+    for (let i = 0; i < 9; i++) {
+      const dune = getDune(kind, cellX + (i % 3) - 1, cellZ + Math.floor(i / 3) - 1);
+      const [offX, offZ] = [x - dune.x, z - dune.z];
+      const long = offX * dune.longX + offZ * dune.longZ;
+      const wide = offX * dune.wideX + offZ * dune.wideZ;
+      const inside = 1 - long * long - wide * wide;
+      if (inside <= 0) continue;
+      // Rounded on top, and flat where it meets the ground, so no edge shows.
+      height += inside * inside * dune.height;
+      const fall = -4 * inside * dune.height;
+      slopeX += fall * (long * dune.longX + wide * dune.wideX);
+      slopeZ += fall * (long * dune.longZ + wide * dune.wideZ);
+    }
+  }
+  return { height, slopeX, slopeZ };
+}
+
+/** Brightness of the sand: soft light on the side towards the sun, soft shade on the other. @param {number} x @param {number} z */
+function shadeDunes(x, z) {
+  const { slopeX, slopeZ } = sumDunes(x, z);
+  const [sunX, , sunZ] = LIGHT.sun.direction;
+  const light = -(slopeX * sunX + slopeZ * sunZ) / Math.hypot(sunX, sunZ);
+  return 1 + clamp(light * DUNES.shade, -0.25, 0.1);
 }
 
 /** Final height of a spot. @param {number} x @param {number} z @param {number} height from the curves
@@ -602,11 +647,10 @@ function addDetail(x, z, height, traits, at) {
   if (rockiness > 0.01) height += cragHeight(x, z, rockiness);
   const strata = traits[at + TRAIT.strata] * (1 - cover);
   if (strata > 0.01) height += wearLayers(height - layerDrift(x, z)) * strata;
-  if (cover > 0) height += duneHeight(x, z, cover);
   const roughness = traits[at + TRAIT.roughness];
   if (roughness > 0) {
     height += roughenHeight(x, z, roughness);
-    height += valueNoise(x / FACETS.reliefScale - 31.7, z / FACETS.reliefScale + 12.9) * FACETS.relief * Math.min(1, roughness / FACETS.fullFrom);
+    height += valueNoise(x / FACETS.reliefScale - 31.7, z / FACETS.reliefScale + 12.9) * FACETS.relief * Math.min(1, roughness / FACETS.fullFrom) * (1 - cover); // sand is smooth
   }
   return height;
 }
@@ -623,7 +667,7 @@ function paintGround(x, z, upward, traits, at, { colors, marks }, to) {
   let bare = 0;
   let shade = 1;
   for (const { scale, amount } of TERRAIN.patches) shade += valueNoise(x / scale, z / scale) * amount;
-  if (cover > 0 && placeOnDune(x, z) > DUNES.crestAt) shade *= lerp(1, DUNES.steepShade, cover);
+  if (cover > 0) shade *= lerp(1, shadeDunes(x, z), cover);
   if (rockiness > 0.01 || strata > 0.01 || grooves > 0.01) {
     const steep = smooth(clamp((1 - upward - ROCK.bareFrom) / (ROCK.bareTo - ROCK.bareFrom), 0, 1));
     bare = steep * Math.max(rockiness, strata);
@@ -891,6 +935,9 @@ export function createTerrainSampler(findPieces) {
       const x = startX + (spot % side) * spacing + (shifts ? shifts[spot * 2] : 0);
       const z = startZ + Math.floor(spot / side) * spacing + (shifts ? shifts[spot * 2 + 1] : 0);
       heights[spot] = addDetail(x, z, heights[spot], traits, spot * TRAIT_COUNT);
+      // The land is finished here; now the wind lays sand over it.
+      const cover = coverWithDunes(x, z, traits[spot * TRAIT_COUNT + TRAIT.dunes]);
+      if (cover > 0) heights[spot] += (sumDunes(x, z).height - DUNES.sink * DUNES.hills[0].height) * cover;
     }
     return { heights, traits };
   }

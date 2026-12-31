@@ -64,19 +64,16 @@ export const ROCK = {
   bareTo: 0.16,
 };
 
-// Dunes: long ridges of sand that run from north-north-west to south-south-east, as in Egypt's western desert.
-// Their west side is gentle and their east side steep, so the sun leaves the steep side in shade.
-// They lie in fields, with open ground between them. Sizes are metres, at dunes = 1.
+// Dunes: soft hills of sand, laid over the land once everything else about it is done.
+// Nothing about them is stored: where each hill lies, and its size and shape, follow from the seed. Another seed gives other dunes.
+export const DUNE_SEED = 7;
 export const DUNES = {
-  height: 36,
-  spacing: 250, // from crest to crest
-  across: [0.921, 0.39], // direction across the ridges, as x and z, towards the steep side. Length 1
-  crestAt: 0.73, // where the crest is between two hollows, 0-1
-  bend: 130, // how far the crests wander, and over what distance
-  bendScale: 620,
-  fieldScale: 2100, // size of the dune fields
-  color: [224, 184, 128],
-  steepShade: 0.84, // brightness of the steep side
+  // One hill per square of `spacing` metres, up to `height` metres high at dunes = 1. Small ones lie on and between the big ones.
+  hills: [{ spacing: 420, height: 46 }, { spacing: 190, height: 9 }],
+  sink: 0.3, // share of the height that lies below the old ground, so the land as a whole stays level
+  fieldScale: 2100, // size of the areas with dunes, which have open ground between them
+  color: [226, 188, 132],
+  shade: 0.8, // how much darker the side away from the sun gets, and how much lighter the other
 };
 
 // Strata: rock layers, bottom to top, then repeating. Hard layers (hardness near 1) stand as small cliffs.
