@@ -82,24 +82,25 @@ export const DUNES = {
 // Grass. Near the camera it is made of tapered blades, further off of single wide triangles, and beyond that of a pattern
 // of blades drawn on the ground. Each fades into the next. radius: metres. density: blades per square metre where grass is thickest.
 export const GRASS = {
-  near: { radius: 18, density: 15, width: 0.07, height: 0.55 },
-  mid: { radius: 64, density: 1.9, width: 0.3, height: 0.6 },
+  near: { radius: 18, parts: 2, density: 15, width: 0.07, height: 0.55 },
+  mid: { radius: 64, parts: 1, density: 1.9, width: 0.3, height: 0.6 },
   overlap: 5, // metres over which one kind shrinks into the ground while the next one grows
   pattern: [34, 62], // distance at which the drawn, waving grass starts to show, and shows in full
   frames: 8, // pictures per second of that drawn grass, like an old animated texture
   groundShade: 0.8, // brightness of the ground between the blades, so they stand out
   highestEye: 70, // seen from higher up, blades are smaller than a pixel, so there are none
-  patchScale: 240, // size of the patches it grows in
-  patchShare: -0.1, // how rare those are: -1 = grass everywhere, 1 = nowhere
+  patchScale: 240, // size of the patches of thicker and thinner grass
+  thinnest: 0.6, // how thick it still is in the thinnest ones: there are no bare spots
 };
 
-// Pebbles: small stones all over the land, near the camera only. Their colour comes from the ground.
-export const PEBBLES = {
-  radius: 32, // metres; further off they are smaller than a pixel
-  density: 0.35, // per square metre, on average
-  onGrass: 0.25, // share of that where grass is thickest
-  size: [0.035, 0.24], // half the width of the smallest and the biggest, in metres
-  most: 4000,
+// Rocks: cubes of all sizes, spread evenly over all land, also between the grass, near the camera only. Colours are 0-255.
+export const ROCKS = {
+  radius: 34, // metres; further off they are smaller than a pixel
+  density: 0.22, // per square metre
+  size: [0.045, 0.3], // half the width of the smallest and the biggest, in metres
+  grey: [126, 138, 126], // each one lies between these two. A little greenish, or they look pink next to the grass
+  brown: [138, 130, 90],
+  most: 2400,
 };
 
 export const WIND = { direction: [0.8, 0.6], sway: 0.16 }; // sway: metres that a tip of grass moves
@@ -221,7 +222,7 @@ export const PHYSICS = {
 /** @type {import('./characterMaker.js').Look} */
 export const PLAYER_LOOK = {
   gender: 'male', build: 0, height: 1.9, skin: 2, hair: 'wig', hairColor: 0,
-  clothes: 'kilt', clothColor: 0, accent: 0, collar: true, bracelets: true, beard: false,
+  clothes: 'shirt', clothColor: 0, accent: 0, collar: false, bracelets: true, beard: false,
 };
 
 // Third person (C, in the second player mode). Metres.
@@ -232,8 +233,9 @@ export const PLAYER_VIEW = {
   keepAround: 64, // land this close to the player is always drawn, also where the camera does not look yet
 };
 
-// The sun in the sky. It stands where LIGHT.sun says. radius: degrees, bigger than the real one. Colours are 0-255.
-export const SUN = { radius: 2.4, color: [255, 250, 226], glowColor: [255, 206, 128], glow: 0.26 };
+// The sun: the same cube as the rocks, but huge, far away and glowing. It stands where LIGHT.sun says.
+// radius: degrees, bigger than the real one. sides: brightness of its three sides. spin: turns per second. Colours are 0-255.
+export const SUN = { radius: 2.1, distance: 5600, sides: [1, 0.93, 0.85], spin: 0.01, color: [255, 246, 206], glowColor: [255, 206, 128], glow: 0.26 };
 
 // Ray-traced shadows of people and plants.
 export const SHADOWS = {
@@ -246,13 +248,16 @@ export const SHADOWS = {
 // Flowing water. Ripples drift along the river, in a few pictures per second.
 export const WATER = {
   speed: 1.6, // metres per second
-  frames: 12,
-  ripples: [{ size: 4, height: 0.5 }, { size: 1, height: 0.22 }], // metres wide, and how steep
+  frames: 8,
+  block: 0.25, // metres; the smallest squares it is drawn in. They grow with distance
+  blockPixels: [8, 3], // squares are at least this many game pixels wide and high
+  shades: 5, // steps of steepness: fewer look more like pixel art
+  ripples: [{ size: 4, height: 0.75 }, { size: 2, height: 0.4 }], // metres wide, and how steep
   reflection: 0.4, // share of the light that is mirrored at a low angle
 };
 
-// Old TV look (V). 0-1 is how dark each part gets.
-export const CRT = { lines: 0.13, mask: 0.05, corners: 0.27, cornersFrom: 0.82, block: 2, steps: 14 };
+// Old TV look (V): a dark line under every row of game pixels. 0 = none, 1 = black. soften: how dark the row next to it gets, as a share of that.
+export const SCANLINES = { dark: 0.42, soften: 0.3 };
 
 export const VIEW = {
   fov: 62,

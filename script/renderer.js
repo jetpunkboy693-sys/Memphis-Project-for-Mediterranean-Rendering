@@ -326,29 +326,37 @@ vec2 rippleSlope(vec2 place, float size) {
 }
 vec3 addWater(vec3 color) {
   float away = length(vAway);
+  // The water is drawn in squares that each have one colour. They grow with distance, and are longer away from the camera,
+  // because the river is seen at a low angle: on the screen they always stay a few pixels wide and high.
+  float wide = ${toGlsl(WATER.block)} * exp2(floor(max(0.0, log2(away * ${((PIXEL_ANGLE * WATER.blockPixels[0]) / WATER.block).toFixed(6)}))));
+  float deep = max(wide, ${toGlsl(WATER.block)} * exp2(ceil(log2(max(fwidth(vPlace.x), fwidth(vPlace.z)) * ${(WATER.blockPixels[1] / WATER.block).toFixed(4)}))));
+  vec2 block = abs(vAway.x) > abs(vAway.z) ? vec2(deep, wide) : vec2(wide, deep);
+  vec2 middle = (floor(vPlace.xz / block) + 0.5) * block;
+  vec3 seenAway = vAway;
+  seenAway.xz += middle - vPlace.xz;
   float time = floor(windTime * ${toGlsl(WATER.frames)}) / ${toGlsl(WATER.frames * RIPPLE_TIME)};
   // Ripples grow with distance, like the grass, or they would only flicker there.
   float grow = exp2(floor(max(0.0, log2(away * ${(PIXEL_ANGLE * 5).toFixed(6)}))));
   vec2 slope = vec2(0.0);
   for (int copy = 0; copy < 2; copy++) {
     float phase = fract(time + 0.5 * float(copy));
-    vec2 place = vPlace.xz - vFlow * ${toGlsl(WATER.speed * RIPPLE_TIME)} * (phase - 0.5) * min(grow, 4.0);
-    place = floor(place * 8.0 / grow) / 8.0 * grow + float(copy) * 16.0 * grow; // small squares
+    vec2 place = middle - vFlow * ${toGlsl(WATER.speed * RIPPLE_TIME)} * (phase - 0.5) * min(grow, 4.0);
+    place += float(copy) * 16.0 * grow;
     float share = 1.0 - abs(2.0 * phase - 1.0);
     ${WATER.ripples.map(({ size, height }) => `slope += share * ${toGlsl(height)} * rippleSlope(place, ${toGlsl(size)} * grow);`).join('\n    ')}
   }
-  slope /= 1.0 + away / 500.0;
+  slope = floor(slope * ${toGlsl(WATER.shades)} + 0.5) / ${toGlsl(WATER.shades)} / (1.0 + away / 500.0);
   vec3 normal = normalize(vec3(-slope.x, 3.0, -slope.y));
-  vec3 view = normalize(vAway);
+  vec3 view = normalize(seenAway);
   vec3 ray = reflect(view, normal);
   ray.y = max(ray.y, 0.01);
-  vec3 seen = min(skyAt(normalize(ray), haze), vec3(1.0));
+  vec3 seen = min(skyWithSun(normalize(ray), haze), vec3(1.0));
   if (away < 160.0) {
     int hit = hitCaster(vAway + cameraPosition, normalize(ray), false);
     if (hit >= 0) seen = CASTER_COLORS[hit];
   }
   float low = 1.0 - clamp(-dot(view, normal), 0.0, 1.0);
-  color *= 1.0 + 0.35 * dot(normal.xz, SUN.xz); // the sunny side of each ripple
+  color *= 1.0 + 0.9 * dot(normal.xz, SUN.xz); // the sunny side of each ripple
   return mix(color, seen, 0.05 + ${toGlsl(WATER.reflection)} * low * low * low);
 }`;
 
