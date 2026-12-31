@@ -90,12 +90,12 @@ const press = (seconds, start, rise, fall) => (seconds < start ? 0 : (1 - Math.e
 const STEPS = {
   grass(random) { // blades that bend and brush along the foot
     const count = toCount(0.36);
-    const [brush, stalks, thump, grains] = [makeNoise(count, 900, 5200, random), makeNoise(count, 2200, 8000, random), makeNoise(count, 40, 170, random), makeGrains(count, 420, random)];
+    const [brush, stalks, thump, grains] = [makeNoise(count, 280, 2600, random), makeNoise(count, 1500, 6500, random), makeNoise(count, 40, 170, random), makeGrains(count, 420, random)];
     const toes = lerp(0.12, 0.16, random());
     return brush.map((value, i) => {
       const t = i / SAMPLE_RATE;
       const [heel, toe] = [press(t, 0, 0.014, 0.05), press(t, toes, 0.03, 0.06)];
-      return value * (heel * 0.7 + toe * 0.9) * (0.35 + grains[i]) + stalks[i] * grains[i] * (heel + toe) * 0.6 + thump[i] * press(t, 0, 0.006, 0.035) * 1.1;
+      return value * (heel * 0.7 + toe * 0.9) * (0.35 + grains[i]) + stalks[i] * grains[i] * (heel + toe) * 0.6 + thump[i] * press(t, 0, 0.006, 0.035) * 0.6;
     });
   },
   sand(random) { // dry grains that give way: soft, without cracks
@@ -116,7 +116,7 @@ const STEPS = {
     addBubbles(bubbles, 34, 220, 1300, (next) => pull / 0.46 + next() * 0.32, random);
     return slap.map((value, i) => {
       const t = i / SAMPLE_RATE;
-      return value * press(t, 0, 0.006, 0.05) * 1.6 + wet[i] * press(t, 0.004, 0.006, 0.03) * 0.6 + suck[i] * press(t, pull, 0.04, 0.045) * 0.9 + bubbles[i] * 0.16;
+      return value * press(t, 0, 0.006, 0.05) * 1.6 + wet[i] * press(t, 0.004, 0.006, 0.03) * 0.6 + suck[i] * press(t, pull, 0.04, 0.045) * 0.9 + bubbles[i] * 0.1;
     });
   },
   water(random) { // a splash, and drops that fall back

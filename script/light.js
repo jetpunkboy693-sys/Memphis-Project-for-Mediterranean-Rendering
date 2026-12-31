@@ -43,6 +43,7 @@ export function lightAt(hour) {
     isDay, place, day, night,
     sky: mixAll(SKY.color, DAY.dusk.sky, DAY.night.sky),
     tintHaze: (/** @type {number[]} */ haze) => mixAll(haze, DAY.dusk.haze, DAY.night.haze),
+    disc: isDay ? mixAll(SUN.color, [255, 190, 112], [255, 150, 90]) : [214, 226, 246], // the sun or moon itself
     sun: mixAll(LIGHT.sun.color, DAY.dusk.sun, DAY.night.sun),
     sunStrength: mix(LIGHT.sun.strength, DAY.dusk.sunStrength, DAY.night.sunStrength) * rising,
     around: mixAll(LIGHT.sky.color, DAY.dusk.around, DAY.night.around),
@@ -58,7 +59,7 @@ export function setHour(hour) {
   const [x, y, z] = light.place;
   SUN_DIRECTION.set(x, Math.max(y, DAY.lowestShadow), z).normalize();
   lightUniforms.skyColor.value.copy(color(light.sky));
-  lightUniforms.sunTint.value.copy(light.isDay ? color(SUN.color) : color([214, 226, 246]));
+  lightUniforms.sunTint.value.copy(color(light.disc));
   lightUniforms.sunGlow.value.copy(light.isDay ? color(SUN.glowColor) : color([84, 104, 150]));
   lightUniforms.shadowPower.value = light.shadowPower;
   return light;

@@ -296,7 +296,9 @@ export function buildPlant({ trunk, crown }, seed, level) {
   const tips = trunk ? growTrunk(shape, trunk, random, level) : [[0, 0, 0, 0]];
   // Far away, a few big leaves stand for the ones of several branches.
   const shown = level === 2 && tips.length > 3 ? tips.filter((_, i) => i % 2 === 0) : tips;
-  for (const tip of shown) CROWNS[crown.kind](shape, tip, crown, random, level);
+  // They are a bit darker too, or they could not be told from the grass behind them.
+  const seen = level === 2 ? { ...crown, color: shadeOf(crown.color, 0.8) } : crown;
+  for (const tip of shown) CROWNS[crown.kind](shape, tip, seen, random, level);
   return shape.build();
 }
 

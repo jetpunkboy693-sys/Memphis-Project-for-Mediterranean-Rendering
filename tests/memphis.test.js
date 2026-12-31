@@ -2,8 +2,9 @@
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { CHUNK, DETAIL_LEVELS } from '../script/config.js';
-import { buildChunkShape, loadTerrain, TILE_QUADS } from '../script/proceduralGenerator.js';
+import { CHUNK, DETAIL_LEVELS, PLANTS, SHORE } from '../script/config.js';
+import { PLANT_NUMBERS } from '../script/flora.js';
+import { aboveWater, buildChunkShape, isSheet, loadTerrain, TILE_QUADS } from '../script/proceduralGenerator.js';
 import { joinSources, packTerrain, readSource } from '../tools/compilePoints.js';
 
 const terrainDir = new URL('../assets/terrain/', import.meta.url);
@@ -37,41 +38,57 @@ test('known places have the right heights', async () => {
   }
 });
 
-test('both branches of the Nile run through the whole area in one piece', async () => {
-  await terrain.prepare(0, -12000, 24000);
-  const shapes = terrain.findShapes(0, -12000, 24000);
-  assert.equal(shapes.length, 2);
-  for (const { parts } of shapes) {
-    assert.ok(parts.length > 150);
-    assert.ok(parts[0].isStart && parts.at(-1)?.isEnd);
-    parts.slice(1).forEach((part, i) => {
-      const [end, start] = [/** @type {any} */ (parts[i].stations.at(-1)), part.stations[0]];
-      for (const name of /** @type {const} */ (['x', 'z', 'y', 'width', 'rightX', 'rightZ'])) assert.ok(Math.abs(end[name] - start[name]) < 1e-9, name);
-      // The length counted along the shape may shift a tiny bit where a new region starts.
-      const shift = Math.abs(end.along - start.along) % 16;
-      assert.ok(Math.min(shift, 16 - shift) < 0.05, `length jumps by ${shift} m`);
-    });
-  }
+test('the Nile runs through the whole area in one piece, and there is no western branch', async () => {
+  await terrain.prepare(8000, 8000, 45000);
+  const shapes = terrain.findShapes(8000, 8000, 45000);
+  assert.equal(shapes.length, 1);
+  const [{ parts }] = shapes;
+  assert.ok(isSheet(shapes[0]) && parts[0].isStart && parts.at(-1)?.isEnd);
+  parts.slice(1).forEach((part, i) => {
+    const [end, start] = [/** @type {any} */ (parts[i].stations.at(-1)), part.stations[0]];
+    for (const name of /** @type {const} */ (['x', 'z', 'y', 'width', 'rightX', 'rightZ'])) assert.ok(Math.abs(end[name] - start[name]) < 1e-9, name);
+    assert.ok(start.y <= end.y + 1e-9, 'water never runs uphill');
+  });
+  await terrain.prepare(-2300, 0, 100);
+  assert.ok(terrain.sampler.sampleHeight(-2300, 0) > 34, 'the western branch still leaves a hole');
 });
 
-test('Memphis lies between the two branches, and today\'s river bed is dry land', async () => {
-  await terrain.prepare(0, 0, 12000);
-  const crossings = terrain.findShapes(0, 0, 12000).map(({ parts }) => {
-    const stations = parts.flatMap((part) => part.stations);
-    return stations.reduce((best, station) => (Math.abs(station.z) < Math.abs(best.z) ? station : best)).x;
-  }).sort((a, b) => a - b);
-  assert.ok(crossings[0] < -1600 && crossings[1] > 1600, `the branches pass Memphis at x = ${crossings.map(Math.round)}`);
-  // The middle of today's river, where the survey has water at 14 to 14.5 m, so 28 to 29 m here.
-  for (const [x, z] of [[8228, 0], [6794, -6000], [6082, -11000]]) {
-    const found = terrain.sampler.sampleHeight(x, z);
-    assert.ok(found > 34, `today's river still leaves a hole at ${x}, ${z}: ${found.toFixed(1)} m`);
+test('the river has a bed under it, dry banks and islands', async () => {
+  const { tiles, parts } = await buildChunkShape(terrain, 3, -7); // around one of the islands
+  assert.ok(parts.length && parts.every(({ isWater }) => isWater));
+  const above = tiles.flatMap(({ wet }) => (wet ? [...wet].map(aboveWater) : [SHORE.dry]));
+  assert.ok(Math.min(...above) < -4, `the deepest spot is ${Math.min(...above)} m`);
+  assert.ok(above.some((metres) => metres > 1 && metres < 3.5));
+  assert.ok(tiles.every(({ inside }) => !inside), 'water must not push the ground away');
+});
+
+test('plants are the same every time, keep to their places and get rarer away from the river', async () => {
+  const grow = async (/** @type {number} */ x, /** @type {number} */ z) => {
+    const { plants } = await buildChunkShape(terrain, x, z);
+    assert.ok(plants);
+    return plants;
+  };
+  const river = await grow(4, 0);
+  assert.deepEqual(await grow(4, 0), river);
+  const count = (/** @type {{ list: Float32Array }} */ { list }) => list.length / PLANT_NUMBERS;
+  const desert = await grow(-10, 2);
+  assert.ok(count(river) > 2000 && count(desert) > 5 && count(desert) < count(river) / 8, `${count(river)} by the river, ${count(desert)} in the desert`);
+  const kinds = new Set(river.list.filter((_, i) => i % PLANT_NUMBERS === 3));
+  assert.ok(kinds.size >= 9, `only ${kinds.size} kinds`);
+  assert.equal(river.starts.at(-1), count(river));
+  for (let i = 0; i < 300; i++) {
+    const [x, , z, kind] = river.list.subarray(i * PLANT_NUMBERS);
+    for (let n = i + 1; n < 300; n++) {
+      const [otherX, , otherZ, other] = river.list.subarray(n * PLANT_NUMBERS);
+      assert.ok(Math.hypot(x - otherX, z - otherZ) >= PLANTS[kind].room + PLANTS[other].room - 0.01);
+    }
   }
 });
 
 test('two workers that load different places agree on their shared border', async () => {
   const other = await loadTerrain(file);
   await buildChunkShape(other, 3, -4); // give it a different history
-  for (const [x, z] of [[-2, -5], [-5, -3]]) { // where the western branch crosses, and on the plateau edge
+  for (const [x, z] of [[3, 0], [-5, -3]]) { // on the river bank, and on the plateau edge
     const west = (await buildChunkShape(terrain, x, z)).tiles;
     const east = (await buildChunkShape(other, x + 1, z)).tiles;
     for (let tile = 0; tile < CHUNK.tilesPerSide; tile++) {

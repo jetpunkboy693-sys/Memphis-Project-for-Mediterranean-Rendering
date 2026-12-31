@@ -272,7 +272,7 @@ export const DAY = {
   south: 0.45, // how far the sun leans to the south
   full: 0.32, // sunHeight from where it is simply day
   dusk: { sunHeight: 0.04, sky: [158, 140, 152], haze: [212, 138, 92], sun: [255, 178, 112], sunStrength: 2.1, around: [255, 214, 190], aroundStrength: 1.15 },
-  night: { sunHeight: -0.18, sky: [24, 36, 70], haze: [42, 52, 84], sun: [160, 186, 236], sunStrength: 0.8, around: [120, 146, 206], aroundStrength: 0.75 },
+  night: { sunHeight: -0.18, sky: [24, 36, 70], haze: [42, 52, 84], sun: [160, 186, 236], sunStrength: 1.1, around: [128, 152, 208], aroundStrength: 1.05 },
   lowestShadow: 0.24, // shadows are never longer than with the light at this height
   stars: 0.004, // share of the sky's squares with one
 };
@@ -333,7 +333,7 @@ export const SUN = { radius: 2.1, distance: 5600, sides: [1, 0.93, 0.85], spin: 
 // Ray-traced shadows of people and plants.
 export const SHADOWS = {
   most: 48, // shapes that can cast one at the same time
-  groups: 4, // of shapes that stand together, such as one person or a grove. Pixels outside a group's area skip it
+  groups: 4, // of shapes that stand together, such as one person or some trees. Pixels outside a group's area skip it
   reach: 130, // metres from the camera
   block: 0.125, // they are drawn in squares of this size
   light: 0.66, // how bright the ground in a shadow still is
