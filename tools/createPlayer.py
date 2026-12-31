@@ -1,4 +1,4 @@
-# Create player: builds the first version of the characters in Blender: Egyptians of the New Kingdom, with three animations.
+# Create player: builds the first version of the characters in Blender: people in modern clothes with ancient Egyptian touches, with three animations.
 # Every hairstyle and piece of clothing is an object of its own. script/characterMaker.js puts them together and reshapes them.
 # Run with: blender --background --python tools/createPlayer.py. It REPLACES assets/models/source/player.blend.
 # To change the player by hand, edit that file in Blender instead, and then run: npm run model
@@ -20,7 +20,7 @@ FPS = 24
 
 COLORS = {
     'skin': '#a5683f', 'skinShade': '#8f5733', 'cloth': '#e6dcc3', 'clothShade': '#cfc2a2', 'hair': '#2b211d',
-    'gold': '#d6a13b', 'accent': '#3a6f8c', 'sandal': '#7d5a35', 'eye': '#1c1513',
+    'gold': '#e0b040', 'trousers': '#b49a72', 'trousersShade': '#9c845f', 'accent': '#3a6f8c', 'sandal': '#7d5a35', 'eye': '#1c1513',
 }
 # name: (parent, where it starts, where it ends)
 BONES = {
@@ -148,58 +148,121 @@ addTube([
     (0, 0.004, 1.815, 0.104, 0.118, 'head'), (0, 0.004, 1.850, 0.098, 0.112, 'head'), (0, 0.006, 1.905, 0.050, 0.060, 'head'),
 ], ['cloth', 'clothShade', 'cloth', 'accent', 'cloth'], 8, 0, 'cloth', None, openFace(3))
 
-# ----- Clothes. A hem follows the legs, and the middle of its front and back follow the hips -----
+# ----- Clothes. Modern cuts with old Egyptian touches: broad collars in blue and gold, sashes, gold trim -----
+# A hem follows the legs, and the middle of its front and back follow the hips.
 hem = lambda place: 'hips' if abs(place[0]) < 0.05 else 'thigh.L' if place[0] > 0 else 'thigh.R'
-lowHem = lambda place: 'hips' if abs(place[0]) < 0.05 else 'shin.L' if place[0] > 0 else 'shin.R'
-belt = [(0, 0, 1.03, 0.158, 0.114, 'hips'), (0, 0, 1.08, 0.150, 0.108, 'hips')]
+SIDES = (('L', 1), ('R', -1))
 
 
-def addFlap(foot, wide):
-    """The stiff front of a kilt."""
-    flap = [addVertex(place, 'hips') for place in ((-wide, -0.180, foot), (wide, -0.180, foot), (0.045, -0.122, 1.04), (-0.045, -0.122, 1.04), (0, -0.215, foot + 0.03))]
-    addFace((flap[0], flap[4], flap[3]), 'cloth')
-    addFace((flap[4], flap[1], flap[2]), 'clothShade')
-    addFace((flap[4], flap[2], flap[3]), 'cloth')
-
-
-startPart('clothes.loincloth', (0.89, 1.05))
-addTube([(0, 0, 0.83, 0.186, 0.150, hem), *belt], ['cloth', 'accent'], 8)
-addFlap(0.74, 0.05)
-startPart('clothes.kilt', (0.72, 1.05))
-addTube([(0, 0, 0.60, 0.215, 0.195, hem), (0, 0, 0.85, 0.185, 0.160, hem), *belt], ['clothShade', 'cloth', 'gold'], 8)
-addFlap(0.63, 0.055)
-startPart('clothes.longKilt', (0.36, 1.05))
-addTube([(0, 0, 0.27, 0.215, 0.190, lowHem), (0, 0, 0.60, 0.205, 0.185, hem), (0, 0, 0.85, 0.185, 0.160, hem), *belt], ['clothShade', 'cloth', 'cloth', 'accent'], 8)
-startPart('clothes.dress', (0.30, 1.36))
-addTube([
-    (0, 0, 0.20, 0.185, 0.160, lowHem), (0, 0, 0.56, 0.180, 0.155, hem), (0, 0, 0.90, 0.176, 0.140, hem), (0, 0, 1.02, 0.164, 0.118, 'hips'),
-    (0, 0, 1.12, 0.140, 0.104, 'spine'), (0, -0.005, 1.31, 0.192, 0.130, 'spine'), (0, -0.002, 1.40, 0.202, 0.124, 'spine'),
-], ['accent', 'cloth', 'cloth', 'cloth', 'clothShade', 'cloth'], 8, 0.5)
-for sign in (1, -1):  # broad straps over the shoulders
-    strap = [addVertex((sign * x, y, z), 'spine') for x, y, z in (
-        (0.045, -0.128, 1.39), (0.135, -0.108, 1.39), (0.135, -0.066, 1.505), (0.070, -0.084, 1.530), (0.070, 0.092, 1.530), (0.135, 0.074, 1.505), (0.135, 0.110, 1.39), (0.045, 0.130, 1.39))]
-    for a, b, c, d in ((0, 1, 2, 3), (3, 2, 5, 4), (4, 5, 6, 7)):
-        addFace([strap[i] for i in ((a, b, c, d) if sign > 0 else (d, c, b, a))], 'cloth')
-startPart('clothes.robe', (0.42, 1.48))
-addTube([
-    (0, 0, 0.32, 0.235, 0.200, lowHem), (0, 0, 0.62, 0.218, 0.190, hem), (0, 0, 0.90, 0.192, 0.152, hem), (0, 0, 1.06, 0.166, 0.122, 'hips'), (0, 0, 1.11, 0.162, 0.118, 'spine'),
-    (0, -0.005, 1.31, 0.202, 0.136, 'spine'), (0, 0, 1.45, 0.214, 0.126, 'spine'), (0, 0.004, 1.548, 0.112, 0.088, 'spine'),
-], ['accent', 'cloth', 'cloth', 'accent', 'clothShade', 'cloth', 'cloth'], 8, 0.5)
-for side, sign in (('L', 1), ('R', -1)):  # wide sleeves to the elbow
+def addShirt(low=1.0, bottom='cloth', grow=0.0):
+    """A shirt with a broad collar: blue, gold, blue."""
     addTube([
-        (sign * 0.252, 0.010, 1.170, 0.078, 0.084, f'upperArm.{side}'), (sign * 0.232, 0.004, 1.380, 0.066, 0.072, f'upperArm.{side}'), (sign * 0.196, 0.000, 1.510, 0.046, 0.060, f'upperArm.{side}'),
-    ], ['clothShade', 'cloth'], 6, 0, 'cloth')
+        (0, 0, low, 0.166 + grow, 0.120 + grow, 'hips'), (0, 0, 1.12, 0.148 + grow, 0.110 + grow, 'spine'), (0, -0.005, 1.31, 0.196 + grow, 0.133 + grow, 'spine'),
+        (0, 0, 1.43, 0.217 + grow, 0.126 + grow, 'spine'), (0, 0.002, 1.49, 0.176, 0.112, 'spine'), (0, 0.004, 1.54, 0.114, 0.087, 'spine'), (0, 0.005, 1.575, 0.070, 0.067, 'spine'),
+    ], [bottom, 'cloth', 'cloth', 'accent', 'gold', 'accent'], 8, 0.5)
+
+
+def addSleeves(foot, trim, wide=1.0):
+    """Short sleeves end above the elbow (foot > 1.19), long ones at the wrist."""
+    for side, sign in SIDES:
+        rings = [(sign * 0.236, 0.005, 1.36, 0.062 * wide, 0.067 * wide, f'upperArm.{side}'), (sign * 0.198, 0, 1.512, 0.048, 0.061, f'upperArm.{side}')]
+        if foot > 1.19:
+            ends = [(sign * 0.246, 0.008, foot, 0.062 * wide, 0.066 * wide, f'upperArm.{side}'), (sign * 0.243, 0.007, foot + 0.03, 0.062 * wide, 0.066 * wide, f'upperArm.{side}')]
+            colors = [trim, 'cloth', 'cloth']
+        else:
+            ends = [
+                (sign * 0.274, -0.018, foot, 0.050 * wide, 0.052 * wide, f'foreArm.{side}'), (sign * 0.271, -0.013, foot + 0.04, 0.050 * wide, 0.052 * wide, f'foreArm.{side}'),
+                (sign * 0.255, 0.010, 1.19, 0.053 * wide, 0.056 * wide, f'foreArm.{side}'),
+            ]
+            colors = [trim, 'cloth', 'clothShade', 'cloth']
+        addTube(ends + rings, colors, 6, 0, 'cloth', 'clothShade')
+
+
+def addTrousers(foot, trim):
+    """The legs are a part of their own, because they reshape like limbs do and not like a skirt."""
+    for side, sign in SIDES:
+        rings = [(sign * 0.092, 0, 0.80, 0.078, 0.086, f'thigh.{side}'), (sign * 0.083, 0, 0.97, 0.080, 0.100, f'thigh.{side}')]
+        if foot < 0.5:
+            rings = [
+                (sign * 0.100, 0.018, foot, 0.058, 0.065, f'shin.{side}'), (sign * 0.100, 0.016, foot + 0.05, 0.060, 0.067, f'shin.{side}'),
+                (sign * 0.100, -0.008, 0.53, 0.064, 0.070, f'shin.{side}'),
+            ] + rings
+            colors = [trim, 'trousers', 'trousers', 'trousersShade']
+        else:
+            rings = [(sign * 0.098, -0.004, foot, 0.076, 0.083, f'thigh.{side}'), (sign * 0.097, -0.004, foot + 0.04, 0.076, 0.083, f'thigh.{side}')] + rings
+            colors = [trim, 'trousers', 'trousersShade']
+        addTube(rings, colors, 6, 0.5, None, 'trousersShade')
+
+
+def addSeat():
+    """Trousers around the hips, with a belt."""
+    addTube([(0, 0, 0.88, 0.140, 0.104, 'hips'), (0, 0, 0.98, 0.160, 0.116, 'hips'), (0, 0, 1.03, 0.158, 0.114, 'hips'), (0, 0, 1.065, 0.154, 0.111, 'hips')], ['trousersShade', 'trousers', 'gold'], 8, 0.5, None, 'trousersShade')
+
+
+def addSash(foot, wide):
+    """A sash that hangs from the belt and ends in a golden point."""
+    top = [addVertex(place, 'hips') for place in ((-wide * 0.8, -0.124, 1.05), (wide * 0.8, -0.124, 1.05))]
+    middle = [addVertex(place, 'hips') for place in ((-wide, -0.150, foot + 0.09), (wide, -0.150, foot + 0.09))]
+    end = [addVertex(place, 'hips') for place in ((-wide * 1.05, -0.154, foot + 0.05), (wide * 1.05, -0.154, foot + 0.05), (0, -0.158, foot))]
+    addFace((middle[0], middle[1], top[1], top[0]), 'accent')
+    addFace((end[0], end[1], middle[1], middle[0]), 'gold')
+    addFace((end[0], end[2], end[1]), 'gold')
+
+
+# A white shirt over straight trousers.
+startPart('clothes.shirt', (0.17, 1.55))
+addShirt(0.99, 'clothShade')
+addSleeves(1.27, 'gold')
+addSeat()
+startPart('clothes.shirt.legs')
+addTrousers(0.12, 'trousersShade')
+
+# A sleeveless top and shorts with a sash.
+startPart('clothes.shorts', (0.66, 1.55))
+addShirt(1.04, 'gold')
+addSeat()
+addSash(0.72, 0.045)
+startPart('clothes.shorts.legs')
+addTrousers(0.60, 'gold')
+
+# A long-sleeved tunic to the thighs, with a wide golden belt.
+startPart('clothes.tunic', (0.17, 1.55))
+addShirt(1.09, 'cloth', 0.004)
+addSleeves(0.93, 'accent')
+addTube([(0, 0, 0.70, 0.200, 0.172, hem), (0, 0, 0.75, 0.196, 0.166, hem), (0, 0, 1.02, 0.164, 0.120, 'hips'), (0, 0, 1.10, 0.156, 0.115, 'hips')], ['accent', 'cloth', 'gold'], 8)
+startPart('clothes.tunic.legs')
+addTrousers(0.12, 'gold')
+
+# A sleeveless dress to below the knee.
+startPart('clothes.dress', (0.56, 1.55))
+addShirt(1.04, 'gold')
+addTube([(0, 0, 0.45, 0.196, 0.168, hem), (0, 0, 0.49, 0.194, 0.166, hem), (0, 0, 0.53, 0.192, 0.164, hem), (0, 0, 0.90, 0.178, 0.142, hem), (0, 0, 1.05, 0.162, 0.117, 'hips')], ['gold', 'accent', 'cloth', 'cloth'], 8, 0.5)
+addSash(0.74, 0.035)
+
+# A long open coat over a shirt and trousers.
+startPart('clothes.coat', (0.17, 1.55))
+addShirt(0.99, 'clothShade')
+addSeat()
+addTube([
+    (0, 0.010, 0.46, 0.222, 0.196, hem), (0, 0.008, 0.51, 0.220, 0.194, hem), (0, 0.004, 0.90, 0.194, 0.156, hem), (0, 0, 1.10, 0.172, 0.130, 'spine'),
+    (0, -0.002, 1.31, 0.214, 0.146, 'spine'), (0, 0.004, 1.45, 0.226, 0.134, 'spine'), (0, 0.020, 1.545, 0.120, 0.094, 'spine'),
+], ['gold', 'accent', 'accent', 'accent', 'accent', 'gold'], 8, 0, None, None, lambda ring, side: side in (0, 7))
+for side, sign in SIDES:
+    addTube([
+        (sign * 0.274, -0.018, 0.94, 0.058, 0.060, f'foreArm.{side}'), (sign * 0.271, -0.013, 0.98, 0.058, 0.060, f'foreArm.{side}'), (sign * 0.255, 0.010, 1.19, 0.060, 0.063, f'foreArm.{side}'),
+        (sign * 0.236, 0.005, 1.36, 0.068, 0.073, f'upperArm.{side}'), (sign * 0.198, 0, 1.520, 0.052, 0.066, f'upperArm.{side}'),
+    ], ['gold', 'accent', 'accent', 'accent'], 6, 0, 'accent', 'accent')
+startPart('clothes.coat.legs')
+addTrousers(0.12, 'trousersShade')
 
 # ----- Extras -----
 startPart('extra.collar')
-addTube([(0, -0.002, 1.425, 0.212, 0.124, 'spine'), (0, 0.003, 1.500, 0.152, 0.106, 'spine'), (0, 0.005, 1.560, 0.074, 0.068, 'spine')], ['accent', 'gold'], 8, 0.5)
+addTube([(0, -0.004, 1.385, 0.219, 0.138, 'spine'), (0, 0.001, 1.475, 0.196, 0.121, 'spine'), (0, 0.005, 1.580, 0.078, 0.073, 'spine')], ['gold', 'accent'], 8, 0.5)
 startPart('extra.bracelets')
 for side, sign in (('L', 1), ('R', -1)):
     addTube([(sign * 0.274, -0.018, 0.93, 0.036, 0.037, f'foreArm.{side}'), (sign * 0.272, -0.014, 0.975, 0.038, 0.039, f'foreArm.{side}')], ['gold'], 5)
 startPart('extra.beard')
 addTube([(0, -0.092, 1.585, 0.012, 0.012, 'head'), (0, -0.078, 1.640, 0.030, 0.024, 'head'), (0, -0.056, 1.700, 0.070, 0.052, 'head')], ['hair', 'hair'], 6, 0.5, None, 'hair')
-startPart('extra.top', (1.20, 1.36))
-addTube([(0, -0.003, 1.17, 0.146, 0.106, 'spine'), (0, -0.005, 1.31, 0.190, 0.129, 'spine'), (0, -0.002, 1.40, 0.200, 0.122, 'spine')], ['clothShade', 'cloth'], 8, 0.5)
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
@@ -247,7 +310,7 @@ for part in bodies:
     part.parent = skeleton
     part.modifiers.new('skeleton', 'ARMATURE').object = skeleton
     # Only one outfit shows when the file is opened. The others are there too: click their eye in the list.
-    part.hide_set(part.name not in ('body', 'hair.wig', 'clothes.kilt', 'extra.collar', 'extra.bracelets'))
+    part.hide_set(part.name not in ('body', 'hair.wig', 'clothes.shirt', 'clothes.shirt.legs', 'extra.bracelets'))
 
 # ---------------------------------------------------------------------------
 # Animations
