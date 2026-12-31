@@ -1,20 +1,18 @@
 // Memphis tests: the real terrain.bin that the game ships. Run with: npm test
 import assert from 'node:assert/strict';
-import { readdir, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { CHUNK, DETAIL_LEVELS, GREEN, PLANTS, SHORE } from '../script/config.js';
+import { BIOMES, CHUNK, DETAIL_LEVELS, GREEN, PLANTS, SHORE } from '../script/config.js';
 import { PLANT_NUMBERS } from '../script/flora.js';
 import { aboveWater, buildChunkShape, grassLeft, isSheet, loadTerrain, TILE_QUADS } from '../script/proceduralGenerator.js';
-import { joinSources, packTerrain, readSource } from '../tools/compilePoints.js';
+import { packTerrain, readAllSources } from '../tools/compilePoints.js';
 
 const terrainDir = new URL('../assets/terrain/', import.meta.url);
 const file = new Uint8Array(await readFile(new URL('terrain.bin', terrainDir)));
 const terrain = await loadTerrain(file);
 
 test('terrain.bin is up to date with its source files', async () => {
-  const names = (await readdir(new URL('source/', terrainDir))).filter((name) => name.endsWith('.json')).sort();
-  const sources = await Promise.all(names.map((name) => readSource(new URL(`source/${name}`, terrainDir))));
-  assert.deepEqual(await packTerrain(joinSources(sources)), file, 'run: npm run points');
+  assert.deepEqual(await packTerrain((await readAllSources()).terrain), file, 'run: npm run points');
 });
 
 test('known places have the right heights', async () => {
@@ -28,9 +26,7 @@ test('known places have the right heights', async () => {
     'desert in the west': [-12000, 500, 117.3, 10], // 88.6 m in the survey
   };
   // Dunes lie on top of the measured land, so leave them out here.
-  const source = await readSource(new URL('source/memphisGiza.json', terrainDir));
-  for (const look of Object.values(source.looks)) look.dunes = 0;
-  const bare = await loadTerrain(await packTerrain(joinSources([source])));
+  const bare = await loadTerrain(file, BIOMES.map((biome) => ({ ...biome, dunes: 0 })));
   for (const [name, [x, z, height, slack]] of Object.entries(places)) {
     await bare.prepare(x, z, 10);
     const found = bare.sampler.sampleHeight(x, z);
@@ -113,7 +109,7 @@ test('blobs shrink towards the desert, and grass is gone at the border', async (
 test('towns in the survey leave no little deserts in the fields', async () => {
   for (const [x, z] of [[2552, -692], [-136, 4684], [2744, 7628], [1528, -5364], [760, -7412]]) {
     await terrain.prepare(x, z, 300);
-    const { greens } = terrain.sampler.sampleGrid({ side: 9, spacing: 64, startX: x - 256, startZ: z - 256 }, 'far');
+    const { greens } = terrain.sampler.sampleGrid({ side: 9, spacing: 64, startX: x - 256, startZ: z - 256 }, true);
     assert.ok(greens.every((metres) => metres > 0), `desert in the fields at ${x}, ${z}`);
   }
 });

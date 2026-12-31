@@ -39,17 +39,30 @@ export const TERRAIN = {
   roughOctaves: 4,
   // Patches of lighter and darker ground, so flat land is not one single colour.
   patches: [{ scale: 420, amount: 0.05 }, { scale: 70, amount: 0.04 }],
-  // Ground used far from every curve.
-  base: { height: 90, color: [214, 184, 136], roughness: 0.2, dunes: 0.8 },
+  baseHeight: 90, // of the ground far from every curve
 };
 
-// How a curve and the land beside it run. The order is the number stored in terrain files: only ever add to the end.
-// straight: lines run straight from point to point. stepHeight: the land is cut into steps this high.
+// Biomes: what the land looks like. Their outlines are drawn by hand, in assets/terrain/source/biomes.svg: nothing is guessed from heights.
+// Order = number stored in terrain files. Only ever add to the end. The first one lies wherever nothing is drawn. In the drawing, a layer has the biome's name.
+// color is 0-255 RGB. The rest is optional: roughness (soft bumps), rockiness (crags and bare rock), strata (rock layers), grooves (streaks down steep rock),
+// dunes and grass go from 0 to 1. profile is a name from PROFILES.
+/** @typedef {{ name: string, color: number[], roughness?: number, profile?: string, rockiness?: number, strata?: number, grooves?: number, dunes?: number, grass?: number }} Biome */
+/** @type {Biome[]} */
+export const BIOMES = [
+  { name: 'desert', color: [207, 174, 124], roughness: 0.2, rockiness: 0.2, strata: 0.2, grooves: 0.3, dunes: 1 },
+  { name: 'sand', color: [219, 192, 144], roughness: 0.12, dunes: 0.5 },
+  { name: 'plain', color: [214, 183, 135], roughness: 0.04, dunes: 0.35 },
+  { name: 'scarp', color: [196, 157, 110], roughness: 0.12, rockiness: 0.65, strata: 0.7, grooves: 0.6 },
+  { name: 'cliff', color: [181, 140, 98], roughness: 0.05, rockiness: 0.8, strata: 0.9, grooves: 0.9, profile: 'cliffs' },
+  { name: 'fields', color: [127, 150, 83], roughness: 0.015, grass: 1 },
+  { name: 'mound', color: [147, 149, 92], roughness: 0.03, grass: 1 }, // old towns: low hills in the fields, a bit drier
+];
+export const BIOME_BLEND = 96; // metres to each side of an outline over which two biomes fade into each other
+
+// How a biome's land climbs. Without one it slopes evenly. stepHeight: the land is cut into steps this high.
 // flatness: 0 = the steps don't show, 1 = perfectly flat treads.
-/** @type {{ name: string, straight?: boolean, stepHeight?: number, flatness?: number }[]} */
+/** @type {{ name: string, stepHeight: number, flatness: number }[]} */
 export const PROFILES = [
-  { name: 'smooth' },
-  { name: 'straight', straight: true },
   { name: 'stepped', stepHeight: 8, flatness: 0.95 },
   { name: 'cliffs', stepHeight: 32, flatness: 0.8 },
 ];
@@ -244,6 +257,7 @@ export const SHORE = {
   bumps: [{ scale: 34, height: 0.35 }, { scale: 95, height: 0.6 }],
   bumpsAt: 1.8,
   bumpsReach: 3,
+  mud: { color: [146, 128, 88], from: 0.5, to: 2.4 }, // what the river leaves behind, up to this many metres above it
 };
 // The flood: the river slowly rises and falls by this many metres, once in so many seconds.
 export const FLOOD = { height: 0.3, seconds: 260 };

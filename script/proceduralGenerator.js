@@ -1,7 +1,8 @@
 // Procedural generator: turns terrain info into everything a chunk draws.
 // Order of work: curves -> shapes -> ground -> chunks. terrainDecompresser.js reads the file.
 // There is no three.js here, so it also runs in a background worker and in tests.
-import { ALONG_REPEAT, CHUNK, DETAIL_LEVELS, DUNE_SEED, DUNES, FACETS, GRASS, GREEN, LIGHT, PROFILES, ROCK, SHAPE, SHORE, STEP_RISER, STRATA, SURFACES, TERRAIN } from './config.js';
+import { ALONG_REPEAT, BIOME_BLEND, BIOMES, CHUNK, DETAIL_LEVELS, DUNE_SEED, DUNES, FACETS, GRASS, GREEN, LIGHT, PROFILES, ROCK, SHAPE, SHORE, STEP_RISER, STRATA, SURFACES, TERRAIN } from './config.js';
+import { createBiomeMap, fillBiomes } from './biomes.js';
 import { growPlants } from './flora.js';
 import { clamp, gridKey, lerp, smooth, toLinear } from './shorthands.js';
 import { linkTo, openTerrain, REGION_SIZE } from './terrainDecompresser.js';
@@ -10,24 +11,23 @@ import { linkTo, openTerrain, REGION_SIZE } from './terrainDecompresser.js';
 /** @typedef {import('./terrainDecompresser.js').Curve} Curve */
 /** @typedef {import('./terrainDecompresser.js').ShapeStyle} ShapeStyle */
 /** @typedef {import('./terrainDecompresser.js').ShapeLine} ShapeLine */
-/** @typedef {import('./terrainDecompresser.js').Look} Look */
+/** @typedef {import('./config.js').Biome} Biome */
+/** @typedef {import('./biomes.js').BiomeMap} BiomeMap */
 
 // ============================================================================
 // TRAITS
-// Everything about the ground except its height, as one row of numbers. Each number spreads from the
-// curves over the land in the same way. TRAIT says where in the row each one sits.
+// Everything about the ground except its height, as one row of numbers. They come from the
+// biomes, whose outlines are drawn by hand (biomes.js). TRAIT says where in the row each one sits.
 // ============================================================================
 
-/** Profiles that cut the land into steps. Each has its own trait, saying how strongly it applies. */
-const STEP_PROFILES = PROFILES.flatMap(({ stepHeight = 0, flatness = 0 }, number) => (stepHeight ? [{ number, stepHeight, flatness }] : []));
 const TRAIT = { roughness: 0, color: 1, rockiness: 4, strata: 5, grooves: 6, dunes: 7, grass: 8, steps: 9 };
-const TRAIT_COUNT = TRAIT.steps + STEP_PROFILES.length;
+const TRAIT_COUNT = TRAIT.steps + PROFILES.length; // each profile has its own trait, saying how strongly it applies;
 
-/** @param {Look} look @returns {number[]} */
-const toTraits = ({ color, roughness, profile = 0, rockiness = 0, strata = 0, grooves = 0, dunes = 0, grass = 0 }) =>
-  [roughness, ...toLinear(color), rockiness, strata, grooves, dunes, grass, ...STEP_PROFILES.map(({ number }) => Number(number === profile))];
+/** @param {Biome} biome @returns {number[]} */
+const toTraits = ({ color, roughness = 0, profile, rockiness = 0, strata = 0, grooves = 0, dunes = 0, grass = 0 }) =>
+  [roughness, ...toLinear(color), rockiness, strata, grooves, dunes, grass, ...PROFILES.map(({ name }) => Number(name === profile))];
 
-const BASE_TRAITS = toTraits(TERRAIN.base);
+const MUD_COLOR = toLinear(SHORE.mud.color);
 const ROCK_COLOR = toLinear(ROCK.color);
 const DUNE_COLOR = toLinear(DUNES.color);
 const GREEN_SHIFT = toLinear(GREEN.colors.field).map((channel, c) => channel - toLinear(GREEN.colors.desert)[c]);
@@ -38,8 +38,7 @@ const GREEN_SHIFT = toLinear(GREEN.colors.field).map((channel, c) => channel - t
 // ============================================================================
 
 /**
- * @typedef {{ ax: number, az: number, ay: number, bx: number, bz: number, by: number,
- *   traits: number[] }} CurvePiece
+ * @typedef {{ ax: number, az: number, ay: number, bx: number, bz: number, by: number }} CurvePiece
  */
 
 /**
@@ -52,17 +51,17 @@ function bezierThrough(a, p, b, t) {
   return (1 - t) * (1 - t) * a + 2 * t * (1 - t) * handle + t * t * b;
 }
 
-/** Only the parts of a point that a curve needs. @typedef {{ x: number, z: number, y: number, links: number[], profile?: number }} LinkedSpot */
+/** Only the parts of a point that a curve needs. @typedef {{ x: number, z: number, y: number, links: number[], straight?: boolean }} LinkedSpot */
 
 /**
  * Where does the curve owned by `owner` say the link towards `other` runs?
  * @param {LinkedSpot[]} points @param {number} owner @param {number} other
  * @param {number} t 0 at owner, 1 at other
- * @returns {number[] | null} x, z, y; or null when the owner has no curve on this link, or a straight profile
+ * @returns {number[] | null} x, z, y; or null when the owner has no curve on this link, or runs straight
  */
 function estimateLink(points, owner, other, t) {
   const point = points[owner];
-  if (point.links.length !== 2 || !point.links.includes(other) || PROFILES[point.profile ?? 0].straight) return null;
+  if (point.links.length !== 2 || !point.links.includes(other) || point.straight) return null;
   const far = points[point.links[0] === other ? point.links[1] : point.links[0]];
   const near = points[other];
   return /** @type {const} */ (['x', 'z', 'y']).map((axis) =>
@@ -98,25 +97,19 @@ export function buildCurves(curves) {
 }
 
 /** A lone point: a curve with no length. @param {TerrainPoint} point @returns {CurvePiece} */
-const holdSpot = ({ x, z, y, ...look }) => ({ ax: x, az: z, ay: y, bx: x, bz: z, by: y, traits: toTraits(look) });
+const holdSpot = ({ x, z, y }) => ({ ax: x, az: z, ay: y, bx: x, bz: z, by: y });
 
 /** @param {TerrainPoint[]} points @param {number} start @param {number} end */
 function cutLink(points, start, end) {
   const a = points[start];
   const b = points[end];
-  const [fromA, toB] = [toTraits(a), toTraits(b)];
   const count = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / TERRAIN.curveStep));
   /** @type {CurvePiece[]} */
   const pieces = [];
   let last = sampleLink(points, start, end, 0);
   for (let i = 1; i <= count; i++) {
     const next = sampleLink(points, start, end, i / count);
-    const middle = (i - 0.5) / count;
-    pieces.push({
-      ax: last[0], az: last[1], ay: last[2],
-      bx: next[0], bz: next[1], by: next[2],
-      traits: fromA.map((value, i) => lerp(value, toB[i], middle)),
-    });
+    pieces.push({ ax: last[0], az: last[1], ay: last[2], bx: next[0], bz: next[1], by: next[2] });
     last = next;
   }
   return pieces;
@@ -141,7 +134,7 @@ function cutLink(points, start, end) {
 /** @param {ShapeLine} line @param {ShapeStyle[]} styles @returns {Shape} */
 export function buildShape(line, styles) {
   const style = styles[line.style];
-  const stations = placeStations(line, style.profile);
+  const stations = placeStations(line, style.straight);
   const parts = [];
   for (let first = 0; first < stations.length - 1; first += SHAPE.partSteps) {
     parts.push(makePart(stations.slice(first, first + SHAPE.partSteps + 1), {
@@ -167,10 +160,10 @@ function joinShapes(pieces) {
   return shapes;
 }
 
-/** @param {ShapeLine} line @param {number} [profile] whether the line bends or runs straight @returns {Station[]} */
-function placeStations({ points, closed, first, last, along }, profile = 0) {
+/** @param {ShapeLine} line @param {boolean} [straight] it does not bend @returns {Station[]} */
+function placeStations({ points, closed, first, last, along }, straight = false) {
   const count = points.length;
-  const linked = points.map((point, i) => ({ ...point, profile, links: linkTo(i, count, closed) }));
+  const linked = points.map((point, i) => ({ ...point, straight, links: linkTo(i, count, closed) }));
 
   /** Every link gets a whole number of parts, so part borders always fall on a station. @param {number} from @returns {Station[]} */
   const cutIntoStations = (from) => {
@@ -243,7 +236,6 @@ export const isSheet = ({ style }) => style.textures.every((texture) => texture 
 export function traceRims(shapes) {
   const stride = 4;
   return shapes.filter((shape) => !isSheet(shape)).flatMap(({ style, parts }) => {
-    const traits = toTraits(style);
     return [style.edges[0], style.edges[style.edges.length - 1]].flatMap(([across, height]) =>
       parts.flatMap(({ stations }) => {
         const rim = stations.filter((_, i) => i % stride === 0).map((station) => ({
@@ -254,7 +246,6 @@ export function traceRims(shapes) {
         return rim.slice(1).map((end, i) => ({
           ax: rim[i].x, az: rim[i].z, ay: rim[i].y,
           bx: end.x, bz: end.z, by: end.y,
-          traits,
         }));
       }));
   });
@@ -687,7 +678,7 @@ function shadeDunes(x, z) {
 /** Final height of a spot. @param {number} x @param {number} z @param {number} height from the curves
  * @param {Float32Array} traits @param {number} at where this spot's traits start @param {number} cover share of the ground under dunes */
 function addDetail(x, z, height, traits, at, cover) {
-  STEP_PROFILES.forEach((profile, i) => {
+  PROFILES.forEach((profile, i) => {
     const share = traits[at + TRAIT.steps + i];
     if (share > 0.01) height += (stepHeightAt(height, profile) - height) * share;
   });
@@ -740,75 +731,59 @@ function paintGround(x, z, upward, traits, at, cover, { colors, marks }, vertex,
     marks[vertex * 4 + 2] = (layerDrift(x, z) / STRATA.drift + 1) * 0.5 * 255; // how far the layers have risen here
   }
   marks[vertex * 4 + 3] = growGrass(x, z, upward, green) * clamp((aboveWater(wet) - SHORE.grassFrom[0]) / (SHORE.grassFrom[1] - SHORE.grassFrom[0]), 0, 1) * 255;
-  // The colours of field and desert blend over hundreds of metres. This moves the change to where the grass ends.
+  // The colours of two biomes blend over some distance. This moves the change to where the grass ends.
   const shift = greenShare(green) - traits[at + TRAIT.grass];
-  for (let c = 0; c < 3; c++) colors[vertex * 3 + c] = clamp(lerp(lerp(Math.max(0, traits[at + TRAIT.color + c] + GREEN_SHIFT[c] * shift), DUNE_COLOR[c], cover * 0.7), ROCK_COLOR[c], bare) * shade, 0, 1) * 65535;
+  const muddy = wet ? 1 - smooth(clamp((aboveWater(wet) - SHORE.mud.from) / (SHORE.mud.to - SHORE.mud.from), 0, 1)) : 0;
+  for (let c = 0; c < 3; c++) {
+    const soil = lerp(Math.max(0, traits[at + TRAIT.color + c] + GREEN_SHIFT[c] * shift), MUD_COLOR[c], muddy);
+    colors[vertex * 3 + c] = clamp(lerp(lerp(soil, DUNE_COLOR[c], cover * 0.7), ROCK_COLOR[c], bare) * shade, 0, 1) * 65535;
+  }
 }
 
 // ============================================================================
 // GROUND: BETWEEN CURVES
 // Fills the space between curves for one block of land.
-// Each curve holds the ground at its own height, and the values spread out from it like heat.
+// Each curve holds the ground at its own height, and the heights spread out from it like heat.
 // The result slopes evenly between curves and never rises above or dips below them.
-// Heights use the finest grid. Everything else changes slowly, so it stops one grid earlier.
 // ============================================================================
 
 // Big shapes settle on small coarse grids, where passes are cheap. Finer grids only polish.
 const SOLVE_STEPS = [
-  { coarseness: 8, passes: 120, traitPasses: 50 },
-  { coarseness: 4, passes: 60, traitPasses: 16 },
-  { coarseness: 2, passes: 24, traitPasses: 6 },
-  { coarseness: 1, passes: 6, traitPasses: 0 },
+  { coarseness: 8, passes: 120 },
+  { coarseness: 4, passes: 60 },
+  { coarseness: 2, passes: 24 },
+  { coarseness: 1, passes: 6 },
 ];
-const TRAIT_COARSENESS = 2; // the last grid used for traits. They need fewer passes too: nobody sees a colour that is 1% off
 const OVER_RELAX = 1.75; // pushes each step a bit further, so it settles sooner
 const HOLD_STRENGTH = 24; // how firmly a curve pins the ground
 
 /** One number for every grid spot. @typedef {Float32Array} Plane */
-/** heights has one plane; traits has one per trait, on a coarser grid. A single number means "the same everywhere".
- * @typedef {{ heights: Plane, traits: Plane[] }} Field */
 
 const HEIGHT_SIDE = (TERRAIN.fieldBlock * 2) / TERRAIN.fieldSpacing + 1;
-const TRAIT_SPACING = TERRAIN.fieldSpacing * TRAIT_COARSENESS;
-const TRAIT_SIDE = (TERRAIN.fieldBlock * 2) / TRAIT_SPACING + 1;
-
-/** Open land, used where no curve is near. @type {Field} */
-const OPEN_FIELD = {
-  heights: new Float32Array(HEIGHT_SIDE ** 2).fill(TERRAIN.base.height),
-  traits: BASE_TRAITS.map((value) => new Float32Array(TRAIT_SIDE ** 2).fill(value)),
-};
+const TRAIT_SPACING = 32; // metres between the spots at which biomes are read
+const OPEN_LAND = new Float32Array(HEIGHT_SIDE ** 2).fill(TERRAIN.baseHeight); // used where no curve is near
 
 /**
  * @param {CurvePiece[]} pieces curves near this block
  * @param {number} centreX @param {number} centreZ @param {number} halfSize metres
- * @returns {Field}
+ * @returns {Plane} heights
  */
 function solveField(pieces, centreX, centreZ, halfSize) {
-  if (!pieces.length) return OPEN_FIELD;
-  const base = [TERRAIN.base.height, ...BASE_TRAITS];
-  // A trait that is the same on every curve and in open land needs no spreading. Most blocks have several.
-  const varies = base.map((value, c) => c === 0 || pieces.some((piece) => piece.traits[c - 1] !== value));
-  /** @type {Plane[]} */
-  let planes = [];
+  if (!pieces.length) return OPEN_LAND;
+  /** @type {Plane | null} */
+  let plane = null;
   let side = 0;
-  /** @type {Plane[]} */
-  let traits = [];
-  for (const { coarseness, passes, traitPasses } of SOLVE_STEPS) {
+  for (const { coarseness, passes } of SOLVE_STEPS) {
     const spacing = TERRAIN.fieldSpacing * coarseness;
     const nextSide = (halfSize * 2) / spacing + 1;
-    const channels = coarseness >= TRAIT_COARSENESS ? base.length : 1;
-    planes = Array.from({ length: channels }, (_, c) =>
-      side && varies[c] ? refinePlane(planes[c], side, nextSide) : new Float32Array(nextSide * nextSide).fill(base[c]));
+    plane = plane ? refinePlane(plane, side, nextSide) : new Float32Array(nextSide * nextSide).fill(TERRAIN.baseHeight);
     side = nextSide;
-    const holds = holdCurves(pieces, varies.slice(0, channels), centreX - halfSize, centreZ - halfSize, spacing, side);
+    const { strength, targets } = holdCurves(pieces, centreX - halfSize, centreZ - halfSize, spacing, side);
     const basePull = (spacing / TERRAIN.baseDistance) ** 2;
-    const share = holds.strength.map((hold) => OVER_RELAX / (4 + hold + basePull));
-    planes.forEach((plane, c) => {
-      if (varies[c]) spreadPlane(plane, share, holds.strength, holds.targets[c], basePull * base[c], side, c ? traitPasses : passes);
-    });
-    if (coarseness === TRAIT_COARSENESS) traits = planes.slice(1);
+    const share = strength.map((hold) => OVER_RELAX / (4 + hold + basePull));
+    spreadPlane(plane, share, strength, targets, basePull * TERRAIN.baseHeight, side, passes);
   }
-  return { heights: planes[0], traits };
+  return /** @type {Plane} */ (plane);
 }
 
 /** Doubles the grid detail, averaging the new in-between spots.
@@ -827,16 +802,14 @@ function refinePlane(plane, side, nextSide) {
   return next;
 }
 
-/** Finds the grid spots beside a curve, and the value each is held at. Crossing curves are averaged.
- * @param {CurvePiece[]} pieces @param {boolean[]} varies which values to collect: height first, then the traits
- * @param {number} startX @param {number} startZ @param {number} spacing @param {number} side */
-function holdCurves(pieces, varies, startX, startZ, spacing, side) {
+/** Finds the grid spots beside a curve, and the height each is held at. Crossing curves are averaged.
+ * @param {CurvePiece[]} pieces @param {number} startX @param {number} startZ @param {number} spacing @param {number} side */
+function holdCurves(pieces, startX, startZ, spacing, side) {
   const strength = new Float32Array(side * side);
   const totals = new Float32Array(side * side);
-  const targets = varies.map((needed) => new Float32Array(needed ? side * side : 0));
-  const wanted = varies.flatMap((needed, c) => (needed && c > 0 ? [c] : []));
+  const targets = new Float32Array(side * side);
   const reach = spacing * 1.5;
-  for (const { ax: worldX, az: worldZ, ay, bx, bz, by, traits } of pieces) {
+  for (const { ax: worldX, az: worldZ, ay, bx, bz, by } of pieces) {
     const ax = worldX - startX;
     const az = worldZ - startZ;
     const alongX = bx - worldX;
@@ -857,16 +830,14 @@ function holdCurves(pieces, varies, startX, startZ, spacing, side) {
         const spot = row * side + column;
         if (weight > strength[spot]) strength[spot] = weight;
         totals[spot] += weight;
-        targets[0][spot] += (ay + (by - ay) * t) * weight;
-        for (const c of wanted) targets[c][spot] += traits[c - 1] * weight;
+        targets[spot] += (ay + (by - ay) * t) * weight;
       }
     }
   }
   for (let spot = 0; spot < totals.length; spot++) {
     if (!totals[spot]) continue;
     strength[spot] *= HOLD_STRENGTH;
-    targets[0][spot] /= totals[spot];
-    for (const c of wanted) targets[c][spot] /= totals[spot];
+    targets[spot] /= totals[spot];
   }
   return { strength, targets };
 }
@@ -902,16 +873,19 @@ function spreadPlane(plane, share, strength, targets, basePush, side, passes) {
 // ============================================================================
 
 const BLOCK = TERRAIN.fieldBlock; // distance between block centres; each block reaches this far each way
-const MAX_BLOCKS = 300; // a 7 x 7 chunk area needs 289; finished blocks kept in memory, about 0.2 MB each
+const MAX_BLOCKS = 300; // a 7 x 7 chunk area needs 289; finished blocks kept in memory, 66 KB each
+const GREEN_PAD = GREEN.fade + 90; // metres
 
 /** How far past a position the sampler may look for curves: two blocks, plus the reach of the coarsest grid. */
 export const FIELD_MARGIN = BLOCK * 2 + TERRAIN.fieldSpacing * SOLVE_STEPS[0].coarseness * 1.5;
 
 /** @param {(centreX: number, centreZ: number, halfSize: number) => CurvePiece[]} findPieces curves that touch a square,
- * always in the same order, so every worker gets exactly the same ground */
-export function createTerrainSampler(findPieces) {
-  /** @type {Map<string, Field>} */
+ * always in the same order, so every worker gets exactly the same ground
+ * @param {BiomeMap} [biomeMap] @param {Biome[]} [biomes] what each number on that map looks like */
+export function createTerrainSampler(findPieces, biomeMap = createBiomeMap(() => null), biomes = BIOMES) {
+  /** @type {Map<string, Plane>} */
   const blocks = new Map();
+  const biomeTraits = biomes.map(toTraits);
 
   /** @param {number} blockX @param {number} blockZ */
   function getBlock(blockX, blockZ) {
@@ -927,48 +901,64 @@ export function createTerrainSampler(findPieces) {
     return block;
   }
 
-  /**
-   * Fades the blocks into one sheet that covers a grid. The sheet's spots are the blocks' own spots,
-   * so nothing has to be interpolated here.
-   * @param {Grid} grid @param {number} spacing of the sheet: that of the planes
-   * @param {number} blockSide spots along one side of a block's planes @param {(field: Field) => Plane[]} getPlanes
-   */
-  function joinBlocks({ side, spacing: step, startX, startZ }, spacing, blockSide, getPlanes) {
-    const first = { column: Math.floor(startX / spacing), row: Math.floor(startZ / spacing) };
-    const width = Math.floor((startX + (side - 1) * step) / spacing) - first.column + 2;
-    const depth = Math.floor((startZ + (side - 1) * step) / spacing) - first.row + 2;
-    const perBlock = BLOCK / spacing;
-    /** @type {Plane[]} */
-    const sheet = [];
+  /** Part of the world as a grid of its own spots, for one or more planes. first: its first spot, counted from world (0, 0).
+   * @typedef {{ planes: Plane[], width: number, first: { column: number, row: number } }} Sheet */
+
+  /** Which spots a sheet needs to cover a grid. @param {Grid} grid @param {number} spacing of the sheet @param {number} [pad] metres more on every side */
+  function spanSheet({ side, spacing: step, startX, startZ }, spacing, pad = 0) {
+    const first = { column: Math.floor((startX - pad) / spacing), row: Math.floor((startZ - pad) / spacing) };
+    return {
+      first,
+      width: Math.floor((startX + (side - 1) * step + pad) / spacing) - first.column + 2,
+      depth: Math.floor((startZ + (side - 1) * step + pad) / spacing) - first.row + 2,
+    };
+  }
+
+  /** Fades the height blocks into one sheet that covers a grid. The sheet's spots are the blocks' own spots,
+   * so nothing has to be interpolated here. @param {Grid} grid @returns {Sheet} */
+  function joinBlocks(grid) {
+    const { first, width, depth } = spanSheet(grid, TERRAIN.fieldSpacing);
+    const perBlock = BLOCK / TERRAIN.fieldSpacing;
+    const joined = new Float32Array(width * depth);
     for (let blockZ = Math.floor(first.row / perBlock); blockZ * perBlock < first.row + depth + perBlock; blockZ++) {
       for (let blockX = Math.floor(first.column / perBlock); blockX * perBlock < first.column + width + perBlock; blockX++) {
         // Where the block starts on the sheet. It fades from 1 at its centre to 0 at the centres of its neighbours.
         const left = (blockX - 1) * perBlock - first.column;
         const top = (blockZ - 1) * perBlock - first.row;
-        const [firstColumn, lastColumn] = [Math.max(0, left + 1), Math.min(width, left + blockSide - 1) - 1];
-        const [firstRow, lastRow] = [Math.max(0, top + 1), Math.min(depth, top + blockSide - 1) - 1];
+        const [firstColumn, lastColumn] = [Math.max(0, left + 1), Math.min(width, left + HEIGHT_SIDE - 1) - 1];
+        const [firstRow, lastRow] = [Math.max(0, top + 1), Math.min(depth, top + HEIGHT_SIDE - 1) - 1];
         if (firstColumn > lastColumn || firstRow > lastRow) continue;
-        getPlanes(getBlock(blockX, blockZ)).forEach((plane, c) => {
-          const joined = (sheet[c] ??= new Float32Array(width * depth));
-          for (let row = firstRow; row <= lastRow; row++) {
-            const shareZ = smooth(1 - Math.abs((row - top) / perBlock - 1));
-            const from = (row - top) * blockSide - left;
-            for (let column = firstColumn; column <= lastColumn; column++) {
-              joined[row * width + column] += plane[from + column] * shareZ * smooth(1 - Math.abs((column - left) / perBlock - 1));
-            }
+        const plane = getBlock(blockX, blockZ);
+        for (let row = firstRow; row <= lastRow; row++) {
+          const shareZ = smooth(1 - Math.abs((row - top) / perBlock - 1));
+          const from = (row - top) * HEIGHT_SIDE - left;
+          for (let column = firstColumn; column <= lastColumn; column++) {
+            joined[row * width + column] += plane[from + column] * shareZ * smooth(1 - Math.abs((column - left) / perBlock - 1));
           }
-        });
+        }
       }
     }
-    return { sheet, width, first };
+    return { planes: [joined], width, first };
   }
 
-  /** Spreads one property of the joined blocks over a grid. @param {Grid} grid @param {number} spacing @param {number} blockSide
-   * @param {(field: Field) => Plane[]} getPlanes @param {number} count how many planes there are
-   * @returns {Float32Array} `count` numbers per grid spot */
-  function readField(grid, spacing, blockSide, getPlanes, count) {
-    const { side, spacing: step, startX, startZ, shifts } = grid;
-    const { sheet, width, first } = joinBlocks(grid, spacing, blockSide, getPlanes);
+  /** The traits of the land around a grid: those of its biomes, mixed where two of them meet. @param {Grid} grid @param {number} pad @returns {Sheet} */
+  function paintTraits(grid, pad) {
+    const { first, width, depth } = spanSheet(grid, TRAIT_SPACING, pad);
+    const shares = biomeMap.readShares(first.column * TRAIT_SPACING, first.row * TRAIT_SPACING, width, depth, TRAIT_SPACING, BIOME_BLEND);
+    const planes = Array.from({ length: TRAIT_COUNT }, () => new Float32Array(width * depth));
+    for (const [biome, share] of shares) {
+      planes.forEach((plane, c) => {
+        const value = biomeTraits[biome][c];
+        if (value) for (let at = 0; at < plane.length; at++) plane[at] += share[at] * value;
+      });
+    }
+    return { planes, width, first };
+  }
+
+  /** Spreads a sheet over a grid. @param {Grid} grid @param {number} spacing of the sheet @param {Sheet} sheet
+   * @returns {Float32Array} as many numbers per grid spot as the sheet has planes */
+  function readSheet({ side, spacing: step, startX, startZ, shifts }, spacing, { planes, width, first }) {
+    const count = planes.length;
     const out = new Float32Array(side * side * count);
     for (let row = 0; row < side; row++) {
       for (let column = 0; column < side; column++) {
@@ -981,7 +971,7 @@ export function createTerrainSampler(findPieces) {
         const at = top * width + left;
         const to = (row * side + column) * count;
         for (let c = 0; c < count; c++) {
-          const plane = sheet[c];
+          const plane = planes[c];
           out[to + c] = (plane[at] * (1 - u) + plane[at + 1] * u) * (1 - v) + (plane[at + width] * (1 - u) + plane[at + width + 1] * u) * v;
         }
       }
@@ -990,15 +980,11 @@ export function createTerrainSampler(findPieces) {
   }
 
   /** How far each spot of a grid lies inside the green land, in metres; below 0 is desert.
-   * @param {Grid} grid @param {boolean} isWide also measure it for spots up to GREEN.blobs from the border, for plants
-   * @returns {{ greens: Float32Array, rooms: Float32Array | null }} greens: exact near the border, and just a big number further away. rooms: rougher, but right everywhere */
-  function measureGreen(grid, isWide) {
+   * @param {Grid} grid @param {Sheet} sheet the traits. It reaches GREEN_PAD past the grid, so that neighbouring chunks agree on their border
+   * @returns {Float32Array} exact near the border, and just a big number further away */
+  function measureGreen(grid, { planes, width, first }) {
     const { side, spacing: step, startX, startZ, shifts } = grid;
-    // The sheet reaches past the grid, so that neighbouring chunks agree on their border.
-    const pad = Math.ceil((isWide ? GREEN.blobs : GREEN.fade + 60) / TRAIT_SPACING) + 1;
-    const { sheet: [grass], width, first } = joinBlocks({
-      side: side + Math.ceil((2 * pad * TRAIT_SPACING) / step), spacing: step, startX: startX - pad * TRAIT_SPACING, startZ: startZ - pad * TRAIT_SPACING,
-    }, TRAIT_SPACING, TRAIT_SIDE, (field) => [field.traits[TRAIT.grass]]);
+    const grass = planes[TRAIT.grass];
     const depth = grass.length / width;
 
     // Grass fades slowly from the fields to the desert. Its value and how fast it changes tell where it is one half, which is the border.
@@ -1025,7 +1011,6 @@ export function createTerrainSampler(findPieces) {
     const metres = near.map((value, at) => (value > TRAIT_SPACING ? clamp(wide[at] - TRAIT_SPACING / 2, TRAIT_SPACING, Math.min(value, 400)) : value));
 
     const greens = new Float32Array(side * side);
-    const rooms = isWide ? new Float32Array(side * side) : null;
     for (let spot = 0; spot < greens.length; spot++) {
       const x = startX + (spot % side) * step + (shifts ? shifts[spot * 2] : 0);
       const z = startZ + Math.floor(spot / side) * step + (shifts ? shifts[spot * 2 + 1] : 0);
@@ -1035,20 +1020,20 @@ export function createTerrainSampler(findPieces) {
       const at = top * width + left;
       const read = (/** @type {Float32Array} */ plane) => lerp(lerp(plane[at], plane[at + 1], u), lerp(plane[at + width], plane[at + width + 1], u), v);
       greens[spot] = read(metres) + GREEN.ragged.reduce((sum, { scale, amount }) => sum + valueNoise(x / scale + 51.7, z / scale - 33.3) * amount, 0);
-      if (rooms) rooms[spot] = Math.min(read(wide), GREEN.blobs);
     }
-    return { greens, rooms };
+    return greens;
   }
 
   /**
    * Samples a whole square grid at once. This is much faster than asking spot by spot.
-   * @param {Grid} grid @param {'heights' | 'far' | 'full'} [want] heights: leave out how green the land is. full: also what plants need
-   * @returns {{ heights: Float32Array, traits: Float32Array, covers: Float32Array, greens: Float32Array, rooms: Float32Array | null }} traits: TRAIT_COUNT numbers per spot. covers: share under dunes. greens, rooms: see measureGreen
+   * @param {Grid} grid @param {boolean} [withGreens] also find out how green the land is
+   * @returns {{ heights: Float32Array, traits: Float32Array, covers: Float32Array, greens: Float32Array }} traits: TRAIT_COUNT numbers per spot. covers: share under dunes. greens: see measureGreen
    */
-  function sampleGrid(grid, want = 'heights') {
+  function sampleGrid(grid, withGreens = false) {
     const { side, spacing, startX, startZ, shifts } = grid;
-    const heights = readField(grid, TERRAIN.fieldSpacing, HEIGHT_SIDE, (field) => [field.heights], 1);
-    const traits = readField(grid, TRAIT_SPACING, TRAIT_SIDE, (field) => field.traits, TRAIT_COUNT);
+    const heights = readSheet(grid, TERRAIN.fieldSpacing, joinBlocks(grid));
+    const sheet = paintTraits(grid, withGreens ? GREEN_PAD : 0);
+    const traits = readSheet(grid, TRAIT_SPACING, sheet);
     const covers = new Float32Array(heights.length);
     for (let spot = 0; spot < heights.length; spot++) {
       const x = startX + (spot % side) * spacing + (shifts ? shifts[spot * 2] : 0);
@@ -1059,7 +1044,7 @@ export function createTerrainSampler(findPieces) {
       // The land is finished here; now the wind lays sand over it.
       if (cover > 0) heights[spot] += (sumDunes(x, z).height - DUNES.sink * DUNES.hills[0].height) * cover;
     }
-    return { heights, traits, covers, ...(want === 'heights' ? { greens: new Float32Array(0), rooms: null } : measureGreen(grid, want === 'full')) };
+    return { heights, traits, covers, greens: withGreens ? measureGreen(grid, sheet) : new Float32Array(0) };
   }
 
   return {
@@ -1198,7 +1183,7 @@ function buildFarTiles(sampler, shapes, chunkX, chunkZ) {
   const gridSide = (CHUNK_SIDE - 1) / stride + 1;
   const shifts = nudgeCorners(startX, startZ, stride / 2);
   const grid = { side: gridSide, spacing, startX, startZ, shifts };
-  const { heights, traits, covers, greens } = sampler.sampleGrid(grid, 'far');
+  const { heights, traits, covers, greens } = sampler.sampleGrid(grid, true);
   const { inside } = fitGround(shapes, heights, grid);
   const wet = wetGround(shapes, heights, grid);
 
@@ -1229,7 +1214,7 @@ function buildFarTiles(sampler, shapes, chunkX, chunkZ) {
 
 /** @param {ReturnType<typeof createTerrainSampler>} sampler
  * @param {Shape[]} shapes @param {number} chunkX @param {number} chunkZ
- * @returns {{ tiles: TileShape[], greens: Float32Array, rooms: Float32Array }} greens, rooms: for every facet corner, see measureGreen */
+ * @returns {{ tiles: TileShape[], greens: Float32Array }} greens: for every facet corner, see measureGreen */
 function buildTiles(sampler, shapes, chunkX, chunkZ) {
   const spacing = CHUNK.vertexSpacing;
   const startX = chunkX * CHUNK.size - CHUNK.size / 2;
@@ -1237,7 +1222,7 @@ function buildTiles(sampler, shapes, chunkX, chunkZ) {
 
   // Facet corners first. Then the fine grid, which lies exactly on the facets until a shape bends it.
   const corners = nudgeCorners(startX, startZ);
-  const { heights: cornerHeights, traits, covers, greens, rooms } = sampler.sampleGrid({ side: FACET_SIDE, spacing: spacing * 2, startX, startZ, shifts: corners }, 'full');
+  const { heights: cornerHeights, traits, covers, greens } = sampler.sampleGrid({ side: FACET_SIDE, spacing: spacing * 2, startX, startZ, shifts: corners }, true);
   const cornerWet = wetGround(shapes, cornerHeights, { side: FACET_SIDE, spacing: spacing * 2, startX, startZ, shifts: corners });
   const heights = new Float32Array(CHUNK_SIDE ** 2);
   const wet = new Float32Array(cornerWet ? heights.length : 0);
@@ -1320,7 +1305,7 @@ function buildTiles(sampler, shapes, chunkX, chunkZ) {
     }
     return shape;
   });
-  return { tiles, greens, rooms: /** @type {Float32Array} */ (rooms) };
+  return { tiles, greens };
 }
 
 /** Fills in the vertices that hold the facets of one detail level.
@@ -1466,12 +1451,12 @@ export function readTileGround(positions, finest, x, z) {
 // ============================================================================
 
 /** @typedef {Awaited<ReturnType<typeof loadTerrain>>} Terrain */
-/** @typedef {{ curves: Curve[], pieces: CurvePiece[], shapes: Shape[] }} Region */
+/** @typedef {{ curves: Curve[], pieces: CurvePiece[], shapes: Shape[], biomes: Uint8Array | null }} Region */
 
 const MAX_REGIONS = 64;
 
-/** @param {Uint8Array} file */
-export async function loadTerrain(file) {
+/** @param {Uint8Array} file @param {Biome[]} [biomes] */
+export async function loadTerrain(file, biomes = BIOMES) {
   const source = await openTerrain(file);
   /** Unpacked regions, the one used longest ago first. @type {Map<string, Region>} */
   const regions = new Map();
@@ -1490,9 +1475,9 @@ export async function loadTerrain(file) {
 
   /** @param {number} x @param {number} z @returns {Promise<Region>} */
   async function buildRegion(x, z) {
-    const { curves, shapes: lines } = (await source.readRegion(x, z)) ?? { curves: [], shapes: [] };
+    const { curves, shapes: lines, biomes: areas } = (await source.readRegion(x, z)) ?? { curves: [], shapes: [], biomes: [] };
     const shapes = lines.map((line) => buildShape(line, source.styles));
-    return { curves, pieces: [...buildCurves(curves), ...traceRims(shapes)], shapes };
+    return { curves, pieces: [...buildCurves(curves), ...traceRims(shapes)], shapes, biomes: areas.length ? fillBiomes(areas, x, z) : null };
   }
 
   /** @param {number} centreX @param {number} centreZ @param {number} halfSize */
@@ -1509,15 +1494,22 @@ export async function loadTerrain(file) {
       Math.min(piece.ax, piece.bx) <= centreX + halfSize && Math.max(piece.ax, piece.bx) >= centreX - halfSize &&
       Math.min(piece.az, piece.bz) <= centreZ + halfSize && Math.max(piece.az, piece.bz) >= centreZ - halfSize));
 
+  const biomeMap = createBiomeMap((x, z) => {
+    const region = regions.get(gridKey(x, z));
+    if (!region) throw new Error(`Region ${gridKey(x, z)} is not unpacked yet. Call prepare() first`);
+    return region.biomes;
+  });
+
   return {
     source,
-    sampler: createTerrainSampler(findPieces),
+    biomeMap,
+    sampler: createTerrainSampler(findPieces, biomeMap, biomes),
     findPieces,
 
     /** Unpacks everything needed to sample the ground inside a square. Do this before anything else there.
      * @param {number} centreX @param {number} centreZ @param {number} halfSize */
     async prepare(centreX, centreZ, halfSize) {
-      const wanted = listRegions(centreX, centreZ, halfSize + FIELD_MARGIN + GREEN.blobs + TRAIT_SPACING * 3);
+      const wanted = listRegions(centreX, centreZ, halfSize + FIELD_MARGIN + GREEN_PAD);
       const ready = await Promise.all(wanted.map(({ x, z, key }) => regions.get(key) ?? buildRegion(x, z)));
       wanted.forEach(({ key }, i) => {
         regions.delete(key); // moves it to the end of the line

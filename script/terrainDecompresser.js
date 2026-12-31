@@ -10,7 +10,7 @@ import { createNumberCoder } from './bitPacker.js';
 // Numbers shared with the compresser. Change them only together with terrainInfo.md.
 // ============================================================================
 
-export const MAGIC = [0x4d, 0x50, 0x54, 0x38]; // "MPT8"
+export const MAGIC = [0x4d, 0x50, 0x54, 0x39]; // "MPT9"
 export const REGION_SIZE = 16384; // metres; must stay a multiple of every grid below
 export const GRIDS = [1, 2, 4, 8, 16]; // metres; how exactly a curve's x and z are stored
 export const CURVE_HEIGHT_STEP = 0.5; // metres
@@ -22,22 +22,14 @@ export const EDGE_HEIGHT_STEP = 0.1;
 /** Precision of each stored column of shape points. @type {[keyof ShapePoint, number][]} */
 export const SHAPE_COLUMNS = [['x', 1], ['z', 1], ['y', HEIGHT_STEP], ['width', 0.05], ['depth', 0.05]];
 
-/** A curve's head number: these flags, then the grid number. */
-export const CURVE_FLAGS = { closed: 1, leadIn: 2, leadOut: 4, level: 8, ownLooks: 16, grid: 32 };
+/** A curve's head number: these flags, then the grid number. straight: it runs straight from point to point instead of bending. */
+export const CURVE_FLAGS = { closed: 1, leadIn: 2, leadOut: 4, level: 8, straight: 16, grid: 32 };
+export const BIOME_GRID = 16; // metres; how exactly the outlines of biomes are stored
+export const BIOME_MARGIN = 512; // metres that a region knows of the outlines around it. More than any handle can reach
 
-/** Optional parts of a look. A look stores one bit for each, then only the ones it has. Only ever add to the end.
- * @type {{ name: 'profile' | 'rockiness' | 'strata' | 'grooves' | 'dunes' | 'grass', scale: number }[]} */
-export const LOOK_EXTRAS = [{ name: 'profile', scale: 1 }, { name: 'rockiness', scale: 255 }, { name: 'strata', scale: 255 }, { name: 'grooves', scale: 255 }, { name: 'dunes', scale: 255 }, { name: 'grass', scale: 255 }];
-
-/**
- * How the land near a point looks. Many points share one look, so it is stored once.
- * color is 0-255 RGB. The rest is optional: roughness (soft bumps), rockiness (crags and bare rock),
- * strata (rock layers), grooves (streaks down steep rock), dunes and grass go from 0 to 1. profile is a number from PROFILES in config.js: smooth, stepped and so on.
- * @typedef {{ color: number[], roughness: number, profile?: number, rockiness?: number, strata?: number, grooves?: number, dunes?: number, grass?: number }} Look
- */
 /**
  * x, z, y are metres. links holds the (up to) 2 other points of the same line that this one touches.
- * @typedef {Look & { x: number, z: number, y: number, links: number[] }} TerrainPoint
+ * @typedef {{ x: number, z: number, y: number, links: number[], straight: boolean }} TerrainPoint
  */
 /**
  * A run of points, each touching the one before and the one after. When a line is cut at a region border,
@@ -49,10 +41,10 @@ export const LOOK_EXTRAS = [{ name: 'profile', scale: 1 }, { name: 'rockiness', 
  * A style is a cross-section, cut from left to right as you travel along the line.
  * edges: [metres across, height] pairs, left to right. The first and last are the rims, where the ground meets the shape.
  * textures: one texture number for each strip between two edges.
- * The look describes the ground beside the shape. It stays level with the rim for `shoulder`
+ * The ground beside the shape stays level with the rim for `shoulder`
  * metres, then eases back to the natural ground over `blend` metres.
- * A straight profile also makes the shape itself run straight from point to point.
- * @typedef {Look & { edges: number[][], textures: number[], shoulder: number, blend: number }} ShapeStyle
+ * A straight shape runs straight from point to point.
+ * @typedef {{ edges: number[][], textures: number[], straight: boolean, shoulder: number, blend: number }} ShapeStyle
  */
 /**
  * width stretches the cross-section sideways, depth stretches its heights; 1 = as drawn.
@@ -64,7 +56,9 @@ export const LOOK_EXTRAS = [{ name: 'profile', scale: 1 }, { name: 'rockiness', 
  * @typedef {{ id: number, order: number, style: number, closed: boolean, along: number, points: ShapePoint[],
  *   first: number, last: number }} ShapeLine
  */
-/** @typedef {{ curves: Curve[], shapes: ShapeLine[] }} RegionData */
+/** One area of a biome. Each ring is a list of handles; see drawing.js in tools. A ring inside another one is a hole.
+ * @typedef {{ biome: number, rings: { x: number, z: number }[][] }} BiomeArea */
+/** @typedef {{ curves: Curve[], shapes: ShapeLine[], biomes: BiomeArea[] }} RegionData */
 
 // ============================================================================
 // NUMBERS
@@ -74,8 +68,8 @@ export const LOOK_EXTRAS = [{ name: 'profile', scale: 1 }, { name: 'rockiness', 
 
 /** Every kind of number in the file. The packer learns each kind apart. Only the order matters, and it may not change. */
 const FIELD = Object.fromEntries([
-  'plain', 'color', 'share', 'across', 'edgeHeight', 'texture', 'directory',
-  'count', 'head', 'size', 'levelHeight', 'height', 'look', 'nextLook', 'startX', 'startZ',
+  'plain', 'biome', 'ringSize', 'across', 'edgeHeight', 'texture', 'directory',
+  'count', 'head', 'size', 'levelHeight', 'height', 'ringX', 'ringZ', 'startX', 'startZ',
   'firstX', 'firstZ', 'firstIsNorth', 'turnFree', 'turnLevel', 'strideFree', 'strideLevel',
   'shapeInfo', 'x', 'z', 'y', 'width', 'depth',
 ].map((name, number) => [name, number]));
@@ -91,20 +85,8 @@ const limit = (/** @type {number} */ value, /** @type {number} */ most) => Math.
 
 // ============================================================================
 // HEADER
-// Looks, styles, and where each region sits in the file.
+// Styles, and where each region sits in the file.
 // ============================================================================
-
-/** @param {NumberCoder} coder @param {Look} [look] @returns {Look} */
-function codeLook({ codeNumber }, look) {
-  const extras = codeNumber(LOOK_EXTRAS.reduce((sum, { name }, i) => sum + (look?.[name] ? 2 ** i : 0), 0), FIELD.plain);
-  const color = [0, 1, 2].map((i) => codeNumber(Math.round(look?.color[i] ?? 0), FIELD.color, i));
-  /** @type {Look} */
-  const coded = { color, roughness: codeNumber(toSteps(look?.roughness ?? 0, 1 / 255), FIELD.share) / 255 };
-  LOOK_EXTRAS.forEach(({ name, scale }, i) => {
-    if ((extras >> i) & 1) coded[name] = codeNumber(Math.round((look?.[name] ?? 0) * scale), FIELD.share, i + 1) / scale;
-  });
-  return coded;
-}
 
 /** @param {NumberCoder} coder @param {ShapeStyle} [style] @returns {ShapeStyle} */
 function codeStyle(coder, style) {
@@ -118,21 +100,20 @@ function codeStyle(coder, style) {
   return {
     edges,
     textures: edges.slice(1).map((_, i) => codeNumber(style?.textures[i] ?? 0, FIELD.texture)),
-    ...codeLook(coder, style),
+    straight: codeNumber(Number(style?.straight ?? false), FIELD.plain) === 1,
     shoulder: codeNumber(style?.shoulder ?? 0, FIELD.plain),
     blend: codeNumber(style?.blend ?? 0, FIELD.plain),
   };
 }
 
 /** size: bytes the packed region takes. @typedef {{ x: number, z: number, size: number }} RegionPlace */
-/** @typedef {{ spill: number, looks: Look[], styles: ShapeStyle[], places: RegionPlace[] }} Header */
+/** @typedef {{ spill: number, styles: ShapeStyle[], places: RegionPlace[] }} Header */
 
 /** @param {NumberCoder} coder @param {Header} [header] @returns {Header} */
 export function codeHeader(coder, header) {
   let [x, z] = [0, 0];
   return {
     spill: coder.codeNumber(header?.spill ?? 0, FIELD.plain),
-    looks: codeList(coder, header?.looks, (look) => codeLook(coder, look)),
     styles: codeList(coder, header?.styles, (style) => codeStyle(coder, style)),
     places: codeList(coder, header?.places, (place) => {
       x += coder.codeNumber((place?.x ?? 0) - x, FIELD.directory, 1);
@@ -144,11 +125,11 @@ export function codeHeader(coder, header) {
 
 // ============================================================================
 // REGIONS
-// The curves and shapes of one square of land. Positions are measured from its north-west corner.
+// The curves, shapes and biomes of one square of land. Positions are measured from its north-west corner.
 // ============================================================================
 
-/** A curve as stored: x and z in steps of its grid, y in CURVE_HEIGHT_STEPs, looks by number.
- * @typedef {{ head: number, looks: number[], xs: number[], zs: number[], ys: number[] }} CurveEntry */
+/** A curve as stored: x and z in steps of its grid, y in CURVE_HEIGHT_STEPs.
+ * @typedef {{ head: number, xs: number[], zs: number[], ys: number[] }} CurveEntry */
 
 const hasFlag = (/** @type {number} */ head, /** @type {number} */ flag) => Math.floor(head / flag) % 2 === 1;
 export const gridOf = (/** @type {number} */ head) => GRIDS[Math.floor(head / CURVE_FLAGS.grid)];
@@ -157,12 +138,12 @@ export const gridOf = (/** @type {number} */ head) => GRIDS[Math.floor(head / CU
 function codeCurves(coder, entries) {
   const { codeNumber } = coder;
   // What the curve before was like. The next one is often similar.
-  let last = { head: 0, look: 0, height: 0, x: 0, z: 0 };
+  let last = { head: 0, height: 0, x: 0, z: 0 };
   return codeList(coder, entries, (entry) => {
     const head = last.head + codeNumber((entry?.head ?? 0) - last.head, FIELD.head, last.head);
     const isLevel = hasFlag(head, CURVE_FLAGS.level);
     const grid = gridOf(head);
-    const size = codeNumber(entry?.looks.length ?? 0, FIELD.size, Number(isLevel), head % 8);
+    const size = codeNumber(entry?.xs.length ?? 0, FIELD.size, Number(isLevel), head % 8);
 
     const ys = [last.height + codeNumber((entry?.ys[0] ?? 0) - last.height, FIELD.levelHeight, Number(isLevel))];
     for (let i = 1; i < size; i++) {
@@ -170,19 +151,13 @@ function codeCurves(coder, entries) {
       ys.push(ys[i - 1] + (isLevel ? 0 : codeNumber((entry?.ys[i] ?? 0) - ys[i - 1], FIELD.height, climb)));
     }
 
-    const looks = [last.look + codeNumber((entry?.looks[0] ?? 0) - last.look, FIELD.look, last.look)];
-    for (let i = 1; i < size; i++) {
-      const change = hasFlag(head, CURVE_FLAGS.ownLooks) ? codeNumber((entry?.looks[i] ?? 0) - looks[i - 1], FIELD.nextLook, looks[i - 1], looks[Math.max(0, i - 2)]) : 0;
-      looks.push(looks[i - 1] + change);
-    }
-
     const startX = toSteps(last.x, grid);
     const startZ = toSteps(last.z, grid);
     const xs = [startX + codeNumber((entry?.xs[0] ?? 0) - startX, FIELD.startX)];
     const zs = [startZ + codeNumber((entry?.zs[0] ?? 0) - startZ, FIELD.startZ)];
     codeSteps(coder, xs, zs, size, isLevel, grid, entry);
-    last = { head, look: looks[0], height: ys[0], x: xs[0] * grid, z: zs[0] * grid };
-    return { head, looks, xs, zs, ys };
+    last = { head, height: ys[0], x: xs[0] * grid, z: zs[0] * grid };
+    return { head, xs, zs, ys };
   });
 }
 
@@ -192,7 +167,7 @@ const USUAL_STEP = 320; // metres between points, as the tracer spaces them. Onl
  * Points along a line are evenly spaced and rarely turn sharply. So the shorter part of each step (east-west or north-south)
  * is stored as a change from the step before; the longer part then almost follows from the usual distance.
  * @param {NumberCoder} coder @param {number[]} xs @param {number[]} zs they hold the first point; the others are added
- * @param {number} size @param {boolean} isLevel @param {number} grid @param {CurveEntry} [entry]
+ * @param {number} size @param {boolean} isLevel @param {number} grid @param {{ xs: number[], zs: number[] }} [entry]
  */
 function codeSteps({ codeNumber }, xs, zs, size, isLevel, grid, entry) {
   let lengthSq = (USUAL_STEP / grid) ** 2; // average so far
@@ -253,23 +228,41 @@ const codeShapes = (coder, entries) => codeList(coder, entries, (entry) => {
   return { info, points };
 });
 
-/** @typedef {{ curves: CurveEntry[], shapes: ShapeEntry[] }} RegionEntry */
+/** Areas as stored: x and z in steps of BIOME_GRID. @typedef {{ biome: number, rings: { xs: number[], zs: number[] }[] }} BiomeEntry */
+
+/** @param {NumberCoder} coder @param {BiomeEntry[]} [entries] @returns {BiomeEntry[]} */
+function codeBiomes(coder, entries) {
+  const { codeNumber } = coder;
+  let [biome, x, z] = [0, 0, 0];
+  return codeList(coder, entries, (entry) => {
+    biome += codeNumber((entry?.biome ?? 0) - biome, FIELD.biome);
+    const rings = codeList(coder, entry?.rings, (ring) => {
+      const size = codeNumber(ring?.xs.length ?? 0, FIELD.ringSize);
+      const xs = [x + codeNumber((ring?.xs[0] ?? 0) - x, FIELD.ringX)];
+      const zs = [z + codeNumber((ring?.zs[0] ?? 0) - z, FIELD.ringZ)];
+      codeSteps(coder, xs, zs, size, false, BIOME_GRID, ring);
+      [x, z] = [xs[0], zs[0]];
+      return { xs, zs };
+    });
+    return { biome, rings };
+  });
+}
+
+/** @typedef {{ curves: CurveEntry[], shapes: ShapeEntry[], biomes: BiomeEntry[] }} RegionEntry */
 
 /** @param {NumberCoder} coder @param {RegionEntry} [region] @returns {RegionEntry} */
-export const codeRegion = (coder, region) => ({ curves: codeCurves(coder, region?.curves), shapes: codeShapes(coder, region?.shapes) });
+export const codeRegion = (coder, region) => ({ curves: codeCurves(coder, region?.curves), shapes: codeShapes(coder, region?.shapes), biomes: codeBiomes(coder, region?.biomes) });
 
-/** From stored numbers to metres. @param {CurveEntry} entry @param {Look[]} looks @param {number} cornerX @param {number} cornerZ @returns {Curve} */
-function openCurve({ head, looks: numbers, xs, zs, ys }, looks, cornerX, cornerZ) {
+/** From stored numbers to metres. @param {CurveEntry} entry @param {number} cornerX @param {number} cornerZ @returns {Curve} */
+function openCurve({ head, xs, zs, ys }, cornerX, cornerZ) {
   const size = xs.length;
   const grid = gridOf(head);
   const closed = hasFlag(head, CURVE_FLAGS.closed);
+  const straight = hasFlag(head, CURVE_FLAGS.straight);
   return {
     first: Number(hasFlag(head, CURVE_FLAGS.leadIn)),
     last: closed ? size : size - 1 - Number(hasFlag(head, CURVE_FLAGS.leadOut)),
-    points: numbers.map((number, i) => {
-      if (!looks[number]) throw new Error('Terrain file names a look that does not exist');
-      return { ...looks[number], x: cornerX + xs[i] * grid, z: cornerZ + zs[i] * grid, y: ys[i] * CURVE_HEIGHT_STEP, links: linkTo(i, size, closed) };
-    }),
+    points: xs.map((x, i) => ({ x: cornerX + x * grid, z: cornerZ + zs[i] * grid, y: ys[i] * CURVE_HEIGHT_STEP, links: linkTo(i, size, closed), straight })),
   };
 }
 
@@ -302,7 +295,7 @@ export async function openTerrain(file) {
   if (MAGIC.some((byte, i) => file[i] !== byte)) throw new Error('Not a terrain file');
   let position = MAGIC.length + 2;
   const headerSize = file[position - 2] + file[position - 1] * 256;
-  const { spill, looks, styles, places } = codeHeader(createNumberCoder(file.subarray(position, (position += headerSize))));
+  const { spill, styles, places } = codeHeader(createNumberCoder(file.subarray(position, (position += headerSize))));
   const directory = new Map(places.map((place) => {
     const start = position;
     position += place.size;
@@ -311,7 +304,6 @@ export async function openTerrain(file) {
   if (position !== file.length) throw new Error('Terrain file is damaged: its length is wrong');
 
   return {
-    looks,
     styles,
     /** How far, in metres, anything reaches outside the region that stores it. */
     spill,
@@ -321,9 +313,13 @@ export async function openTerrain(file) {
     async readRegion(regionX, regionZ) {
       const entry = directory.get(`${regionX},${regionZ}`);
       if (!entry) return null;
-      const { curves, shapes } = codeRegion(createNumberCoder(file.subarray(entry.start, entry.start + entry.size)));
+      const { curves, shapes, biomes } = codeRegion(createNumberCoder(file.subarray(entry.start, entry.start + entry.size)));
       const [cornerX, cornerZ] = [regionX * REGION_SIZE, regionZ * REGION_SIZE];
-      return { curves: curves.map((curve) => openCurve(curve, looks, cornerX, cornerZ)), shapes: shapes.map((shape) => openShape(shape, cornerX, cornerZ)) };
+      return {
+        curves: curves.map((curve) => openCurve(curve, cornerX, cornerZ)),
+        shapes: shapes.map((shape) => openShape(shape, cornerX, cornerZ)),
+        biomes: biomes.map(({ biome, rings }) => ({ biome, rings: rings.map(({ xs, zs }) => xs.map((x, i) => ({ x: cornerX + x * BIOME_GRID, z: cornerZ + zs[i] * BIOME_GRID }))) })),
+      };
     },
   };
 }

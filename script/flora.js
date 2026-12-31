@@ -28,9 +28,9 @@ const createRiverRuler = (sheets) => {
   };
 };
 
-/** Grows the plants of one chunk. @param {{ tiles: import('./proceduralGenerator.js').TileShape[], greens: Float32Array, rooms: Float32Array }} land greens, rooms: metres from the desert at every facet corner @param {import('./proceduralGenerator.js').Shape[]} sheets rivers nearby
+/** Grows the plants of one chunk. @param {{ tiles: import('./proceduralGenerator.js').TileShape[], greens: Float32Array }} land greens: metres from the desert at every facet corner @param {import('./proceduralGenerator.js').Shape[]} sheets rivers nearby
  * @param {number} chunkX @param {number} chunkZ @returns {{ list: Float32Array, starts: Uint16Array }} starts: where the plants of each cell begin */
-export function growPlants({ tiles, greens, rooms }, sheets, chunkX, chunkZ) {
+export function growPlants({ tiles, greens }, sheets, chunkX, chunkZ) {
   const [west, north] = [(chunkX - 0.5) * CHUNK.size, (chunkZ - 0.5) * CHUNK.size];
   const distToRiver = createRiverRuler(sheets);
   /** @type {number[][][]} */
@@ -72,8 +72,8 @@ export function growPlants({ tiles, greens, rooms }, sheets, chunkX, chunkZ) {
           if (!likesDesert) {
             // Blobs shrink towards the desert, until only the tree in their middle is left. Right at the border those get rare too.
             const corner = Math.round(z / FACET) * FACETS_ACROSS + Math.round(x / FACET);
-            const [green, roomHere] = [greens[corner], rooms[corner]];
-            const left = green <= 0 ? 0 : clamp((roomHere - GREEN.fade) / (GREEN.blobs - GREEN.fade), 0, 1);
+            const green = greens[corner];
+            const left = green <= 0 ? 0 : clamp((green - GREEN.fade) / (GREEN.blobs - GREEN.fade), 0, 1);
             if (green <= 0 && grass[0] > 0) continue;
             if (i && away > Math.max(SMALLEST, reach * left)) continue;
             if (green > 0 ? green < GREEN.fade * thin : big > LONELY) continue;

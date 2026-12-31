@@ -10,7 +10,7 @@ const terrain = await loadTerrain(await packTerrain(joinSources([await readSourc
 await terrain.prepare(0, 0, 6000);
 const allShapes = terrain.findShapes(0, 0, 6000);
 const makePoint = (/** @type {number} */ x, /** @type {number} */ z) => ({ x, z, y: 4.25, width: 1.2, depth: 0.85 });
-const style = { edges: [[-9.5, 0], [0, -2.4], [9.5, 0.3]], textures: [1, 0], color: [120, 90, 60], roughness: 0.2, shoulder: 12, blend: 40 };
+const style = { edges: [[-9.5, 0], [0, -2.4], [9.5, 0.3]], textures: [1, 0], straight: false, shoulder: 12, blend: 40 };
 
 test('packing keeps shapes and styles', async () => {
   const shapes = [{ style: 0, closed: true, points: [makePoint(0, 0), makePoint(90, -400000), makePoint(-300, 80)] }];
@@ -104,7 +104,7 @@ test('ground meets every shape at its rim', async () => {
 
 test('shapes leave the ground beyond their reach alone', async () => {
   // Reaches that a 32-bit number cannot hold exactly, once squared, must not matter.
-  const flat = { points: [{ x: 0, z: 0, y: 40, color: [100, 90, 70], roughness: 0.4 }] };
+  const flat = { points: [{ x: 0, z: 0, y: 40 }] };
   const shape = { style: 0, closed: false, points: [makePoint(-300, -500), makePoint(-310, 40), makePoint(-290, 600)] };
   const widths = [1.05, 1.15, 1.3, 1.85];
   const plain = await buildChunkShape(await loadTerrain(await packTerrain({ curves: [flat], styles: [], shapes: [] })), 0, 0);
