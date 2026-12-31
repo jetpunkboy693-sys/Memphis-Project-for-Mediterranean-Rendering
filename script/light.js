@@ -2,7 +2,7 @@
 // Rays are traced in the shaders, against a short list of simple shapes near the camera: limbs, trunks, palm crowns and shrubs.
 // The shadows are drawn in small square blocks on the ground, so they fit the pixel look.
 import * as THREE from 'three';
-import { DAY, LIGHT, SHADOWS, SKY, SUN } from './config.js';
+import { DAY, FOG, LIGHT, SHADOWS, SKY, SUN } from './config.js';
 import { clamp, lerp, smooth, toLinear } from './shorthands.js';
 
 const glsl = (/** @type {number} */ value) => value.toFixed(4);
@@ -72,7 +72,7 @@ uniform vec3 sunGlow;
 uniform vec3 sunTint;
 uniform float shadowPower;
 vec3 skyAt(vec3 direction, vec3 haze) {
-  vec3 color = mix(haze, skyColor, smoothstep(0.0, ${glsl(SKY.clearFrom)}, direction.y));
+  vec3 color = mix(haze, skyColor, floor(smoothstep(0.0, ${glsl(SKY.clearFrom)}, direction.y) * ${glsl(FOG.skySteps)} + 0.5) / ${glsl(FOG.skySteps)});
   float near = max(0.0, dot(direction, SUN));
   color += sunGlow * (${glsl(SUN.glow)} * pow(near, 90.0) + ${glsl(SUN.glow * 0.45)} * pow(near, 10.0));
   return color;

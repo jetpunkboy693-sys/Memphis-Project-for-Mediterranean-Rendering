@@ -704,7 +704,7 @@ function addDetail(x, z, height, traits, at, cover) {
 }
 
 /** How green the ground's own colour is, 0-1. It ends a little after the grass does. The same sum as in the shader. @param {number} green metres from the desert */
-const greenShare = (green) => smooth(clamp((green + GREEN.fade * 0.4) / (GREEN.fade * 1.4), 0, 1));
+const greenShare = (green) => smooth(clamp((green - GREEN.soft[0]) / (GREEN.soft[1] - GREEN.soft[0]), 0, 1));
 
 /** Distance from the desert as one byte: 0 = GREEN.reach metres or more inside the green land, 255 = as far outside. @param {number} green metres */
 const codeGreen = (green) => Math.round(clamp(0.5 - green / GREEN.reach / 2, 0, 1) * 255);
@@ -995,7 +995,7 @@ export function createTerrainSampler(findPieces) {
   function measureGreen(grid, isWide) {
     const { side, spacing: step, startX, startZ, shifts } = grid;
     // The sheet reaches past the grid, so that neighbouring chunks agree on their border.
-    const pad = isWide ? Math.ceil(GREEN.blobs / TRAIT_SPACING) + 1 : 1;
+    const pad = Math.ceil((isWide ? GREEN.blobs : GREEN.fade + 60) / TRAIT_SPACING) + 1;
     const { sheet: [grass], width, first } = joinBlocks({
       side: side + Math.ceil((2 * pad * TRAIT_SPACING) / step), spacing: step, startX: startX - pad * TRAIT_SPACING, startZ: startZ - pad * TRAIT_SPACING,
     }, TRAIT_SPACING, TRAIT_SIDE, (field) => [field.traits[TRAIT.grass]]);
@@ -1009,23 +1009,20 @@ export function createTerrainSampler(findPieces) {
       const change = Math.hypot((grass[right] - grass[left]) / (right - left), ((grass[below] - grass[above]) * width) / (below - above)) / TRAIT_SPACING;
       return clamp((value - 0.5) / Math.max(change, 1e-4), -400, 400);
     });
-    /** The two passes of a classic distance map. @type {Float32Array | null} */
-    let wide = null;
-    if (isWide) {
-      const far = grass.map((value) => (value < 0.5 ? 0 : 1e6));
-      const reach = (/** @type {number} */ at, /** @type {number} */ way) => {
-        const column = at % width;
-        const row = Math.floor(at / width);
-        const look = (/** @type {number} */ stepX, /** @type {number} */ stepZ) => {
-          if (column + stepX < 0 || column + stepX >= width || row + stepZ < 0 || row + stepZ >= depth) return;
-          far[at] = Math.min(far[at], far[at + stepX + stepZ * width] + Math.hypot(stepX, stepZ) * TRAIT_SPACING);
-        };
-        for (const [stepX, stepZ] of [[-1, 0], [-1, -1], [0, -1], [1, -1]]) look(stepX * way, stepZ * way);
+    // Further in, that guess jumps up. A classic distance map in two passes takes over there: rougher, but right.
+    const wide = grass.map((value) => (value < 0.5 ? 0 : 1e6));
+    const reach = (/** @type {number} */ at, /** @type {number} */ way) => {
+      const column = at % width;
+      const row = Math.floor(at / width);
+      const look = (/** @type {number} */ stepX, /** @type {number} */ stepZ) => {
+        if (column + stepX < 0 || column + stepX >= width || row + stepZ < 0 || row + stepZ >= depth) return;
+        wide[at] = Math.min(wide[at], wide[at + stepX + stepZ * width] + Math.hypot(stepX, stepZ) * TRAIT_SPACING);
       };
-      for (let at = 0; at < far.length; at++) reach(at, 1);
-      for (let at = far.length - 1; at >= 0; at--) reach(at, -1);
-      wide = far;
-    }
+      for (const [stepX, stepZ] of [[-1, 0], [-1, -1], [0, -1], [1, -1]]) look(stepX * way, stepZ * way);
+    };
+    for (let at = 0; at < wide.length; at++) reach(at, 1);
+    for (let at = wide.length - 1; at >= 0; at--) reach(at, -1);
+    const metres = near.map((value, at) => (value > TRAIT_SPACING ? clamp(wide[at] - TRAIT_SPACING / 2, TRAIT_SPACING, Math.min(value, 400)) : value));
 
     const greens = new Float32Array(side * side);
     const rooms = isWide ? new Float32Array(side * side) : null;
@@ -1037,8 +1034,8 @@ export function createTerrainSampler(findPieces) {
       const [u, v] = [placeX - left, placeZ - top];
       const at = top * width + left;
       const read = (/** @type {Float32Array} */ plane) => lerp(lerp(plane[at], plane[at + 1], u), lerp(plane[at + width], plane[at + width + 1], u), v);
-      greens[spot] = read(near) + valueNoise(x / GREEN.ragged.scale + 51.7, z / GREEN.ragged.scale - 33.3) * GREEN.ragged.amount;
-      if (rooms && wide) rooms[spot] = Math.min(read(wide), GREEN.blobs);
+      greens[spot] = read(metres) + GREEN.ragged.reduce((sum, { scale, amount }) => sum + valueNoise(x / scale + 51.7, z / scale - 33.3) * amount, 0);
+      if (rooms) rooms[spot] = Math.min(read(wide), GREEN.blobs);
     }
     return { greens, rooms };
   }

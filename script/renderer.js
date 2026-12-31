@@ -1,6 +1,6 @@
 // Renderer: the 320 x 240 screen, and what the land looks like.
 import * as THREE from 'three';
-import { BLOT_SEED, BLOTS, CHUNK, GRASS, GREEN, GROOVES, HEAT, SCREEN, SHAPE, SHORE, STRATA, SURFACES, VIEW, WATER, WIND } from './config.js';
+import { BLOT_SEED, BLOTS, CHUNK, FOG, GRASS, GREEN, GROOVES, HEAT, SCREEN, SHAPE, SHORE, STRATA, SURFACES, VIEW, WATER, WIND } from './config.js';
 import { casterUniforms, haze, RAY_CODE, REFLECTED_COLORS, SKY_CODE } from './light.js';
 import { toLinear } from './shorthands.js';
 
@@ -15,6 +15,13 @@ import { toLinear } from './shorthands.js';
 THREE.ShaderChunk.fog_vertex = `
 #ifdef USE_FOG
   vFogDepth = length(mvPosition.xyz);
+#endif`;
+
+// Haze in clear steps, as in old games. The last step is all haze, so land still ends without an edge.
+THREE.ShaderChunk.fog_fragment = `
+#ifdef USE_FOG
+  float fogFactor = floor(smoothstep(fogNear, fogFar, vFogDepth) * ${FOG.steps.toFixed(1)} + 0.5) / ${FOG.steps.toFixed(1)};
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, fogFactor);
 #endif`;
 
 // Place vertices in the world first, then in the view. Chunk offsets are whole metres, so two
@@ -313,20 +320,31 @@ vec3 addRock(vec3 color) {
 /** Width of a screen pixel, in metres per metre of distance. */
 const PIXEL_ANGLE = (2 * Math.tan((VIEW.fov * Math.PI) / 360) * SCREEN.widestPixel) / SCREEN.height;
 
-/** Where the green land ends: the same sums as greenShare and grassLeft in proceduralGenerator.js, but for every pixel. */
+/** Where the green land ends. greenShare is the same sum as in proceduralGenerator.js, but for every pixel. */
 const BORDER_FRAGMENT = `varying float vDry;
 flat varying float vDryCorner;
 float metresGreen(float dry) { return (0.5 - dry) * ${toGlsl(GREEN.reach * 2)}; }
-float greenShare(float dry) { return smoothstep(${toGlsl(-GREEN.fade * 0.4)}, ${toGlsl(GREEN.fade)}, metresGreen(dry)); }
+float greenShare(float metres) { return smoothstep(${toGlsl(GREEN.soft[0])}, ${toGlsl(GREEN.soft[1])}, metres); }
+// Sand bleeds into the green land in square patches: every patch lies nearer to the desert than it really is, each by its own amount.
+float bleedAt() {
+  float metres = metresGreen(vDry);
+  if (metres <= 0.0 || metres > ${toGlsl(GREEN.fade + GREEN.soft[1] + 20)}) return metres;
+  float pull = 0.0;
+  float onScreen = max(fwidth(vPlace.x), fwidth(vPlace.z));
+  ${GREEN.bleed.map(({ size, share }, i) => `pull += ${toGlsl(share)} * mix(float(scramble(uvec2(ivec2(floor(vPlace.xz / ${toGlsl(size)})) + vChunk * ${CHUNK.size / size}), ${400 + i}u) & 255u) / 255.0, 0.5, smoothstep(0.7, 2.0, onScreen / ${toGlsl(size)}));`).join('\n  ')}
+  return metres - clamp((pull - 0.5) * ${toGlsl(GREEN.contrast)} + 0.5, 0.0, 1.0) * ${toGlsl(GREEN.fade)};
+}
 // A triangle has the colour of its corner. This adds what each pixel differs from that.
+float bled = 0.0; // metres to the desert at this pixel, patches included
 vec3 addBorder(vec3 color) {
-  if (vDry == vDryCorner) return color;
-  return max(vec3(0.0), color + vec3(${toLinear(GREEN.colors.field).map((channel, c) => toGlsl(channel - toLinear(GREEN.colors.desert)[c]))}) * (greenShare(vDry) - greenShare(vDryCorner)));
+  bled = bleedAt();
+  if (vDry < 0.004 && vDryCorner < 0.004) return color;
+  return max(vec3(0.0), color + vec3(${toLinear(GREEN.colors.field).map((channel, c) => toGlsl(channel - toLinear(GREEN.colors.desert)[c]))}) * (greenShare(bled) - greenShare(metresGreen(vDryCorner))));
 }`;
 
 const GRASS_FRAGMENT = `${WIND_CODE}
 vec3 addGrass(vec3 color) {
-  float thick = vMarks.w * smoothstep(0.0, ${toGlsl(GREEN.fade)}, metresGreen(vDry));
+  float thick = vMarks.w * greenShare(bled - 4.0);
   if (thick < 0.02) return color;
   float away = length(vAway);
   // Dithered as well: each pixel is either ground between real blades or drawn grass, never a mix.

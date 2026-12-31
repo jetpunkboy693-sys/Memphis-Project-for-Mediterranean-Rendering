@@ -11,7 +11,7 @@ import { createRandom } from '../script/shorthands.js';
 
 const file = await readFile(new URL('../assets/models/player.model', import.meta.url));
 const model = readModel(file.buffer.slice(file.byteOffset, file.byteOffset + file.length));
-const [IDLE, WALK, RUN] = [0, 1, 2];
+const [IDLE, WALK, RUN, JUMP] = [0, 1, 2, 3];
 const player = makeCharacter(model, PLAYER_LOOK);
 
 /** Heights of the lowest and highest point, and the middle of the hips, in one pose. @param {number} clip @param {number} phase
@@ -54,6 +54,24 @@ test('feet stay on the ground while walking', () => {
     const { lowest } = measure(WALK, phase);
     assert.ok(Math.abs(lowest) < 0.05, `${lowest} m at ${phase}`);
   }
+});
+
+test('a jump has its own animation: crouched on the ground, stretched when pushing off, knees up at the top', () => {
+  assert.equal(model.clips.length, 4);
+  const crouch = measure(JUMP, 0);
+  const push = measure(JUMP, 1 / 8);
+  const top = measure(JUMP, 3 / 8);
+  assert.ok(Math.abs(crouch.lowest) < 0.02 && crouch.highest < 1.65, `crouched: ${crouch.lowest} to ${crouch.highest}`);
+  assert.ok(push.highest > 2, `arms reach ${push.highest} m`);
+  assert.ok(top.lowest > 0.04, `feet at ${top.lowest} m`);
+  const person = createPerson(model, PLAYER_LOOK);
+  const hipsAt = () => person.matrices[13];
+  const standing = (person.update({ x: 0, y: 0, z: 0 }, true, 0.5), hipsAt());
+  for (let y = 7; y > -7; y -= 0.33) person.update({ x: 0, y, z: 0 }, false, 1 / 60);
+  for (let i = 0; i < 6; i++) person.update({ x: 0, y: 0, z: 0 }, true, 1 / 60);
+  assert.ok(hipsAt() < standing - 0.05, 'the knees give way when landing');
+  for (let i = 0; i < 60; i++) person.update({ x: 0, y: 0, z: 0 }, true, 1 / 60);
+  assert.ok(Math.abs(hipsAt() - standing) < 0.02, 'and then the person stands again');
 });
 
 test('the second half of a step mirrors the first', () => {
@@ -125,7 +143,7 @@ test('a person casts a shadow from every limb, and the list for the graphics car
   assert.deepEqual([...casterUniforms.casterEnds.value], Array(SHADOWS.groups).fill(1));
   const person = createPerson(model, PLAYER_LOOK);
   person.mesh.position.set(100, 40, -20);
-  person.update({ x: 0, z: 0 }, true, 1);
+  person.update({ x: 0, y: 0, z: 0 }, true, 1);
   const limbs = person.getCasters();
   assert.equal(limbs.length, 11);
   for (const { a, b } of limbs) for (const [x, y, z] of [a, b]) assert.ok(Math.abs(x - 100) < 0.7 && y > 39.9 && y < 42 && Math.abs(z + 20) < 0.7, `${[x, y, z]}`);

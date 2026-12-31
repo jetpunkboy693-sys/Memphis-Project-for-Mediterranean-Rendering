@@ -3,6 +3,7 @@
 // Like on the PS1, every point follows exactly one bone, so the graphics card needs one matrix per bone and no blending.
 import * as THREE from 'three';
 import { makeCharacter } from './characterMaker.js';
+import { PHYSICS } from './config.js';
 import { CASTER } from './light.js';
 import { makeSolid } from './renderer.js';
 import { clamp, lerp, toLinear } from './shorthands.js';
@@ -14,7 +15,7 @@ const TURN = 1 / 8192;
  * @typedef {{ seconds: number, metres: number, keys: number, turns: Float32Array, offsets: Float32Array }} Clip */
 /** covers: the heights between which it hides the body. points: 3 numbers each. owners: the bone of each point. triangles: 3 points and a colour each.
  * @typedef {{ covers: number[], points: number[], owners: number[], triangles: number[][] }} Part */
-/** names, parents and joints: one entry (3 for joints) per bone. clips: idle, walk, run.
+/** names, parents and joints: one entry (3 for joints) per bone. clips: idle, walk, run, jump.
  * @typedef {{ names: string[], parents: number[], joints: number[], palette: { name: string, color: number[] }[], parts: Record<string, Part>, clips: Clip[] }} Model */
 
 // ============================================================================
@@ -171,6 +172,8 @@ function buildGeometry({ points, owners, colors, triangles }) {
 const PACE = { walk: 1.6, runFrom: 3, run: 6 };
 const BLEND_SPEED = 9; // how quickly one animation turns into another
 const TURN_SPEED = 12;
+// Moments of the jump animation: pushing off, about to land, and with the knees bent on the ground. land: seconds that this last one is held.
+const JUMP = { start: 0.1, end: 0.77, landed: 0.875, land: 0.13, blendIn: 26 };
 
 /** One person in the world. Any number of them can share one model. @param {Model} model @param {import('./characterMaker.js').Look} look */
 export function createPerson(model, look) {
@@ -196,7 +199,9 @@ export function createPerson(model, look) {
   mesh.frustumCulled = false; // it is only shown when the camera looks at it
 
   const mix = model.clips.map((_, i) => ({ phase: 0, weight: Number(i === 0) }));
-  const [idle, walk, run] = mix;
+  const [idle, walk, run, jump] = mix;
+  const ground = { walk: 0, run: 0 }; // shares of the movement on the ground
+  let landing = Infinity; // seconds since the feet touched the ground
 
   // --- Shapes for shadows and reflections: one between each joint and the next ---
   const boneNamed = (/** @type {string} */ name) => model.names.indexOf(name);
@@ -230,15 +235,33 @@ export function createPerson(model, look) {
     },
 
     /** Plays the animation that fits the movement. Steps follow the distance walked, so the feet do not slide.
-     * @param {{ x: number, z: number }} velocity @param {boolean} isOnGround @param {number} seconds */
+     * @param {{ x: number, y: number, z: number }} velocity @param {boolean} isOnGround @param {number} seconds */
     update(velocity, isOnGround, seconds) {
       const speed = Math.hypot(velocity.x, velocity.z);
       const isRunning = clamp((speed - PACE.runFrom) / (PACE.run - PACE.runFrom), 0, 1);
       const isMoving = clamp(speed / PACE.walk, 0, 1);
       const share = 1 - Math.exp(-BLEND_SPEED * seconds);
-      run.weight = lerp(run.weight, isOnGround ? isMoving * isRunning : 0.7, share); // in the air, the legs stay spread
-      walk.weight = lerp(walk.weight, isOnGround ? isMoving * (1 - isRunning) : 0, share);
-      idle.weight = 1 - walk.weight - run.weight;
+      // --- Jump: the speed up or down says which moment of it to show, so it fits high and low jumps, and falls ---
+      if (!isOnGround) {
+        const fallen = clamp(0.5 - velocity.y / PHYSICS.jumpSpeed / 2, 0, 1);
+        jump.phase = lerp(JUMP.start, JUMP.end, fallen);
+        jump.weight = lerp(jump.weight, 1, 1 - Math.exp(-JUMP.blendIn * seconds));
+        landing = 0;
+      } else {
+        landing += seconds;
+        const isLanding = landing < JUMP.land;
+        if (isLanding) jump.phase = Math.min(JUMP.landed, jump.phase + seconds * 1.6);
+        // Someone who runs on does not stop to bend the knees that deep.
+        jump.weight = lerp(jump.weight, isLanding ? 1 - 0.55 * isMoving : 0, 1 - Math.exp(-(isLanding ? JUMP.blendIn : BLEND_SPEED) * seconds));
+      }
+
+      // --- The rest is shared by standing, walking and running ---
+      const others = 1 - jump.weight;
+      ground.run = lerp(ground.run, isMoving * isRunning, share);
+      ground.walk = lerp(ground.walk, isMoving * (1 - isRunning), share);
+      run.weight = ground.run * others;
+      walk.weight = ground.walk * others;
+      idle.weight = (1 - ground.run - ground.walk) * others;
 
       idle.phase = (idle.phase + seconds / model.clips[0].seconds) % 1;
       const moving = walk.weight + run.weight;
