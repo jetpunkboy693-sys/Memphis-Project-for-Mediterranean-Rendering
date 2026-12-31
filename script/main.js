@@ -1,21 +1,26 @@
 // Main: loads the terrain, connects the parts and runs the game loop.
 import * as THREE from 'three';
+import modelUrl from '../assets/models/player.model?url';
 import terrainUrl from '../assets/terrain/terrain.bin?url';
 import { createAtmosphere } from './atmosphere.js';
 import { LIGHT, PLACES, VIEW } from './config.js';
+import { createGrass } from './grass.js';
+import { createPlants } from './plants.js';
 import { createPlayer } from './player.js';
 import { createPlayerCamera } from './playerCamera.js';
-import { createRenderer } from './renderer.js';
+import { createRenderer, windTime } from './renderer.js';
 import { createChunkManager } from './chunkManager.js';
 import { createWorldOrigin } from './worldOrigin.js';
 
 const MAX_FRAME_TIME = 0.1; // seconds; stops huge jumps after a pause
 
 async function startGame() {
-  // --- Terrain data ---
-  const response = await fetch(terrainUrl);
-  if (!response.ok) throw new Error(`Terrain file did not load (${response.status})`);
-  const terrainFile = new Uint8Array(await response.arrayBuffer());
+  // --- Files ---
+  const [terrainFile, modelFile] = await Promise.all([terrainUrl, modelUrl].map(async (url) => {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`${url} did not load (${response.status})`);
+    return response.arrayBuffer();
+  }));
 
   // --- Scene ---
   const scene = new THREE.Scene();
@@ -29,9 +34,11 @@ async function startGame() {
   const canvas = /** @type {HTMLCanvasElement} */ (document.querySelector('#game'));
   const renderer = createRenderer(canvas, camera);
   const origin = createWorldOrigin();
-  const chunkManager = createChunkManager(scene, origin, terrainFile, showError);
+  const chunkManager = createChunkManager(scene, origin, new Uint8Array(terrainFile), showError);
   const player = createPlayer(canvas, origin, chunkManager.getGround);
-  const playerCamera = createPlayerCamera(scene, camera, player, chunkManager.getGround);
+  const playerCamera = createPlayerCamera(scene, camera, player, chunkManager.getGround, modelFile);
+  const grass = createGrass(scene, origin, chunkManager);
+  const plants = createPlants(scene, origin, chunkManager);
   player.goTo(PLACES[0]);
   const debugPanel = import.meta.env.DEV ? await startDebugging() : null; // left out of the finished build
 
@@ -42,8 +49,11 @@ async function startGame() {
     lastTime = time;
     player.update(seconds);
     origin.follow(player.position);
-    playerCamera.update();
+    playerCamera.update(seconds);
     chunkManager.update(player.position, seconds, playerCamera.isBehind());
+    windTime.value += seconds;
+    grass.update(camera.position);
+    plants.update(camera.position);
     atmosphere.update(origin.toWorld(player.position));
     renderer.render(scene, camera);
     debugPanel?.update(seconds);
@@ -51,8 +61,8 @@ async function startGame() {
 
   async function startDebugging() {
     const { createDebugPanel } = await import('./debugPanel.js');
-    Object.assign(window, { memphis: { scene, camera, player, playerCamera, origin, chunkManager, renderer } }); // for browser tests
-    return createDebugPanel({ scene, renderer, chunkManager, origin, player, terrainFile });
+    Object.assign(window, { memphis: { scene, camera, player, playerCamera, origin, chunkManager, renderer, grass, plants } }); // for browser tests
+    return createDebugPanel({ scene, renderer, chunkManager, origin, player, terrainFile: new Uint8Array(terrainFile) });
   }
 }
 

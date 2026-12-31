@@ -1,7 +1,7 @@
 // Chunk manager: keeps the land around the player loaded, at the right detail, in the right place.
 import * as THREE from 'three';
 import { CHUNK, DETAIL_FADE, DETAIL_LEVELS, DETAIL_MARGIN, PLAYER_VIEW } from './config.js';
-import { buildPartIndex, buildTileIndex, readPartGround, readTileGround, TILE_SIZE } from './proceduralGenerator.js';
+import { buildPartIndex, buildTileIndex, readPartGround, readTileGround, TILE_LAYOUTS, TILE_SIZE } from './proceduralGenerator.js';
 import { createGroundMaterial, createShapeMaterial, FADE, fadeProgress, originChunk } from './renderer.js';
 import { distToSquare, gridKey } from './shorthands.js';
 
@@ -26,7 +26,7 @@ export function pickDetail(distance, current) {
 // ============================================================================
 
 /**
- * @param {Record<string, [Float32Array | Int16Array | Uint16Array, number]>} attributes name -> [numbers, how many per vertex].
+ * @param {Record<string, [Float32Array | Int16Array | Uint16Array | Uint8Array, number]>} attributes name -> [numbers, how many per vertex].
  * Whole numbers are read as shares of their largest value
  * @param {number[]} centre @param {number} radius a ball around it all; three.js skips it when outside the view
  */
@@ -140,6 +140,9 @@ function shareTriangles(build) {
 /** Tile x and z count across the whole world, not within the chunk.
  * @typedef {{ x: number, z: number, level: number, drawnLevel: number, finest: number, keepDetail: boolean, lowest: number, highest: number, mesh: ReturnType<typeof createLandMesh> }} Tile */
 
+/** One triangle of the ground. corners: its three points, the first being its own corner. own: the point that holds its colour.
+ * number: which one it is on its tile. @typedef {{ tile: Tile, corners: number[], own: number, number: number }} Facet */
+
 const NEIGHBOURS = [[0, -1], [0, 1], [-1, 0], [1, 0]]; // north, south, west, east
 const getTileTriangles = shareTriangles(buildTileIndex);
 
@@ -175,7 +178,7 @@ function createGroundTiles(looks, fader) {
         const row = Math.floor(i / CHUNK.tilesPerSide);
         const mesh = createLandMesh(
           // Without `inside` the graphics card reads 0, which means "not under a shape".
-          { position: [positions, 3], normal: [normals, 3], color: [colors, 3], marks: [marks, 3], ...(inside && { inside: [inside, 1] }) },
+          { position: [positions, 3], normal: [normals, 3], color: [colors, 3], marks: [marks, 4], ...(inside && { inside: [inside, 1] }) },
           [tileCentre(column), (lowest + highest) / 2, tileCentre(row)],
           Math.hypot(TILE_SIZE, TILE_SIZE, highest - lowest) / 2,
         );
@@ -234,6 +237,32 @@ function createGroundTiles(looks, fader) {
       return readTileGround(array, tile.finest, cornerX - tileX * TILE_SIZE, cornerZ - tileZ * TILE_SIZE);
     },
 
+    /** Goes through the finest triangles around a spot. Tiles that only have the last detail level are left out.
+     * @param {{ x: number, z: number }} spot world position @param {number} reach metres @param {(facet: Facet) => void} visit */
+    visitFacets({ x, z }, reach, visit) {
+      const [cornerX, cornerZ] = [x + CHUNK.size / 2, z + CHUNK.size / 2];
+      const toTile = (/** @type {number} */ place) => Math.floor(place / TILE_SIZE);
+      for (let tileZ = toTile(cornerZ - reach); tileZ <= toTile(cornerZ + reach); tileZ++) {
+        for (let tileX = toTile(cornerX - reach); tileX <= toTile(cornerX + reach); tileX++) {
+          const tile = tiles.get(gridKey(tileX, tileZ));
+          if (!tile || tile.finest === DETAIL_LEVELS.length - 1) continue;
+          const { step, side, starts } = TILE_LAYOUTS[tile.finest];
+          const size = step * CHUNK.vertexSpacing;
+          const [middleX, middleZ] = [(cornerX - tileX * TILE_SIZE) / size - 0.5, (cornerZ - tileZ * TILE_SIZE) / size - 0.5];
+          const range = reach / size + 0.7;
+          for (let row = Math.max(0, Math.ceil(middleZ - range)); row <= Math.min(side - 2, middleZ + range); row++) {
+            for (let column = Math.max(0, Math.ceil(middleX - range)); column <= Math.min(side - 2, middleX + range); column++) {
+              if (Math.hypot(column - middleX, row - middleZ) > range) continue;
+              const [a, number] = [row * side + column, (row * (side - 1) + column) * 2];
+              const own = starts[DETAIL_LEVELS[tile.finest].stride] + number;
+              visit({ tile, corners: [a, a + 1, a + side], own, number });
+              visit({ tile, corners: [a + side + 1, a + side, a + 1], own: own + 1, number: number + 1 });
+            }
+          }
+        }
+      }
+    },
+
     /** Makes three.js rebuild its wires. */
     refresh() {
       tiles.forEach(({ mesh }) => freeLandMesh(mesh));
@@ -248,7 +277,7 @@ function createGroundTiles(looks, fader) {
 // ============================================================================
 
 /** centre and radius describe a ball around the part, from the chunk's middle.
- * @typedef {{ mesh: ReturnType<typeof createLandMesh>, strips: number, level: number, centre: number[], radius: number }} Part */
+ * @typedef {{ mesh: ReturnType<typeof createLandMesh>, strips: number, steps: number, level: number, centre: number[], radius: number }} Part */
 
 const getPartTriangles = shareTriangles(buildPartIndex);
 
@@ -270,9 +299,9 @@ function createShapeParts(looks, fader) {
     parts,
 
     /** @param {import('./proceduralGenerator.js').PartShape[]} shapes @param {import('three').Group} group */
-    add: (shapes, group) => shapes.map(({ positions, normals, surface, strips, centre, radius }) => {
+    add: (shapes, group) => shapes.map(({ positions, normals, surface, strips, steps, centre, radius }) => {
       const mesh = createLandMesh({ position: [positions, 3], normal: [normals, 3], surface: [surface, 1] }, centre, radius);
-      const part = { mesh, strips, level: -1, centre, radius };
+      const part = { mesh, strips, steps, level: -1, centre, radius };
       parts.add(part);
       group.add(mesh);
       return part;
@@ -292,7 +321,7 @@ function createShapeParts(looks, fader) {
         const distance = Math.hypot(seeFrom(part, player).distance, player.y - part.centre[1]);
         const oldLook = looks[part.level];
         part.level = pickDetail(Math.max(0, distance - part.radius), part.level);
-        fader.setTriangles(part.mesh, getPartTriangles(part.strips, DETAIL_LEVELS[part.level].stride), looks[part.level], oldLook);
+        fader.setTriangles(part.mesh, getPartTriangles(part.strips, Math.min(part.steps, DETAIL_LEVELS[part.level].stride), part.steps), looks[part.level], oldLook);
       }
     },
 
@@ -301,7 +330,7 @@ function createShapeParts(looks, fader) {
       for (const part of parts) {
         const { x, z, distance } = seeFrom(part, spot);
         if (distance > part.radius) continue;
-        const ground = readPartGround(part.mesh.geometry.attributes.position.array, getPartTriangles(part.strips, 1).array, x, z);
+        const ground = readPartGround(part.mesh.geometry.attributes.position.array, getPartTriangles(part.strips, 1, part.steps).array, x, z);
         if (ground) return ground;
       }
       return null;
@@ -346,6 +375,7 @@ export function createChunkManager(scene, origin, terrainFile, onError) {
   /** The chunk being built. @type {Chunk | null} */
   let job = null;
   let buildTime = 0;
+  let version = 0; // goes up whenever other land appears
   let player = { x: 0, y: 0, z: 0 }; // local position, as of the last frame
   const worker = new Worker(new URL('./chunkWorker.js', import.meta.url), { type: 'module' });
   worker.postMessage({ type: 'load', file: terrainFile });
@@ -426,6 +456,7 @@ export function createChunkManager(scene, origin, terrainFile, onError) {
         const { isFull, tiles, parts } = chunk.arrived;
         clearChunk(chunk);
         chunk.arrived = null;
+        version++;
         chunk.built = isFull ? 'full' : 'far';
         chunk.tiles = groundTiles.add(tiles, chunk, chunk.group);
         chunk.parts = shapeParts.add(parts, chunk.group);
@@ -470,6 +501,11 @@ export function createChunkManager(scene, origin, terrainFile, onError) {
     parts: shapeParts.parts,
     /** Milliseconds the worker spent on the last full chunk. */
     getBuildTime: () => buildTime,
+
+    getVersion: () => version,
+
+    /** Goes through the ground triangles around a spot. @param {{ x: number, z: number }} spot local position @param {number} reach @param {(facet: Facet) => void} visit */
+    visitFacets: (spot, reach, visit) => groundTiles.visitFacets(origin.toWorld(spot), reach, visit),
 
     /** The triangle underfoot, or null while that chunk loads. @param {number} x @param {number} z local position */
     getGround: (x, z) => shapeParts.getGround({ x, z }) ?? groundTiles.getGround(origin.toWorld({ x, z })),

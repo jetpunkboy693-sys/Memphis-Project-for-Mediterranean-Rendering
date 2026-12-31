@@ -71,10 +71,44 @@ export const DUNES = {
   // One hill per square of `spacing` metres, up to `height` metres high at dunes = 1. Small ones lie on and between the big ones.
   hills: [{ spacing: 420, height: 46 }, { spacing: 190, height: 9 }],
   sink: 0.3, // share of the height that lies below the old ground, so the land as a whole stays level
+  chance: 0.6, // share of the squares that have a hill
   fieldScale: 2100, // size of the areas with dunes, which have open ground between them
+  fieldShare: 0.1, // how rare those areas are: -1 = dunes everywhere, 1 = nowhere
+  highest: [250, 330], // height of the land, in metres, from where dunes get lower and where there are none
   color: [226, 188, 132],
   shade: 0.8, // how much darker the side away from the sun gets, and how much lighter the other
 };
+
+// Grass. Near the camera it is made of tapered blades, further off of single wide triangles, and beyond that of a pattern
+// of blades drawn on the ground. Each fades into the next. radius: metres. density: blades per square metre where grass is thickest.
+export const GRASS = {
+  near: { radius: 18, density: 15, width: 0.07, height: 0.55 },
+  mid: { radius: 64, density: 1.9, width: 0.3, height: 0.6 },
+  overlap: 5, // metres over which one kind shrinks into the ground while the next one grows
+  pattern: [38, 64], // distance at which the drawn pattern starts to show, and shows in full
+  highestEye: 70, // seen from higher up, blades are smaller than a pixel, so there are none
+  patchScale: 240, // size of the patches it grows in
+  patchShare: -0.1, // how rare those are: -1 = grass everywhere, 1 = nowhere
+};
+
+export const WIND = { direction: [0.8, 0.6], sway: 0.16 }; // sway: metres that a tip of grass moves
+
+// Plants. room: metres around one that other plants stay out of. simpleFrom: distance at which a plant of few triangles takes over.
+// hiddenFrom: distance at which it is only a pixel or two, and no longer drawn. Colours are 0-255.
+export const PLANTS = {
+  sway: 0.55, // metres that the tips move in a gust, and how much they tremble by themselves
+  tremble: 0.06,
+  palm: { room: 2.6, simpleFrom: 90, hiddenFrom: 1300, colors: { trunk: [168, 134, 98], leaf: [122, 150, 78], date: [176, 104, 52] } },
+  tamarisk: { room: 2.4, simpleFrom: 60, hiddenFrom: 600, height: 3.6, spread: 2, stems: 4, sprays: 84, thickness: 0.17, colors: { stem: [122, 94, 72], leaf: [134, 152, 106], bloom: [190, 152, 140] } },
+  bush: { room: 0.9, simpleFrom: 40, hiddenFrom: 260, height: 1.1, spread: 0.85, stems: 2, sprays: 30, thickness: 0.085, colors: { stem: [122, 94, 72], leaf: [116, 138, 78], bloom: [138, 154, 90] } },
+};
+
+// Where plants stand, in world metres. The seed decides the place of each one.
+/** @typedef {{ name: string, x: number, z: number, radius: number, seed: number, palms: number, tamarisks: number, bushes: number }} Grove */
+/** @type {Grove[]} */
+export const GROVES = [
+  { name: 'Nile bank', x: 1990, z: 2150, radius: 48, seed: 11, palms: 16, tamarisks: 11, bushes: 34 },
+];
 
 // Strata: rock layers, bottom to top, then repeating. Hard layers (hardness near 1) stand as small cliffs.
 // shade makes a layer lighter or darker. Their colours are drawn by the graphics card, so they stay sharp on wide triangles.
@@ -129,10 +163,12 @@ export const PLACES = [
   { name: 'Saqqara plateau', x: -5300, z: -5200, y: 240, yaw: 1.06, pitch: -0.2 },
   { name: 'Memphis', x: 500, z: 400, y: 220, yaw: 1.1, pitch: -0.3 },
   { name: 'Nile', x: 1500, z: 2200, y: 150, yaw: -0.2, pitch: -0.3 },
+  { name: 'Palm grove', x: 2062, z: 2236, y: 48, yaw: 0.72, pitch: 0 },
   { name: 'Western branch of the Nile', x: -1400, z: -2000, y: 110, yaw: 0.2, pitch: -0.25 },
   { name: 'Giza plateau', x: -21200, z: -29300, y: 330, yaw: 1.17, pitch: -0.2 },
   { name: 'Tallest mountain', x: 11700, z: -18700, y: 620, yaw: -0.84, pitch: -0.12 },
   { name: 'Muqattam cliffs', x: 11800, z: -17000, y: 640, yaw: -0.8, pitch: -0.12 },
+  { name: 'Dunes', x: -21500, z: 4600, y: 330, yaw: 0.6, pitch: -0.16 },
   { name: 'Western desert', x: -21300, z: -4500, y: 460, yaw: 0.9, pitch: -0.18 },
   { name: '4,000 km away (test)', x: 4e6, z: -4e6, y: 330, yaw: 0, pitch: -0.12 },
 ];
@@ -170,7 +206,6 @@ export const PHYSICS = {
 
 // Third person (C, in the second player mode). Metres.
 export const PLAYER_VIEW = {
-  body: { width: 0.8, height: 1.9, color: 0xb5523a }, // the placeholder box
   distance: 5, // from the player to the camera behind them
   rise: 0.6,
   clearance: 0.4, // the camera stays this far above the ground

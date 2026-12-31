@@ -21,9 +21,9 @@ const LOOK_SPEED = 0.0022;
  */
 export function createPlayer(canvas, origin, getGround) {
   const keys = new Set();
-  /** position is where the eyes are. */
-  const player = { position: new THREE.Vector3(), yaw: 0, pitch: -0.12, walking: false, physics: false, update, goTo, setPhysics };
   const physics = createPlayerPhysics(getGround);
+  /** position is where the eyes are. velocity and isOnGround only count while physics is on. */
+  const player = { position: new THREE.Vector3(), yaw: 0, pitch: -0.12, walking: false, physics: false, velocity: physics.velocity, isOnGround: physics.isOnGround, update, goTo, setPhysics };
   origin.trackObject(player);
 
   // --- Input ---
