@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { BLOT_SEED, BLOTS, CHUNK, FOG, GRASS, GREEN, GROOVES, HEAT, SCREEN, SHAPE, SHORE, STRATA, SURFACES, VIEW, WATER, WIND } from './config.js';
 import { casterUniforms, haze, RAY_CODE, REFLECTED_COLORS, SKY_CODE } from './light.js';
 import { toLinear } from './shorthands.js';
+import { WATERLINE_CODE } from './waterline.js';
 
 // ============================================================================
 // SCREEN
@@ -395,17 +396,19 @@ export const floodRise = { value: 0 };
 
 /** Ground that the river wets: darker up to a ragged edge, and hidden by the water the deeper it lies. */
 const WET_FRAGMENT = `uniform float floodRise;
+${WATERLINE_CODE}
 varying float vWet;
 vec3 addWet(vec3 color) {
   if (vWet < 0.004) return color;
   float above = ${toGlsl(SHORE.dry)} - vWet * ${toGlsl(SHORE.range)} - floodRise;
+  float exact = above;
   if (above > 0.0 && fwidth(vPlace.x) < 0.5) {
     ivec2 square = ivec2(floor(vPlace.xz * 2.0)) + vChunk * ${CHUNK.size * 2};
     above = max(0.0, above + (float(scramble(uvec2(square), 300u) & 255u) / 255.0 - 0.5) * 0.45);
   }
   float dry = floor(smoothstep(0.1, 1.3, above) * 5.0 + 0.5) / 5.0;
   color *= mix(vec3(${WATER.damp.map(toGlsl)}), vec3(1.0), dry);
-  return mix(vec3(${toLinear(WATER.deep.color).map(toGlsl)}), color, exp(min(above, 0.0) * ${toGlsl(WATER.deep.fade)}));
+  return addWaterline(mix(vec3(${toLinear(WATER.deep.color).map(toGlsl)}), color, exp(min(above, 0.0) * ${toGlsl(WATER.deep.fade)})), exact);
 }`;
 
 const FADE_COMMON = `uniform float fadeProgress;

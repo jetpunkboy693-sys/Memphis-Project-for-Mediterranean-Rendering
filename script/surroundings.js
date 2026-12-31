@@ -52,6 +52,7 @@ export function createSurroundings(player, chunkManager) {
       const under = player.getUnder();
       const isOnFoot = player.walking || (player.physics && player.isOnGround());
       const speed = player.physics ? Math.hypot(player.velocity.x, player.velocity.z) : player.pace;
+      /** @type {'water' | 'mud' | 'grass' | 'sand' | 'street' | null} */
       const ground = !under || !isOnFoot ? null : under.depth > 0.04 ? 'water' : under.depth > -0.9 ? 'mud' : under.grass > 0.15 ? 'grass' : 'sand';
       return {
         water: now.water,

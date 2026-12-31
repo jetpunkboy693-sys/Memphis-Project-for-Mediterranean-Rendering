@@ -8,6 +8,7 @@ import { HEAT, PLACES, VIEW } from './config.js';
 import { createCrt } from './crt.js';
 import { setCasters } from './light.js';
 import { createGroundCover } from './grass.js';
+import { createParticles } from './particles.js';
 import { createPlants } from './plants.js';
 import { createPlayer } from './player.js';
 import { createPlayerCamera } from './playerCamera.js';
@@ -44,6 +45,7 @@ async function startGame() {
   const player = createPlayer(canvas, origin, chunkManager.getGround, chunkManager.getWater, plants.getSolids);
   const playerCamera = createPlayerCamera(scene, camera, player, chunkManager.getGround, modelFile);
   const groundCover = createScatter(scene, origin, chunkManager, createGroundCover());
+  const particles = createParticles(scene, origin);
   const surroundings = createSurroundings(player, chunkManager);
   const sounds = createSounds();
   player.goTo(PLACES[0]);
@@ -65,13 +67,14 @@ async function startGame() {
     atmosphere.update(origin.toWorld(player.position), camera.position, seconds);
     const { hearing, water } = surroundings.update(seconds);
     sounds.update(hearing, seconds);
+    particles.update(player, hearing.ground, seconds);
     heat.render(scene, camera, atmosphere.heat * (1 - (1 - HEAT.inWater) * water)); // milder by the river
     debugPanel?.update(seconds);
   });
 
   async function startDebugging() {
     const { createDebugPanel } = await import('./debugPanel.js');
-    Object.assign(window, { memphis: { scene, camera, player, playerCamera, origin, chunkManager, renderer, groundCover, plants, atmosphere, surroundings } }); // for browser tests
+    Object.assign(window, { memphis: { scene, camera, player, playerCamera, origin, chunkManager, renderer, groundCover, plants, particles, atmosphere, surroundings } }); // for browser tests
     return createDebugPanel({ scene, renderer, atmosphere, chunkManager, origin, player, playerCamera, terrainFile: new Uint8Array(terrainFile) });
   }
 }

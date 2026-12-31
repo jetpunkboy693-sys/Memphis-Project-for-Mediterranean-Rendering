@@ -395,6 +395,30 @@ export const WATER = {
   reflection: 0.4, // share of the light that is mirrored at a low angle
 };
 
+// The edge of the water: it washes a little way up the shore and draws back, all the time. See waterline.js; use it for every new kind of water.
+export const WATERLINE = {
+  height: 0.16, // metres it climbs at most. On a gentle bank that is a few metres of ground
+  speed: 0.75, // how quickly the waves come and go
+  waves: [[211, 97], [-83, 173], [59, -241]], // how often each one fits into a chunk, east and south. Whole numbers only
+  block: 0.25, // metres; it is drawn in squares of this size, like the water
+  frames: 8, // pictures per second
+  color: [86, 132, 148],
+  cover: 0.42, // how much of the ground the thin water hides
+  foam: 0.2, // share of the height that is foam
+  foamColor: [206, 220, 218],
+  foamCover: 0.45,
+};
+
+// Bits that fly up around the player, all of them the shared cube. Metres and seconds.
+// from, full: speed at which they start, and are at their most. every: metres between two bursts of `count` bits. ahead: how far in front of the player they start, so that they can be seen.
+// up, out: speed. carried: share of the player's speed they take along. fall: gravity. drag: how quickly the air stops them. grow: how much bigger they get. sinks: gone once back in the water.
+const bits = { spread: 0.25, sinks: false };
+export const PARTICLES = {
+  most: 420, // at the same time
+  splash: { ...bits, from: 0.4, full: 3, every: 0.42, count: 16, ahead: 0.35, size: [0.018, 0.05], up: [1.2, 3.1], out: 1.1, carried: 0.55, fall: 9.8, drag: 0, grow: 0, seconds: [0.5, 0.8], colors: [[186, 214, 224], [130, 172, 190], [224, 236, 238]], sinks: true },
+  dust: { ...bits, from: 4.5, full: 7.5, every: 0.45, count: 22, ahead: 0.1, size: [0.012, 0.035], up: [0.4, 1.7], out: 1.1, carried: 0.3, fall: 0.3, drag: 2.4, grow: 1.6, seconds: [0.5, 1.3], colors: [[226, 200, 154], [210, 180, 132], [236, 214, 174]] },
+};
+
 // Old TV look (V), drawn in game pixels. scanline: how dark every second row of game pixels is. 0 = not at all, 1 = black.
 // vignette: how dark the corners get. from, to: where that starts and is complete; 0 = the middle of the picture, 1 = the middle of a side.
 export const CRT = { scanline: 0.13, vignette: { dark: 0.3, from: 0.6, to: 1.5 } };
