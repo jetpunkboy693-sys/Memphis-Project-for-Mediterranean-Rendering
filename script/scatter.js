@@ -21,8 +21,9 @@ const STEP = 3; // metres the camera moves before the things are chosen again
 const lerp3 = (values, [a, b, c], u, v) => values[a] * (1 - u - v) + values[b] * u + values[c] * v;
 
 /** Spreads things over one triangle of the ground. @param {import('./chunkManager.js').Facet} facet @param {Kind} kind @param {number} salt
+ * @param {(x: number, z: number) => boolean} isBare is there something in the way at this spot of the world, such as a path?
  * @returns {Float32Array} x, y, z and a random number for each */
-function spreadOver(facet, kind, salt) {
+function spreadOver(facet, kind, salt, isBare) {
   const { tile, corners, number } = facet;
   const { position, inside, dry } = tile.mesh.geometry.attributes;
   const [a, b, c] = corners.map((corner) => corner * 3);
@@ -32,6 +33,7 @@ function spreadOver(facet, kind, salt) {
   const random = createRandom(Math.imul(tile.x, 73856093) ^ Math.imul(tile.z, 19349663) ^ Math.imul(number, 83492791) ^ salt);
   const count = Math.floor((Math.abs(bx * cz - cx * bz) / 2) * kind.density(facet) + random());
   const things = new Float32Array(count * 4);
+  const [chunkX, chunkZ] = [tile.x, tile.z].map((place) => Math.floor(place / CHUNK.tilesPerSide) * CHUNK.size);
   let kept = 0;
   for (let i = 0; i < count; i++) {
     let [u, v] = [random(), random()];
@@ -39,6 +41,7 @@ function spreadOver(facet, kind, salt) {
     if (u + v > 1) [u, v] = [1 - u, 1 - v];
     if (inside && lerp3(inside.array, corners, u, v) > -0.5) continue; // not where a road or river covers the ground
     if (kind.isGreen && dry && random() >= grassLeft(lerp3(dry.array, corners, u, v))) continue; // thinner and thinner towards the desert
+    if (isBare(chunkX + at[a] + u * bx + v * cx, chunkZ + at[a + 2] + u * bz + v * cz)) continue;
     things.set([at[a] + u * bx + v * cx, at[a + 1] + u * by + v * cy - kind.sink, at[a + 2] + u * bz + v * cz, value], kept * 4);
     kept++;
   }
@@ -112,8 +115,8 @@ function createField({ shape, material, shadow, shadowReach = 0, range, most, ra
 }
 
 /** @param {THREE.Scene} scene @param {ReturnType<typeof import('./worldOrigin.js').createWorldOrigin>} origin
- * @param {ReturnType<typeof import('./chunkManager.js').createChunkManager>} chunkManager @param {Kind[]} kinds */
-export function createScatter(scene, origin, chunkManager, kinds) {
+ * @param {ReturnType<typeof import('./chunkManager.js').createChunkManager>} chunkManager @param {Kind[]} kinds @param {(x: number, z: number) => boolean} [isBare] see spreadOver */
+export function createScatter(scene, origin, chunkManager, kinds, isBare = () => false) {
   const fields = kinds.map((kind, number) => ({ ...createField(kind), kind, salt: number * 7907,
     /** Things spread lately, by tile and triangle. They go when their tile does. @type {WeakMap<object, Map<number, Float32Array>>} */
     known: new WeakMap() }));
@@ -142,7 +145,7 @@ export function createScatter(scene, origin, chunkManager, kinds) {
             let ofTile = known.get(tile);
             if (!ofTile) known.set(tile, (ofTile = new Map()));
             let things = ofTile.get(number);
-            if (!things) ofTile.set(number, (things = spreadOver(facet, kind, salt)));
+            if (!things) ofTile.set(number, (things = spreadOver(facet, kind, salt, isBare)));
             if (!things.length) return;
             const chunkX = Math.floor(tile.x / CHUNK.tilesPerSide) - origin.chunkX;
             const chunkZ = Math.floor(tile.z / CHUNK.tilesPerSide) - origin.chunkZ;

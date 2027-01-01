@@ -18,8 +18,8 @@ import { addYard, furnishTerraces } from './yards.js';
 /** @typedef {import('./blocks.js').Face} Face */
 /** @typedef {import('./blocks.js').Pile} Pile */
 /** @typedef {import('./housePlan.js').Plan} Plan */
-/** Something to stand on: a floor, a flight of stairs, or a roof. y: its height at (x0, z0). slopeZ: metres it climbs per metre towards +z. holes: where stairs come up, and it is not there. @typedef {Rect & { y: number, slopeZ: number, hole: Rect | null }} Surface */
-/** A lamp, and the room it lights. casters: what throws a shadow in its light, 6 numbers each: lowest x, y, z and highest x, y, z. @typedef {{ x: number, y: number, z: number, floor: number, room: Rect, casters: Float32Array }} Lamp */
+/** Something to stand on: a floor, a flight of stairs, or a roof. y: its height at (x0, z0). slopeZ, slopeX: metres it climbs per metre towards +z and +x. rise: for pyramids, whose height follows no single slope. holes: where stairs come up, and it is not there. @typedef {Rect & { y: number, slopeZ: number, slopeX?: number, hole: Rect | null, rise?: (x: number, z: number) => { y: number, slopeX: number, slopeZ: number } }} Surface */
+/** A lamp, and the room it lights. casters: what throws a shadow in its light, 6 numbers each: lowest x, y, z and highest x, y, z. top: up to where it lights it. power: 1 = as in a home. @typedef {{ x: number, y: number, z: number, floor: number, top: number, power: number, room: Rect, casters: Float32Array }} Lamp */
 
 /** The styles that buildings can have. The order is the number in buildings.bin: only ever add to the end. @type {import('./egyptian.js').Style[]} */
 export const STYLES = [EGYPTIAN];
@@ -249,7 +249,7 @@ function findPortals({ walls, stairs, rooms, stories }) {
   return portals;
 }
 
-/** The biggest things in a room that throw a shadow: furniture and stairs, but not walls or carpets. @param {Block[]} blocks @param {import('./housePlan.js').Room} room @param {number} lamp its height */
+/** The biggest things in a room that throw a shadow: furniture and stairs, but not walls or carpets. @param {Block[]} blocks @param {{ area: Rect, base: number, number: number }} room @param {number} lamp its height */
 export function findCasters(blocks, { area, base, number }, lamp) {
   const size = (/** @type {Block} */ { x0, x1, y0, y1, z0, z1 }) => (x1 - x0) * (z1 - z0) + (y1 - y0) * Math.max(x1 - x0, z1 - z0);
   return Float32Array.from(blocks

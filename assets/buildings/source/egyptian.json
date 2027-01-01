@@ -56,5 +56,13 @@
       "wall": [240, 226, 200], "band": [226, 190, 110], "trim": [190, 150, 104], "shutter": [52, 84, 150], "door": [48, 78, 142], "stripes": [46, 78, 156], "columns": true },
     { "name": "market hall", "seed": 5, "cells": [5, 4], "weight": 0, "stories": [2, 2], "deep": [0.9, 0.9], "ground": ["forecourt"], "upper": ["tower"], "window": [1.1, 0.95, 1.95], "spacing": 2.4, "bandHigh": 0.55, "parapet": 0.55, "merlon": "rounded",
       "wall": [228, 176, 112], "band": [206, 122, 74], "trim": [150, 82, 46], "shutter": [60, 110, 104], "door": [54, 98, 94], "stripes": [50, 86, 146], "shop": true, "columns": true }
+  ],
+  "towers": [
+    {"name": "Aegyptopetrol", "shape": "obelisk", "floors": 27, "facade": "strips", "half": [14, 13], "wall": [62, 64, 74], "accent": [226, 178, 76]},
+    {"name": "Pear", "shape": "slab", "floors": 22, "facade": "bands", "half": [15, 10], "wall": [236, 236, 230], "accent": [176, 186, 190]},
+    {"name": "Amun Airways", "shape": "papyrus", "floors": 24, "facade": "strips", "half": [13, 13], "wall": [224, 206, 170], "accent": [50, 86, 160]},
+    {"name": "Ra Energy", "shape": "stepped", "floors": 25, "facade": "windows", "half": [14, 13], "wall": [206, 138, 84], "accent": [236, 186, 80]},
+    {"name": "Sobek Shipping", "shape": "twin", "floors": 23, "facade": "windows", "half": [16, 9], "wall": [98, 140, 120], "accent": [222, 196, 130]},
+    {"name": "Two Lands Insurance", "shape": "stepped", "floors": 18, "facade": "bands", "half": [15, 12], "wall": [176, 72, 58], "accent": [238, 224, 192]}
   ]
 }

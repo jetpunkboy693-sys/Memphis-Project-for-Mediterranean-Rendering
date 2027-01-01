@@ -2,7 +2,7 @@
 // The houses themselves are not stored: housePlan.js and buildings.js work them out from their kind and the seed of their plot.
 // The format is described in References/buildingInfo.md. The matching compresser is tools/compileBuildings.js; both use the functions called code....
 import { createNumberCoder } from './bitPacker.js';
-import { codeList } from './terrainDecompresser.js';
+import { codeList, codeText } from './terrainDecompresser.js';
 
 export const BUILDINGS_MAGIC = [0x4d, 0x50, 0x42, 0x32]; // "MPB2"
 
@@ -13,10 +13,10 @@ export const BUILDINGS_MAGIC = [0x4d, 0x50, 0x42, 0x32]; // "MPB2"
  * @typedef {{ style: number, weight: number, stories: number[], deep: number[], ground: number[], upper: number[], window: number[], spacing: number, bandHigh: number, parapet: number, merlon: number,
  *   wall: number[], band: number[], trim: number[], shutter: number[], door: number[], stripes: number[], shop: boolean, beams: boolean, columns: boolean, flats: boolean, store: number, craft: number }} Kind */
 /** A building that somebody chose by hand: its kind is its own, and so are its seed and its size in cells. @typedef {{ kind: Kind, seed: number, cells: number[] }} Special */
-/** @typedef {{ kinds: Kind[], specials: Special[] }} Catalog */
+/** @typedef {{ kinds: Kind[], specials: Special[], towers: import('./towers.js').Tower[] }} Catalog */
 
 /** What each number is about, so that the packer can learn from the numbers of the same sort before it. */
-const SORT = { plain: 0, share: 1, shape: 2, metres: 3, color: 4, flag: 5, seed: 6 };
+const SORT = { plain: 0, share: 1, shape: 2, metres: 3, color: 4, flag: 5, seed: 6, letter: 7 };
 
 /** @param {import('./bitPacker.js').NumberCoder} coder @param {Kind} [kind] @returns {Kind} */
 function codeKind(coder, kind) {
@@ -41,6 +41,13 @@ export const codeCatalog = (coder, catalog) => ({
   specials: codeList(coder, catalog?.specials, (special) => ({
     kind: codeKind(coder, special?.kind), seed: coder.codeNumber(special?.seed ?? 0, SORT.seed), cells: [0, 1].map((i) => coder.codeNumber(special?.cells[i] ?? 0, SORT.plain)),
   })),
+  towers: codeList(coder, catalog?.towers, (tower) => {
+    const color = (/** @type {number[] | undefined} */ value) => [0, 1, 2].map((i) => coder.codeNumber(Math.round((value?.[i] ?? 0) / 2), SORT.color, i) * 2);
+    return {
+      name: codeText(coder, tower?.name, SORT.letter), shape: coder.codeNumber(tower?.shape ?? 0, SORT.shape), floors: coder.codeNumber(tower?.floors ?? 0, SORT.plain), facade: coder.codeNumber(tower?.facade ?? 0, SORT.shape),
+      half: [0, 1].map((i) => coder.codeNumber(tower?.half[i] ?? 0, SORT.plain)), wall: color(tower?.wall), accent: color(tower?.accent),
+    };
+  }),
 });
 
 /** @param {Uint8Array} file @returns {Catalog} */

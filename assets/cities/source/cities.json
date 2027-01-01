@@ -14,6 +14,30 @@
           "..***"
         ] }
       ]
-    }
+    },
+    {
+      "name": "Showground", "x": 560, "z": -40, "seed": 7, "road": 7, "sidewalk": 3.5,
+      "trees": ["sycamore fig", "date palm", "Nile acacia", "olive"], "shrubs": ["henna", "bush"],
+      "specials": { "A": "Aegyptopetrol", "B": "Pear", "C": "Amun Airways", "D": "Ra Energy", "E": "Sobek Shipping", "F": "Two Lands Insurance" },
+      "grids": [
+        { "x": 0, "z": 0, "plan": [
+          "ABC**",
+          "DEF**"
+        ] }
+      ],
+      "sites": [
+        { "landmark": "Parliament of Aegypt", "x": -96, "z": -81 },
+        { "landmark": "National Bank of Aegypt", "x": -16, "z": -77 },
+        { "landmark": "National Museum of Aegypt", "x": 76, "z": -89 },
+        { "landmark": "Palace of the Pharaoh", "x": -60, "z": 105, "turn": 180 }
+      ]
+    },
+    { "name": "Botanical reserve", "x": 830, "z": -380, "seed": 2, "sites": [{ "landmark": "Nile Botanical Reserve" }] },
+    { "name": "Great Pyramid", "x": -11253, "z": -14927, "height": 84, "seed": 3, "sites": [{ "landmark": "Great Pyramid" }] },
+    { "name": "Khafre", "x": -11587, "z": -14587, "height": 109, "seed": 4, "sites": [{ "landmark": "Pyramid of Khafre" }] },
+    { "name": "Menkaure", "x": -11831, "z": -14190, "height": 107, "seed": 5, "sites": [{ "landmark": "Pyramid of Menkaure" }] },
+    { "name": "Sphinx", "x": -10935, "z": -14495, "height": 38, "seed": 6, "sites": [{ "landmark": "Great Sphinx", "turn": 90 }] },
+    { "name": "Red Pyramid", "x": -4314, "z": 3963, "height": 84, "seed": 7, "sites": [{ "landmark": "Red Pyramid" }] },
+    { "name": "Bent Pyramid", "x": -4002, "z": 6003, "height": 76, "seed": 8, "sites": [{ "landmark": "Bent Pyramid" }] }
   ]
 }

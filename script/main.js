@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import buildingsUrl from '../assets/buildings/buildings.bin?url';
 import modelUrl from '../assets/models/player.model?url';
 import citiesUrl from '../assets/cities/cities.bin?url';
+import landmarksUrl from '../assets/landmarks/landmarks.bin?url';
 import plantsUrl from '../assets/plants/plants.bin?url';
 import terrainUrl from '../assets/terrain/terrain.bin?url';
 import { createArcade } from './arcadeGames.js';
@@ -29,7 +30,7 @@ const MAX_FRAME_TIME = 0.1; // seconds; stops huge jumps after a pause
 
 async function startGame() {
   // --- Files ---
-  const [terrainFile, modelFile, plantFile, cityFile, buildingFile] = await Promise.all([terrainUrl, modelUrl, plantsUrl, citiesUrl, buildingsUrl].map(async (url) => {
+  const [terrainFile, modelFile, plantFile, cityFile, buildingFile, landmarkFile] = await Promise.all([terrainUrl, modelUrl, plantsUrl, citiesUrl, buildingsUrl, landmarksUrl].map(async (url) => {
     const response = await fetch(url);
     if (!response.ok) throw new Error(`${url} did not load (${response.status})`);
     return response.arrayBuffer();
@@ -54,14 +55,14 @@ async function startGame() {
   const origin = createWorldOrigin();
   const chunkManager = createChunkManager(scene, origin, { terrain: new Uint8Array(terrainFile), plants: new Uint8Array(plantFile), cities: new Uint8Array(cityFile) }, showError);
   const plants = createPlants(scene, origin, chunkManager);
-  const cities = createCities(scene, origin, { cities: new Uint8Array(cityFile), buildings: new Uint8Array(buildingFile) });
+  const cities = createCities(scene, origin, { cities: new Uint8Array(cityFile), buildings: new Uint8Array(buildingFile), landmarks: new Uint8Array(landmarkFile) });
   /** What is underfoot: a street or floor, or else the land. @param {number} x @param {number} z local position @param {number} [feet] floors above these do not count */
   const getGround = (x, z, feet) => cities.getGround(x, z, feet) ?? chunkManager.getGround(x, z);
   /** The same for water: pools, and then the river. @param {number} x @param {number} z local position */
   const getWater = (x, z) => cities.getWater(x, z) ?? chunkManager.getWater(x, z);
   const player = createPlayer(canvas, origin, getGround, getWater, (x, z) => [...plants.getSolids(x, z), ...cities.getSolids(x, z)]);
   const playerCamera = createPlayerCamera(scene, camera, player, getGround, cities.isBlocked, modelFile);
-  const groundCover = createScatter(scene, origin, chunkManager, createGroundCover());
+  const groundCover = createScatter(scene, origin, chunkManager, createGroundCover(), cities.isBare);
   const particles = createParticles(scene, origin);
   /** The door the player could open or shut now. Only on foot: in the air, E means up. */
   const findDoor = () => (player.walking || player.physics ? cities.findDoor(player.position, player.yaw) : null);

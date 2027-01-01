@@ -122,8 +122,11 @@ vec3 addPattern(vec3 color) {
     float row = floor(spot.y / high);
     vec2 stone = vec2(spot.x / (high * 1.7) + speck(vec2(row, 3.0), 532u) * 3.0, spot.y / high);
     float joint = fract(stone.x) < 0.06 || fract(stone.y) < 0.14 ? 0.72 : 0.94 + 0.12 * speck(stone, 533u);
-    float layer = 0.95 + 0.1 * speck(vec2(floor(spot.y / (high * 4.0)), 1.0), 534u);
-    return addGrain(color * layer * mix(0.97, joint, fadeOut(blur, high * 0.5)), spot, blur);
+    // Layers of different stone, and places where wind and sand have worked, show from far away too.
+    float layer = 0.9 + 0.17 * speck(vec2(floor(spot.y / (high * 3.0)), 1.0), 534u);
+    float worn = speck(vec2(spot.x / (high * 9.0) + speck(vec2(floor(spot.y / (high * 2.0)), 5.0), 537u), spot.y / (high * 2.0)), 538u);
+    layer *= worn > 0.86 ? 0.88 : worn < 0.12 ? 1.07 : 1.0;
+    return addGrain(color * mix(1.0, layer, fadeOut(blur, high * 5.0)) * mix(0.97, joint, fadeOut(blur, high * 0.5)), spot, blur);
   }
   if (pattern == ${PATTERN.facade}) {
     if (isFlat) return addGrain(addSlabs(color, spot, blur, 2.0), spot, blur);
@@ -510,7 +513,7 @@ gl_FragColor.a = mix(0.28 + 0.18 * streak, 0.9, lit);
 if (int(vPattern.x + 0.5) == ${PATTERN.pool}) {
   // Water in a basin: clear, with pale lines of light that wander over it.
   float wave = ripple(vPlace.xz);
-  float line = abs(wave) < 0.16 ? 1.0 : 0.0;
+  float line = abs(wave) < 0.16 ? 1.0 - 0.85 * smoothstep(0.06, 0.3, max(fwidth(vPlace.x), fwidth(vPlace.z))) : 0.0; // hardly any glitter from far away
   gl_FragColor.rgb = reflectedLight.indirectDiffuse * 1.2 + reflectedLight.directDiffuse * 0.8 + vec3(0.55, 0.62, 0.62) * line * (0.15 + 0.6 * dayShare);
   gl_FragColor.a = 0.52 + 0.2 * line;
 }`,

@@ -16,6 +16,7 @@
     "drawPlants": "node tools/drawPlants.js",
     "plants": "node tools/compilePlants.js",
     "buildings": "node tools/compileBuildings.js",
+    "landmarks": "node tools/compileLandmarks.js",
     "cities": "node tools/compileCities.js",
     "test": "node --test tests/*.test.js",
     "check": "tsc --noEmit"
