@@ -322,6 +322,8 @@ export const CITY = {
   // Parking bays, cut into the sidewalk wherever there is room between planters, lights, crossings and alleys. long, deep: of one space. chance: share of the places that get one.
   parking: { long: 5.4, deep: 2.1, most: 3, apart: 0.35, chance: 0.85, color: [108, 103, 102] },
   gap: { depth: 12, every: [1.1, 2.2] }, // the narrow alleys between two houses of a grid: how deep they are, and metres between the bins and boxes in them
+  // What stands on the plots along the streets, as shares of them: stores are much rarer than homes. corner: of the plots at a corner that have a corner store or another store.
+  mix: { store: 0.1, corner: 0.34, flats: 0.09, craft: 0.09 },
   // Boulevards for people behind the houses of a grid. every: metres between two pairs of lantern posts. high: of their lights.
   boulevard: { every: 8, high: 3.15 },
   // reach: metres from which a door can be opened. seconds: that it takes. most: doors that can be open at the same time. shutsAt: metres from the player at which it falls shut.
@@ -344,6 +346,8 @@ export const HOUSE = {
   margin: 0.55, setback: 0.7, // to the sides and the front of the plot
   room: 4.5, hallDeep: 4.9, // a room is at least this big; the hall is deeper, because the stairs are in it
   door: [1.2, 2.3], terraceDoor: [1, 2.12], passage: [1, 2.15], shopWindow: [0.8, 1.95], // wide and high; for the shop: from and to
+  storeDoor: [1.35, 2.3], arch: 2.6, // the door of a store, and how high the openings between its parts are
+  balcony: { wide: 3.2, deep: 0.95, chance: 0.75 }, // of apartment houses. chance: share of the columns of rooms that have them
   sideWindows: 0.7, // share of the walls beside and behind a house that have windows
   screens: 0.3, // share of the windows with a reed screen instead of shutters
   stairs: { long: 2, landing: 1, wide: 1.1, steps: 8, rail: 0.9 }, // one flight
@@ -363,6 +367,12 @@ export const YARD = {
   repainted: 0.45, // share of the houses whose owners chose one of these for their door and shutters
   paints: [[74, 112, 150], [86, 134, 118], [150, 70, 54], [178, 132, 62], [112, 88, 126], [98, 120, 76]],
 };
+
+// Stone of the special buildings. Colours are 0-255. marble: polished limestone, as on the Parliament. The pyramids have the stone they were built with.
+export const STONE = { marble: [240, 230, 208], shine: [176, 208, 232] };
+
+// Office towers; see towers.js. Metres. window: wide and high, with the wall around it. lit: share of the windows with light at night.
+export const TOWER = { window: [2.4, 3.4], glass: [70, 112, 138], lit: 0.42, lobby: 5.2 };
 
 // What is inside: colours, lamps and shadows. Which furniture a room gets is in rooms.js, and how each piece is made in furniture.js.
 export const INTERIOR = {
@@ -461,7 +471,10 @@ export const PLAYER_VIEW = {
 };
 
 // The line of text for what the player can do. top: pixels from the top of the 240. opacity: a little see-through.
-export const PROMPT = { top: 176, opacity: 0.72, door: 'Press [E] to interact' };
+export const PROMPT = { top: 176, opacity: 0.72, door: 'Press [E] to interact', game: 'Press [E] to play' };
+
+// The picture tubes of arcade machines. zoom, bend: how the glass bends the picture. afterglow: share of an old picture that is left in the next one. lines: brightness of every third row. noise: 0-255.
+export const ARCADE = { zoom: 1.06, bend: 0.12, afterglow: 0.8, lines: 0.42, noise: 46, reach: 1.5 };
 
 // The sun: the same cube as the rocks, but huge, far away and glowing. It stands where LIGHT.sun says.
 // radius: degrees, bigger than the real one. sides: brightness of its three sides. spin: turns per second. Colours are 0-255.

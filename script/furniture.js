@@ -9,8 +9,8 @@ import { lerp } from './shorthands.js';
 /** @typedef {keyof typeof import('./blocks.js').PROFILES} Profile */
 /** @typedef {() => number} Random */
 /** Adds parts to a thing. Against a wall: a runs along it from the thing's left end, and b away from it. On the floor: a and b go out from its middle. Heights go up from the floor.
- * box: a0, a1, low, high, b0, b1. round: a, b, low, radius, high. flowers: in a pot, at a and b.
- * @typedef {{ box: (box: number[], color: number[], pattern?: number, options?: Options) => void, round: (spot: number[], profile: Profile, color: number[], pattern?: number, options?: Options) => void, flowers: (a: number, b: number, low: number, size: number) => void, random: Random }} Maker */
+ * box: a0, a1, low, high, b0, b1. round: a, b, low, radius, high. oval: something round in a box like that of `box`. flowers: in a pot, at a and b.
+ * @typedef {{ box: (box: number[], color: number[], pattern?: number, options?: Options) => void, round: (spot: number[], profile: Profile, color: number[], pattern?: number, options?: Options) => void, oval: (box: number[], profile: Profile, color: number[], pattern?: number, options?: Options) => void, flowers: (a: number, b: number, low: number, size: number) => void, random: Random }} Maker */
 /** size: how much room it takes, and how high it is. place: where it likes to stand. isFlat: people walk over it, so it may lie in their way. fits: for walls only: narrower versions, if the first does not fit.
  * @typedef {{ size: { wide: number, deep: number, high: number }, place: 'corner' | 'wall' | 'middle', isFlat?: boolean, build: (maker: Maker, wide: number) => void }} Piece */
 
@@ -34,6 +34,21 @@ export function addFlowers(pile, x, y, z, size, random) {
     pile.add([x + outX - thin, x + outX + thin, y + 0.4 * size, y + tall, z + outZ - thin, z + outZ + thin], leaf);
     pile.blossom(x + outX, y + tall, z + outZ, 0.105 * size, blossom);
   }
+}
+
+/** A fish that lies along x, or hangs by its tail. @param {Pile} pile @param {number} x its middle @param {number} y its lowest part @param {number} z @param {number} size its length @param {Random} random @param {boolean} [hangs] */
+export function addFish(pile, x, y, z, size, random, hangs = false) {
+  const color = shade(pick([[156, 176, 188], [206, 146, 116], [128, 152, 132], [188, 186, 160]], random), lerp(0.92, 1.08, random()));
+  const [half, fat] = [size * 0.36, size * 0.17];
+  if (hangs) {
+    pile.oval([x - fat, x + fat, y, y + half * 2, z - fat * 0.5, z + fat * 0.5], 'ball', color, PATTERN.scales);
+    pile.taper([x - fat * 0.3, x + fat * 0.3, y + half * 1.85, y + size, z - 0.01, z + 0.01], -fat * 0.7, 0, shade(color, 0.8));
+    return;
+  }
+  pile.oval([x - half, x + half, y, y + fat * 1.1, z - fat, z + fat], 'cushion', color, PATTERN.scales);
+  pile.add([x + half * 0.85, x + size * 0.58, y + fat * 0.3, y + fat * 0.55, z - fat * 0.8, z + fat * 0.8], shade(color, 0.78));
+  pile.add([x - half * 0.72, x - half * 0.58, y + fat * 0.9, y + fat * 1.14, z - fat * 0.35, z - fat * 0.1], [250, 248, 240]);
+  pile.add([x - half * 0.68, x - half * 0.62, y + fat * 1.1, y + fat * 1.17, z - fat * 0.28, z - fat * 0.17], HOUSE.dark);
 }
 
 /** Cloth on two sticks that slopes down over a door or window. @param {Pile} pile @param {Face} face @param {number} from @param {number} to @param {number} high @param {number} deep @param {number[]} color */

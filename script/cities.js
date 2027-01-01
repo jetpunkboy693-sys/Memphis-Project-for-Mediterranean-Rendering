@@ -2,19 +2,20 @@
 // Everything is a block (blocks.js). Blocks become lists of numbers once, and a whole city is drawn as five meshes: cubes, round shapes, blossoms, glass, and the triangles of its streets.
 // Which lists are handed to the graphics card is chosen again whenever the camera sees something else; see culling.js.
 import * as THREE from 'three';
-import { BLOSSOM_BLOCK, CUBE_BLOCK, PART, PATTERN } from './blocks.js';
+import { BLOSSOM_BLOCK, CUBE_BLOCK, isClear, PART, PATTERN, TAPER_BLOCK } from './blocks.js';
 import { openBuildings } from './buildingDecompresser.js';
-import { buildHouse, findCasters } from './buildings.js';
+import { buildHouse, findCasters, pickKind } from './buildings.js';
 import { openCities } from './cityDecompresser.js';
 import { layOutCity, placeAt, placeFrom, toCity } from './cityLayout.js';
-import { createBlossomMaterial, createCubeMaterial, createGlassMaterial, createRoundMaterial, createStreetMaterial, openDoors } from './cityMaterial.js';
-import { CITY, HOUSE, INTERIOR, SHADOWS, VIEW } from './config.js';
+import { createBlossomMaterial, createCubeMaterial, createGlassMaterial, createRoundMaterial, createStreetMaterial, createTaperMaterial, openDoors } from './cityMaterial.js';
+import { ARCADE, CITY, HOUSE, INTERIOR, SHADOWS, VIEW } from './config.js';
 import { CULLING, findHidden, isInView, lookAround, OUTSIDE, turnView } from './culling.js';
 import { setLamps, setShadowBuildings, setStreetLamps } from './light.js';
 import { PAVING_NUMBERS, paveStreets } from './roads.js';
 import { lampOf } from './rooms.js';
-import { BLOSSOM, CUBE, ROUND } from './shapes.js';
-import { clamp, createRandom } from './shorthands.js';
+import { BLOSSOM, CUBE, ROUND, TAPER } from './shapes.js';
+import { clamp } from './shorthands.js';
+import { GAMES } from './stores.js';
 import { buildAlley, buildIsland, buildLight, buildPlanter, buildPocketGarden, buildSignal } from './streetThings.js';
 import { buildGarden } from './yards.js';
 
@@ -25,10 +26,10 @@ import { buildGarden } from './yards.js';
 /** @typedef {import('./cityDecompresser.js').City} City */
 /** @typedef {import('./culling.js').Box} Box */
 /** @typedef {import('./culling.js').View} View */
-/** Blocks as numbers, sorted by what draws them. @typedef {{ cubes: Float32Array, rounds: Float32Array, blossoms: Float32Array, panes: Float32Array }} Numbers */
-const SORTS = /** @type {const} */ (['cubes', 'rounds', 'blossoms', 'panes']);
+/** Blocks as numbers, sorted by what draws them. @typedef {{ cubes: Float32Array, rounds: Float32Array, tapers: Float32Array, blossoms: Float32Array, panes: Float32Array }} Numbers */
+const SORTS = /** @type {const} */ (['cubes', 'rounds', 'tapers', 'blossoms', 'panes']);
 
-const MATERIALS = { cubes: createCubeMaterial(), rounds: createRoundMaterial(), blossoms: createBlossomMaterial(), panes: createGlassMaterial(), street: createStreetMaterial() };
+const MATERIALS = { cubes: createCubeMaterial(), rounds: createRoundMaterial(), tapers: createTaperMaterial(), blossoms: createBlossomMaterial(), panes: createGlassMaterial(), street: createStreetMaterial() };
 
 // ============================================================================
 // BLOCKS AS NUMBERS
@@ -48,7 +49,10 @@ function toNumbers(blocks, stand) {
     });
     return numbers;
   };
-  return { cubes: write(blocks.filter(({ profile, pattern }) => profile === CUBE_BLOCK && pattern !== PATTERN.glass)), rounds: write(blocks.filter(({ profile }) => profile >= 0)), blossoms: write(blocks.filter(({ profile }) => profile === BLOSSOM_BLOCK)), panes: write(blocks.filter(({ pattern }) => pattern === PATTERN.glass)) };
+  return {
+    cubes: write(blocks.filter(({ profile, pattern }) => profile === CUBE_BLOCK && !isClear(pattern))), rounds: write(blocks.filter(({ profile }) => profile >= 0)), tapers: write(blocks.filter(({ profile }) => profile === TAPER_BLOCK)),
+    blossoms: write(blocks.filter(({ profile }) => profile === BLOSSOM_BLOCK)), panes: write(blocks.filter(({ pattern }) => isClear(pattern))),
+  };
 }
 
 /** A mesh with a list of blocks. @param {{ positions: number[], normals: number[] }} shape @param {THREE.Material} material */
@@ -131,16 +135,16 @@ function boxAround({ x, z, turn }, halfX, halfZ, high) {
 }
 
 /** Something on a street. until: metres from which it is no longer drawn. @typedef {{ stand: Stand, whole: Box, until: number, has: (detail: number) => boolean, get: (detail: number) => Numbers, solids: () => Block[], boxes: () => number[][] }} Thing */
-/** What a house has once its rooms are worked out. @typedef {{ shell: Numbers, yard: Numbers, rooms: Numbers[], solids: Block[], blocks: Block[], doors: Block[], lamps: import('./buildings.js').Lamp[], holes: { box: Box, isPane: boolean, door: Block | undefined }[][], boxes: number[][] }} Inside */
+/** What a house has once its rooms are worked out. @typedef {{ shell: Numbers, yard: Numbers, rooms: Numbers[], solids: Block[], blocks: Block[], doors: Block[], machines: Block[], lamps: import('./buildings.js').Lamp[], holes: { box: Box, isPane: boolean, door: Block | undefined }[][], boxes: number[][] }} Inside */
 
 /** @param {City} city @param {import('./buildingDecompresser.js').Catalog} catalog */
-function createCity(city, { kinds, specials }) {
+function createCity(city, catalog) {
+  const { specials } = catalog;
   const layout = layOutCity(city);
-  const chances = kinds.flatMap((kind) => Array.from({ length: kind.weight }, () => kind));
 
   // --- Houses. Plans are quick; walls and rooms are only worked out when somebody gets near ---
   const houses = layout.lots.map((lot) => {
-    const kind = lot.special >= 0 ? specials[lot.special].kind : chances[Math.floor(createRandom(lot.seed ^ 0x1234)() * chances.length)];
+    const kind = lot.special >= 0 ? specials[lot.special].kind : pickKind(catalog, lot);
     const house = buildHouse(lot.special >= 0 ? { ...lot, seed: specials[lot.special].seed } : lot, kind);
     /** @type {(Numbers | undefined)[]} */
     const flat = [];
@@ -171,7 +175,7 @@ function createCity(city, { kinds, specials }) {
         return (inside = {
           holes, blocks: blocks.filter(({ pattern }) => pattern !== PATTERN.door && pattern !== PATTERN.glow), lamps,
           shell: sort(blocks, (part) => part === PART.shell), yard: sort(blocks, (part) => part === PART.outside), rooms: house.plan.rooms.map(({ number }) => sort(blocks, (part) => part === number)),
-          solids: blocks.filter(({ solid }) => solid), doors,
+          solids: blocks.filter(({ solid }) => solid), doors, machines: blocks.filter(({ pattern, extra }) => pattern === PATTERN.screen && extra < GAMES),
           boxes: extras.map(({ x0, x1, y0, y1, z0, z1 }) => [x0, x1, y0, y1, z0, z1]),
         });
       },
@@ -207,13 +211,13 @@ function createCity(city, { kinds, specials }) {
   const planters = layout.planters.map((stand) => createThing(stand, CITY.planter.long / 2, CITY.planter.wide / 2, 0.3, 130, buildPlanter));
 
   // --- Meshes ---
-  const fields = { cubes: createField(CUBE, MATERIALS.cubes), rounds: createField(ROUND, MATERIALS.rounds), blossoms: createField(BLOSSOM, MATERIALS.blossoms), panes: createField(CUBE, MATERIALS.panes) };
+  const fields = { cubes: createField(CUBE, MATERIALS.cubes), rounds: createField(ROUND, MATERIALS.rounds), tapers: createField(TAPER, MATERIALS.tapers), blossoms: createField(BLOSSOM, MATERIALS.blossoms), panes: createField(CUBE, MATERIALS.panes) };
   const streets = createStreets(layout);
   const mesh = new THREE.Group();
   mesh.rotation.y = city.turn;
-  mesh.add(streets, fields.cubes.mesh, fields.rounds.mesh, fields.blossoms.mesh, fields.panes.mesh);
+  mesh.add(streets, fields.cubes.mesh, fields.rounds.mesh, fields.tapers.mesh, fields.blossoms.mesh, fields.panes.mesh);
   // Buildings are painted first, then the streets, then the land and its plants.
-  [streets, fields.cubes.mesh, fields.rounds.mesh, fields.blossoms.mesh].forEach((child, i) => (child.renderOrder = [-1, -3, -2, -2][i]));
+  [streets, fields.cubes.mesh, fields.rounds.mesh, fields.tapers.mesh, fields.blossoms.mesh].forEach((child, i) => (child.renderOrder = [-1, -3, -2, -3, -2][i]));
 
   /** Houses that lie behind others, and where the eye was when that was worked out. @type {boolean[]} */
   let hidden = [];
@@ -250,7 +254,7 @@ function createCity(city, { kinds, specials }) {
 
       // --- Is the camera in a house? Then it sees the rest of the world only through what is open ---
       let [home, room] = [-1, -1];
-      if (eye.y > 0 && eye.y < 14) home = houses.findIndex(({ lot, whole, bodies }) => {
+      if (eye.y > 0) home = houses.findIndex(({ lot, whole, bodies }) => {
         if (!isIn(whole, eye.x, eye.z)) return false;
         const own = placeFrom(lot, eye.x, eye.z);
         return bodies.some((body) => isIn(body, own.x, own.z) && eye.y < body.y1);
@@ -273,7 +277,7 @@ function createCity(city, { kinds, specials }) {
 
       // --- What to draw. The key says what was chosen, so that nothing is sent twice ---
       /** @type {Record<keyof Numbers, Float32Array[]>} */
-      const lists = { cubes: [], rounds: [], blossoms: [], panes: [] };
+      const lists = { cubes: [], rounds: [], tapers: [], blossoms: [], panes: [] };
       let key = 17;
       const show = (/** @type {Numbers} */ numbers, /** @type {number} */ name) => {
         for (const sort of SORTS) if (numbers[sort].length) lists[sort].push(numbers[sort]);
@@ -502,6 +506,19 @@ export function createCities(scene, origin, files) {
       return null;
     },
 
+    /** The arcade machine that somebody looks at, by the number of its game, or -1. @param {{ x: number, y: number, z: number }} place local position @param {number} yaw */
+    findMachine({ x, y, z }, yaw) {
+      const here = findCity(x, z);
+      if (!here) return -1;
+      for (const { item, own } of findNear(here.found.houses.filter((house) => house.hasInside()), lotOf, here.spot, 0)) for (const screen of item.getInside().machines) {
+        const [offX, offZ] = [(screen.x0 + screen.x1) / 2 - own.x, (screen.z0 + screen.z1) / 2 - own.z];
+        const away = Math.hypot(offX, offZ);
+        const turn = yaw - here.found.city.turn - item.lot.turn;
+        if (away < ARCADE.reach && Math.abs(y - here.found.city.y - screen.y1) < 1 && -Math.sin(turn) * offX - Math.cos(turn) * offZ > away * 0.75) return screen.extra;
+      }
+      return -1;
+    },
+
     /** Opens a door, or shuts it. @param {{ door: Block, city: City, lot: Lot }} found see findDoor */
     useDoor({ door, city, lot }) {
       const state = moving.get(door);
@@ -538,7 +555,6 @@ export function createCities(scene, origin, files) {
       const here = findCity(x, z);
       if (!here) return false;
       const height = y - here.found.city.y;
-      if (height > HOUSE.storey * 4 + 3) return false;
       return findNear(here.found.houses, lotOf, here.spot, room).some(({ item, own }) => item.getInside().blocks.some((block) => height > block.y0 - room && height < block.y1 + room && isIn(block, own.x, own.z, room)));
     },
   };

@@ -241,7 +241,7 @@ export function buildPocketGarden({ width, depth, seed }, detail) {
   pile.add([-halfX + 0.14, halfX - 0.14, 0, kerb + 0.08, -halfZ + 0.14, halfZ - 0.14], YARD.lawn, PATTERN.lawn);
   if (detail) return pile.blocks;
   for (let z = -halfZ + 0.6; z < halfZ - 0.4; z += 0.7) for (const side of [-1, 1]) if (random() < 0.75) pick(CROPS.slice(2), random)(pile, side * (halfX - 0.45), kerb + 0.08, z, random);
-  PIECES.bench.build({ random, flowers: () => {},
+  PIECES.bench.build({ random, flowers: () => {}, oval: () => {},
     box: ([a0, a1, low, top, b0, b1], ...rest) => pile.add([a0 - 0.65, a1 - 0.65, kerb + 0.08 + low, kerb + 0.08 + top, halfZ - 1.6 + b0, halfZ - 1.6 + b1], ...rest),
     round: ([a, b, low, radius, tall], profile, ...rest) => pile.round(a - 0.65, kerb + 0.08 + low, halfZ - 1.6 + b, radius, tall, profile, ...rest),
   }, 1.3);

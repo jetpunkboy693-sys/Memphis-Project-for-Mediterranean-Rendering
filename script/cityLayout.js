@@ -11,7 +11,7 @@ import { clamp, createRandom, lerp, smooth } from './shorthands.js';
 /** @typedef {import('./cityDecompresser.js').City} City */
 /** @typedef {import('./blocks.js').Rect} Rect */
 /** A thing that is turned: its front looks to +z before that. @typedef {{ x: number, z: number, turn: number }} Stand */
-/** cells: how many cells of the grid it takes, along the street and away from it. special: number of a special building, or -1. reach: metres from its front to the sidewalk, where a street bends away from it. seed: for everything about its house. @typedef {Stand & { width: number, depth: number, cells: number[], special: number, reach: number, seed: number }} Lot */
+/** cells: how many cells of the grid it takes, along the street and away from it. special: number of a special building, or -1. corner: 1 or -1 where its right or left side looks at a street too. dock: metres that it may build out over water behind it. reach: metres from its front to the sidewalk, where a street bends away from it. seed: for everything about its house. @typedef {Stand & { width: number, depth: number, cells: number[], special: number, reach: number, seed: number, corner?: number, dock?: number }} Lot */
 /** @typedef {Stand & { width: number, depth: number, seed: number }} Garden */
 /** sort: 'path' = a green path between two houses, 'boulevard' = for people, behind the houses of a grid block, 'gap' = a narrow alley between two houses, with bins and boxes. It runs along its own z, with its entrance at +z.
  * sides: x of the plots on its left and right at its far end, and then the same at its entrance. reach: metres from its entrance to the sidewalk. @typedef {Stand & { width: number, depth: number, sort: 'path' | 'boulevard' | 'gap', sides: number[], reach: number, seed: number }} Alley */
@@ -172,7 +172,7 @@ function createLayout({ road, sidewalk, seed, trees, shrubs, grids, bends }) {
             const half = HOUSE.margin;
             alleys.push({ ...middle, turn, width: half * 2, depth: CITY.gap.depth, sort: 'gap', sides: [-half, half, -half, half], reach: 0, seed: seedOf(5000 + alleys.length) });
           }
-          lots.push({ x, z, turn, width: wide * cell, depth: deep, cells: [wide, CITY.grid.row], special: part < 0 ? special : -1, reach: 0, seed: seedOf(lots.length) });
+          lots.push({ x, z, turn, width: wide * cell, depth: deep, cells: [wide, CITY.grid.row], special: part < 0 ? special : -1, reach: 0, seed: seedOf(lots.length), corner: (at === 0 ? -1 : at + wide === cells ? 1 : 0) * looks });
         }
         wasHouse = wide > 2;
         at += wide;

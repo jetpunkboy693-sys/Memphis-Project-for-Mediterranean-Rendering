@@ -5,6 +5,7 @@ import { onFace, overlaps, PART, PATTERN, pick } from './blocks.js';
 import { HOUSE, INTERIOR, PHYSICS } from './config.js';
 import { addFlowers, PIECES } from './furniture.js';
 import { lerp } from './shorthands.js';
+import { STORE_PIECES, STORE_SETS } from './stores.js';
 
 /** @typedef {import('./blocks.js').Pile} Pile */
 /** @typedef {import('./blocks.js').Rect} Rect */
@@ -13,7 +14,7 @@ import { lerp } from './shorthands.js';
 /** @typedef {() => number} Random */
 
 /** Sets for each purpose, the most important piece first. What does not fit is left out, but the first ones always find room; a test checks that.
- * Two names with a | between them: the second is used where the first is too big. @type {Record<import('./housePlan.js').RoomType, string[][]>} */
+ * Two names with a | between them: the second is used where the first is too big. The parts of a store are in stores.js. @type {Record<Exclude<import('./housePlan.js').RoomType, 'store' | 'stock'>, string[][]>} */
 const SETS = {
   hall: [['mat', 'bench', 'hanging', 'flowers'], ['mat', 'flowers', 'jars', 'hanging']], // never beds or dining: this is where the front door is
   landing: [['mat', 'flowers', 'hanging'], ['mat', 'sideboard', 'hanging'], ['mat', 'shelf', 'flowers']],
@@ -27,6 +28,10 @@ const SETS = {
   study: [['desk', 'shelf', 'tea', 'hanging'], ['desk', 'shelf', 'shelf', 'flowers', 'mat']],
   storage: [['jars', 'sacks', 'pantry', 'baskets'], ['sacks', 'pantry', 'jars', 'wardrobe']],
 };
+
+const ALL_PIECES = { ...PIECES, ...STORE_PIECES };
+/** @param {Room} room */
+const setsFor = ({ type, goods, isTill }) => (type !== 'store' && type !== 'stock' ? SETS[type] : goods ? STORE_SETS[goods][type === 'stock' ? 'stock' : isTill ? 'till' : 'more'] : []);
 
 /** Where a room's lamp hangs: in its middle, and in a hall beside the stairs. @param {Room} room */
 export function lampOf({ area, top, type, kept }) {
@@ -134,6 +139,7 @@ function furnishRoom(pile, room, random) {
           random,
           box: ([a0, a1, low, top, b0, b1], ...rest) => pile.add(onFace(face, from + a0, from + a1, base + low, base + top, b0, b1), ...rest),
           round: ([a, b, low, radius, tall], profile, ...rest) => pile.round(toSpot(a, b).x, base + low, toSpot(a, b).z, radius, tall, profile, ...rest),
+          oval: ([a0, a1, low, top, b0, b1], ...rest) => pile.oval(onFace(face, from + a0, from + a1, base + low, base + top, b0, b1), ...rest),
           flowers: (a, b, low, size) => addFlowers(pile, toSpot(a, b).x, base + low, toSpot(a, b).z, size, random),
         });
         if (isBuilt) return true;
@@ -158,6 +164,7 @@ function furnishRoom(pile, room, random) {
           random,
           box: ([a0, a1, low, top, b0, b1], ...rest) => pile.add(turned ? [x + b0, x + b1, base + low, base + top, z + a0, z + a1] : [x + a0, x + a1, base + low, base + top, z + b0, z + b1], ...rest),
           round: ([a, b, low, radius, tall], profile, ...rest) => pile.round(x + (turned ? b : a), base + low, z + (turned ? a : b), radius, tall, profile, ...rest),
+          oval: ([a0, a1, low, top, b0, b1], ...rest) => pile.oval(turned ? [x + b0, x + b1, base + low, base + top, z + a0, z + a1] : [x + a0, x + a1, base + low, base + top, z + b0, z + b1], ...rest),
           flowers: (a, b, low, size) => addFlowers(pile, x + (turned ? b : a), base + low, z + (turned ? a : b), size, random),
         });
         if (isBuilt) return true;
@@ -166,12 +173,12 @@ function furnishRoom(pile, room, random) {
     return false;
   };
 
-  const names = [...pick(SETS[type], random)];
+  const names = [...pick(setsFor(room), random)];
   if (room.hasDining) names.splice(1, 0, random() < 0.5 ? 'table|carpet' : 'carpet'); // a small house: people eat in the kitchen
   /** @type {string[]} */
   const found = [];
   for (const choice of names) {
-    const name = choice.split('|').find((option) => (PIECES[option].place === 'middle' ? putInMiddle : putOnWall)(PIECES[option]));
+    const name = choice.split('|').find((option) => (ALL_PIECES[option].place === 'middle' ? putInMiddle : putOnWall)(ALL_PIECES[option]));
     if (name) found.push(name);
   }
 

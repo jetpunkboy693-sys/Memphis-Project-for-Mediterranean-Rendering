@@ -3,9 +3,12 @@
 // 2. The front door leads into a hall with the stairs. They climb through the halls above it, up to the terrace.
 // 3. Every other room hangs on to a room nearer to the hall, by an opening in the wall between them. So every room can be reached.
 // 4. Each room gets a purpose that suits its place: kitchens downstairs at the back, bedrooms at the end of the way, nothing to eat or sleep on in the hall.
+// Two other buildings are planned the same way. A store sells things on its whole ground floor, in rooms joined by wide arches, and its owners live above it.
+// In an apartment house every floor is a home of its own, behind one door on the landing.
 // Everything follows from the plot and its seed. Places are in the building's own metres, with the front to +z.
 import { HOUSE } from './config.js';
 import { OUTSIDE } from './culling.js';
+import { STORES } from './names.js';
 import { clamp, createRandom, lerp } from './shorthands.js';
 import { pick } from './blocks.js';
 
@@ -14,14 +17,15 @@ import { pick } from './blocks.js';
 /** @typedef {import('./blocks.js').Face} Face */
 /** @typedef {import('./buildingDecompresser.js').Kind} Kind */
 /** @typedef {import('./cityLayout.js').Lot} Lot */
-/** @typedef {'hall' | 'landing' | 'shop' | 'kitchen' | 'dining' | 'living' | 'bedroom' | 'children' | 'bath' | 'study' | 'storage'} RoomType */
-/** faces: its four walls, seen from inside. hasDining: people eat in this kitchen. kept: where nothing may stand. ways: spots in front of its openings, which must stay connected.
- * @typedef {{ number: number, column: number, row: number, floor: number, type: RoomType, hasDining: boolean, area: Rect, base: number, top: number, faces: (Face & { isOutside: boolean })[], parent: number, children: number, kept: Rect[], ways: { x: number, z: number }[] }} Room */
+/** @typedef {'hall' | 'landing' | 'shop' | 'kitchen' | 'dining' | 'living' | 'bedroom' | 'children' | 'bath' | 'study' | 'storage' | 'store' | 'stock'} RoomType */
+/** faces: its four walls, seen from inside. goods: what is sold in this part of a store. isTill: the part with the front door, where people pay. hasDining: people eat in this kitchen. kept: where nothing may stand. ways: spots in front of its openings, which must stay connected.
+ * @typedef {{ number: number, column: number, row: number, floor: number, type: RoomType, goods: import('./names.js').Store | null, isTill: boolean, hasDining: boolean, area: Rect, base: number, top: number, faces: (Face & { isOutside: boolean })[], parent: number, children: number, kept: Rect[], ways: { x: number, z: number }[] }} Room */
 /** A wall with its outer face. inner, outer: the rooms on both sides, or OUTSIDE. top: where it ends. side: which way it looks. @typedef {Face & { thick: number, low: number, top: number, floor: number, inner: number, outer: number, side: 'front' | 'back' | 'left' | 'right' | 'inside' }} PlanWall */
 /** Two flights with a landing between them. zone: all of it. middle: x of the wall between the flights. turn: z where the landing begins. way: 1 = the first flight is the one further to +x. @typedef {{ zone: Rect, middle: number, turn: number, way: number }} Stairs */
 /** An open roof. level: on top of how many stories. @typedef {{ level: number, y: number, cells: { column: number, row: number }[] }} Terrace */
+/** In front of a door high up. @typedef {{ wall: PlanWall, from: number, to: number, y: number }} Balcony */
 /** @typedef {{ random: () => number, kind: Kind, front: number, back: number, half: number, xs: number[], zs: number[], columns: number, rows: number, stories: number, heights: number[], hall: { column: number, row: number },
- *   ground: number, rooms: Room[], walls: PlanWall[], stairs: Stairs, terraces: Terrace[], door: Opening }} Plan */
+ *   ground: number, rooms: Room[], walls: PlanWall[], stairs: Stairs, terraces: Terrace[], door: Opening, store: import('./names.js').Store | null, balconies: Balcony[] }} Plan */
 
 /** Height of a floor above the streets. @param {number} floor */
 export const levelOf = (floor) => HOUSE.ground + floor * (HOUSE.storey + HOUSE.slab);
@@ -65,8 +69,8 @@ export const UPPER_SHAPES = [
 /** Cells next to one. @param {number} column @param {number} row */
 const beside = (column, row) => [[column, row + 1], [column - 1, row], [column + 1, row], [column, row - 1]];
 
-/** Heights of all cells, and the cell with the front door. @param {Kind} kind @param {number} columns @param {number} rows @param {() => number} random */
-function sketchShape(kind, columns, rows, random) {
+/** Heights of all cells, and the cell with the front door. @param {Kind} kind @param {number} columns @param {number} rows @param {() => number} random @param {number} corner see Lot */
+function sketchShape(kind, columns, rows, random, corner) {
   let stories = kind.stories[0] + Math.floor(random() * (kind.stories[1] - kind.stories[0] + 1));
   const at = (/** @type {number} */ column, /** @type {number} */ row) => row * columns + column;
   /** @param {number} ground @param {number} upper */
@@ -81,18 +85,21 @@ function sketchShape(kind, columns, rows, random) {
   const [ground, upper] = [pick(kind.ground, random), pick(kind.upper, random)];
   let heights = draw(ground, upper);
   // A family needs at least two rooms besides the hall, and the highest part has to reach the street.
+  // A store's stairs stand at one end of its front, and away from the corner of the street, so that everything else can be shop.
+  const isPlace = (/** @type {number} */ column) => !kind.store || (corner ? column === (corner > 0 ? 0 : columns - 1) : column === 0 || column === columns - 1);
   const fits = () => {
-    const front = heights.slice(at(0, rows - 1));
+    const front = heights.slice(at(0, rows - 1)).filter((_, column) => isPlace(column));
+    if (kind.store) return front.includes(Math.max(...heights)) && (stories === 1 || heights.reduce((sum, height) => sum + Math.max(0, height - 1), 0) - stories + 1 >= 2);
     const rooms = heights.reduce((sum, height) => sum + height, 0) - Math.max(...heights) - Number(kind.shop);
     return rooms >= 2 && front.includes(Math.max(...heights));
   };
   if (!fits()) {
-    stories = Math.max(2, stories);
+    if (!kind.store) stories = Math.max(2, stories);
     heights = draw(0, upper);
     if (!fits()) heights = draw(0, 0);
   }
   const most = Math.max(...heights);
-  const places = Array.from({ length: columns }, (_, column) => column).filter((column) => heights[at(column, rows - 1)] === most);
+  const places = Array.from({ length: columns }, (_, column) => column).filter((column) => heights[at(column, rows - 1)] === most && isPlace(column));
   const hall = { column: pick(places, random), row: rows - 1 };
   // What cannot be reached from the stairs on some floor ends below it.
   for (let floor = 1; floor < most; floor++) {
@@ -111,12 +118,14 @@ function sketchShape(kind, columns, rows, random) {
 
 /** Which purposes come first, by how many rooms there are besides halls and the shop. Everything after the fourth is a bonus. @type {RoomType[]} */
 const WANTED = ['kitchen', 'bedroom', 'living', 'dining', 'children', 'bath', 'study', 'bedroom', 'storage', 'living', 'children', 'study', 'storage', 'bedroom', 'bath', 'living', 'study'];
+/** The same for one floor of an apartment house. @type {RoomType[]} */
+const WANTED_IN_FLAT = ['kitchen', 'bedroom', 'living', 'bath', 'children', 'dining', 'study', 'bedroom', 'storage', 'living', 'storage'];
 
-/** How well a room suits a purpose. @param {RoomType} type @param {Room} room @param {Room[]} rooms */
-function rate(type, room, rooms) {
-  const [isDown, isBack, isLeaf] = [Number(room.floor === 0), Number(room.row === 0), Number(room.children === 0)];
+/** How well a room suits a purpose. @param {RoomType} type @param {Room} room @param {Room[]} rooms @param {number} first the lowest floor of the home */
+function rate(type, room, rooms, first) {
+  const [isDown, isBack, isLeaf] = [Number(room.floor === first), Number(room.row === 0), Number(room.children === 0)];
   const parent = rooms[room.parent]?.type;
-  const isFirst = Number(parent === 'hall');
+  const isFirst = Number(parent === 'hall' || (first > 0 && parent === 'landing'));
   if (type === 'kitchen') return isDown * 20 + isBack * 3 + isLeaf;
   if (type === 'dining') return isDown * 8 + Number(parent === 'kitchen' || rooms.some((other) => other.parent === room.number && other.type === 'kitchen')) * 5 + (1 - isLeaf) * 2;
   if (type === 'living') return isDown * 5 + isFirst * 3 + (1 - isLeaf) * 3;
@@ -131,14 +140,30 @@ function shareOutRooms(rooms, kind) {
     const shop = rooms.filter(({ floor, row, column, type }) => floor === 0 && row === hall.row && column !== hall.column && type === 'storage').sort((a, b) => Math.abs(a.column - hall.column) - Math.abs(b.column - hall.column))[0];
     if (shop) shop.type = 'shop';
   }
-  const left = rooms.filter(({ type }) => type === 'storage');
-  const wanted = WANTED.slice(0, left.length);
-  for (const type of wanted) {
-    const best = left.reduce((found, room) => (rate(type, room, rooms) > rate(type, found, rooms) ? room : found));
-    best.type = type;
-    left.splice(left.indexOf(best), 1);
-  }
-  if (!wanted.includes('dining')) for (const room of rooms) room.hasDining = room.type === 'kitchen';
+  if (kind.store) shareOutStore(rooms, STORES[kind.store - 1]);
+  /** One home. @param {Room[]} left its rooms @param {RoomType[]} list @param {number} first */
+  const furnish = (left, list, first) => {
+    const own = left.slice();
+    const wanted = list.slice(0, left.length);
+    for (const type of wanted) {
+      const best = left.reduce((found, room) => (rate(type, room, rooms, first) > rate(type, found, rooms, first) ? room : found));
+      best.type = type;
+      left.splice(left.indexOf(best), 1);
+    }
+    if (!wanted.includes('dining')) for (const room of own) room.hasDining = room.type === 'kitchen';
+  };
+  const free = rooms.filter(({ type }) => type === 'storage');
+  if (kind.flats) for (let floor = 0; floor <= rooms[rooms.length - 1].floor; floor++) furnish(free.filter((room) => room.floor === floor), WANTED_IN_FLAT, floor);
+  else furnish(free, WANTED, kind.store ? 1 : 0);
+}
+
+/** The ground floor of a store: one big room of several parts, and a small one for the stock if there is enough space. @param {Room[]} rooms @param {import('./names.js').Store} store */
+function shareOutStore(rooms, store) {
+  const [hall, ...parts] = rooms.filter(({ floor }) => floor === 0);
+  for (const room of parts) Object.assign(room, { type: 'store', goods: store });
+  parts[0].isTill = true; // right beside the hall, and at the front
+  const back = parts.filter(({ row, children, number }) => row < hall.row && !children && number !== parts[0].number);
+  if (parts.length > 2 && back.length) (back.find(({ column }) => column === hall.column) ?? back[0]).type = 'stock';
 }
 
 // ============================================================================
@@ -154,7 +179,7 @@ function spaceLines(from, to, count, last, random) {
 }
 
 /** @param {Lot} lot @param {Kind} kind @returns {Plan} */
-export function planHouse({ width, depth, seed }, kind) {
+export function planHouse({ width, depth, seed, corner = 0 }, kind) {
   const random = createRandom(seed);
   const { wall: thick, inner, storey, slab, stairs: { long, wide } } = HOUSE;
   const half = width / 2 - HOUSE.margin;
@@ -165,7 +190,8 @@ export function planHouse({ width, depth, seed }, kind) {
   const rows = clamp(Math.floor(deep / HOUSE.room), 2, 3);
   const xs = spaceLines(-half, half, columns, 0, random);
   const zs = spaceLines(back, front, rows, HOUSE.hallDeep, random);
-  const { heights, hall, stories } = sketchShape(kind, columns, rows, random);
+  const { heights, hall, stories } = sketchShape(kind, columns, rows, random, corner);
+  const store = kind.store ? STORES[kind.store - 1] : null;
   const heightAt = (/** @type {number} */ column, /** @type {number} */ row) => (column < 0 || row < 0 || column >= columns || row >= rows ? 0 : heights[row * columns + column]);
 
   // --- Rooms. The hall is number 0, and every parent comes before its children ---
@@ -179,12 +205,14 @@ export function planHouse({ width, depth, seed }, kind) {
       const key = `${column},${row},${floor}`;
       if (numbers.has(key)) continue;
       const isHall = column === hall.column && row === hall.row;
+      // Stores and apartments have only one way in from the hall.
+      if (parent >= 0 && !isHall && (kind.flats || (store && !floor)) && rooms[parent].children && (rooms[parent].type === 'hall' || rooms[parent].type === 'landing')) continue;
       const edge = (/** @type {number} */ nextColumn, /** @type {number} */ nextRow) => (heightAt(nextColumn, nextRow) > floor ? inner / 2 : thick);
       const number = rooms.length;
       numbers.set(key, number);
       if (!isHall) rooms[parent].children++;
       rooms.push({
-        number, column, row, floor, parent, children: 0, type: isHall ? (floor ? 'landing' : 'hall') : 'storage', hasDining: false, base: levelOf(floor), top: levelOf(floor) + storey, faces: [], kept: [], ways: [],
+        number, column, row, floor, parent, children: 0, type: isHall ? (floor ? 'landing' : 'hall') : 'storage', goods: null, isTill: false, hasDining: false, base: levelOf(floor), top: levelOf(floor) + storey, faces: [], kept: [], ways: [],
         area: { x0: xs[column] + edge(column - 1, row), x1: xs[column + 1] - edge(column + 1, row), z0: zs[row] + edge(column, row - 1), z1: zs[row + 1] - edge(column, row + 1) },
       });
       for (const [nextColumn, nextRow] of beside(column, row)) if (heightAt(nextColumn, nextRow) > floor) queue.push({ column: nextColumn, row: nextRow, parent: number });
@@ -237,16 +265,48 @@ export function planHouse({ width, depth, seed }, kind) {
   };
   // The ways between the rooms.
   for (const room of rooms) {
-    if (room.parent < 0 || isHallCell(room.number)) continue;
+    if (room.parent < 0 || isHallCell(room.number) || (room.type === 'store' && rooms[room.parent].type === 'store')) continue;
     const wall = /** @type {PlanWall} */ (walls.find(({ inner: a, outer: b }) => (a === room.number && b === room.parent) || (b === room.number && a === room.parent)));
     const [mine, other] = [freePart(wall, room.number), freePart(wall, room.parent)];
     const [from, to] = [Math.max(mine.from, other.from), Math.min(mine.to, other.to)];
     const spare = Math.max(0, (to - from - HOUSE.passage[0]) / 2 - 0.12);
-    put(wall, (from + to) / 2 + (random() * 2 - 1) * spare, HOUSE.passage[0], 0, HOUSE.passage[1], 'passage');
+    // A home in an apartment house has its own front door.
+    const isDoor = kind.flats && isHallCell(room.parent);
+    put(wall, (from + to) / 2 + (random() * 2 - 1) * spare, HOUSE.passage[0], 0, HOUSE.passage[1], isDoor ? 'door' : 'passage');
   }
+  // The parts of a store are open to each other.
+  for (const wall of walls) if (wall.outer !== OUTSIDE && rooms[wall.inner].type === 'store' && rooms[wall.outer].type === 'store') put(wall, (wall.from + wall.to) / 2, wall.to - wall.from - 1, 0, HOUSE.arch, 'arch');
   // The front door, beside the stairs and never in front of them.
   const facade = /** @type {PlanWall} */ (walls.find(({ inner: a, side, floor }) => a === 0 && side === 'front' && floor === 0));
   const door = put(facade, clamp((freeSide.from + freeSide.to) / 2, area.x0 + 0.75, area.x1 - 0.75), HOUSE.door[0], 0, HOUSE.door[1], 'door');
+
+  // --- The front of a store: a door of its own, and big windows, also around the corner ---
+  for (const wall of walls) {
+    if (!store || wall.outer !== OUTSIDE || rooms[wall.inner].type !== 'store') continue;
+    const { from, to } = freePart(wall, wall.inner);
+    if (wall.side === 'front' && rooms[wall.inner].isTill) {
+      const side = random() < 0.5 ? 1 : -1;
+      const wide = HOUSE.storeDoor[0];
+      const at = side > 0 ? to - wide / 2 - 0.4 : from + wide / 2 + 0.4;
+      put(wall, at, wide, 0, HOUSE.storeDoor[1], 'door');
+      const [a, b] = side > 0 ? [from + 0.3, at - wide / 2 - 0.4] : [at + wide / 2 + 0.4, to - 0.3];
+      put(wall, (a + b) / 2, b - a, HOUSE.shopWindow[0], HOUSE.shopWindow[1], 'shop');
+    } else if (wall.side === 'front' || (corner && wall.side === (corner > 0 ? 'right' : 'left'))) put(wall, (from + to) / 2, to - from - 0.9, HOUSE.shopWindow[0], HOUSE.shopWindow[1], 'shop');
+  }
+
+  // --- Balconies of an apartment house, one above the other ---
+  /** @type {Balcony[]} */
+  const balconies = [];
+  if (kind.flats) for (let column = 0; column < columns; column++) {
+    if (column === hall.column || random() > HOUSE.balcony.chance) continue;
+    for (const wall of walls) {
+      if (wall.side !== 'front' || !wall.floor || rooms[wall.inner].column !== column || rooms[wall.inner].row !== hall.row) continue;
+      const { from, to } = freePart(wall, wall.inner);
+      const [middle, half] = [(from + to) / 2, Math.min(HOUSE.balcony.wide, to - from - 0.3) / 2];
+      put(wall, middle, HOUSE.terraceDoor[0], 0, HOUSE.terraceDoor[1], 'door');
+      balconies.push({ wall, from: middle - half, to: middle + half, y: wall.low });
+    }
+  }
 
   // --- Terraces: every roof is one. The highest is reached by the stairs, the others by a door from a room beside them ---
   /** @type {Terrace[]} */
@@ -286,6 +346,7 @@ export function planHouse({ width, depth, seed }, kind) {
       put(wall, (from + to) / 2, Math.min(3, to - from - 0.9), HOUSE.shopWindow[0], HOUSE.shopWindow[1], 'shop');
       continue;
     }
+    if (room.type === 'store' || room.type === 'stock') continue; // its walls are full of shelves
     if (isHallCell(wall.inner) && to - from < 2) continue;
     if (wall.side !== 'front' && random() > HOUSE.sideWindows) continue;
     const isBath = room.type === 'bath';
@@ -308,12 +369,13 @@ export function planHouse({ width, depth, seed }, kind) {
         Math.min(Math.abs(other.at - at), Math.abs(other.at - other.sign * other.thick - at)) < 1e-6));
       room.faces.push({ along, at, sign, from, to, openings: wall.openings, isOutside: wall.outer === OUTSIDE });
       for (const { from: a, to: b, kind: sort } of wall.openings) {
-        if (sort !== 'door' && sort !== 'passage') continue;
-        // Room for a door to swing, and a spot that people walk through.
-        const reach = sort === 'door' ? HOUSE.door[0] + 0.1 : 0.8;
-        const [low, high] = [Math.min(at, at + sign * reach), Math.max(at, at + sign * reach)];
-        room.kept.push(along === 'x' ? { x0: a - 0.08, x1: b + 0.08, z0: low, z1: high } : { x0: low, x1: high, z0: a - 0.08, z1: b + 0.08 });
+        if (sort !== 'door' && sort !== 'passage' && sort !== 'arch') continue;
+        // Room for a door to swing, and a spot that people walk through. Under an arch only its middle has to stay free.
+        const reach = sort === 'door' ? b - a + 0.1 : 0.8;
         const middle = (a + b) / 2;
+        const half = sort === 'arch' ? 0.7 : (b - a) / 2 + 0.08;
+        const [low, high] = [Math.min(at, at + sign * reach), Math.max(at, at + sign * reach)];
+        room.kept.push(along === 'x' ? { x0: middle - half, x1: middle + half, z0: low, z1: high } : { x0: low, x1: high, z0: middle - half, z1: middle + half });
         room.ways.push(along === 'x' ? { x: middle, z: at + sign * 0.45 } : { x: at + sign * 0.45, z: middle });
       }
     };
@@ -326,7 +388,7 @@ export function planHouse({ width, depth, seed }, kind) {
     room.kept.push({ ...zone, z1: Math.min(z1, zone.z1 + 0.95) });
     room.ways.push({ x: (zone.x0 + stairs.middle) / 2, z: zone.z1 + 0.45 }, { x: (zone.x1 + stairs.middle) / 2, z: zone.z1 + 0.45 });
   }
-  return { random, kind, front, back, half, xs, zs, columns, rows, stories, heights, hall, ground: HOUSE.ground, rooms, walls, stairs, terraces, door };
+  return { random, kind, front, back, half, xs, zs, columns, rows, stories, heights, hall, ground: HOUSE.ground, rooms, walls, stairs, terraces, door, store, balconies };
 }
 
 /** Joins cells of equal height into as few boxes as possible. @param {Plan} plan @returns {{ rect: Rect, height: number }[]} the biggest first */

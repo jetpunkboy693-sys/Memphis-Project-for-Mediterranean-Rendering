@@ -2,12 +2,15 @@
 // rooms.js furnishes it, and yards.js adds its garden and what stands on its terraces.
 // Each house has three levels: from nearby with all its rooms, from the street with flat windows, and from far away as plain shapes. Each is only built when it is needed.
 import { addWall, createPile, cutHole, onFace, PART, pick, PATTERN, shade } from './blocks.js';
-import { HOUSE, INTERIOR, YARD } from './config.js';
+import { CITY, HOUSE, INTERIOR, YARD } from './config.js';
 import { OUTSIDE } from './culling.js';
+import { addFlowers } from './furniture.js';
 import { EGYPTIAN } from './egyptian.js';
 import { joinCells, levelOf, planHouse } from './housePlan.js';
+import { STORES } from './names.js';
 import { furnishRooms } from './rooms.js';
 import { createRandom, lerp } from './shorthands.js';
+import { dressStore, STORE_FLOORS } from './stores.js';
 import { addYard, furnishTerraces } from './yards.js';
 
 /** @typedef {import('./blocks.js').Block} Block */
@@ -21,6 +24,22 @@ import { addYard, furnishTerraces } from './yards.js';
 /** The styles that buildings can have. The order is the number in buildings.bin: only ever add to the end. @type {import('./egyptian.js').Style[]} */
 export const STYLES = [EGYPTIAN];
 
+/** Which kind of building stands on a plot: mostly homes, here and there a store, an apartment house, or the house of a craftsman. @param {import('./buildingDecompresser.js').Catalog} catalog @param {import('./cityLayout.js').Lot} lot */
+export function pickKind({ kinds }, lot) {
+  const random = createRandom(lot.seed ^ 0x1234);
+  const corner = STORES.indexOf('corner') + 1;
+  /** One of some kinds, by their weight. @param {(kind: import('./buildingDecompresser.js').Kind) => boolean} fits */
+  const draw = (fits) => pick(kinds.flatMap((kind) => (fits(kind) ? Array.from({ length: kind.weight }, () => kind) : [])), random);
+  const { mix } = CITY;
+  const chance = random();
+  // A corner store stands at a corner and nowhere else.
+  if (lot.corner && chance < mix.corner) return random() < 0.6 ? draw(({ store }) => store === corner) : draw(({ store }) => store > 0 && store !== corner);
+  if (!lot.corner && chance < mix.store) return draw(({ store }) => store > 0 && store !== corner);
+  if (!lot.corner && chance < mix.store + mix.flats && lot.cells[0] > 3) return draw(({ flats }) => flats);
+  if (chance > 1 - mix.craft && lot.cells[1] > 3) return draw(({ craft }) => craft > 0);
+  return draw(({ store, flats, craft }) => !store && !flats && !craft);
+}
+
 /** How different two colours look: 0 = the same. @param {number[]} a @param {number[]} b */
 export const colorGap = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
@@ -28,7 +47,7 @@ export const colorGap = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[
 function mixColors(kind, random) {
   const [light, warm] = [lerp(1 - YARD.tint, 1 + YARD.tint, random()), (random() - 0.5) * YARD.tint * 2];
   const paint = (/** @type {number[]} */ [red, green, blue]) => shade([red * (1 + warm), green, blue * (1 - warm)], light);
-  const own = random() < YARD.repainted ? pick(YARD.paints, random) : null;
+  const own = random() < YARD.repainted && !kind.store ? pick(YARD.paints, random) : null;
   return { wall: paint(kind.wall), band: paint(kind.band), trim: kind.trim, shutter: own ?? kind.shutter, door: own ? shade(own, 0.88) : kind.door, blue: kind.stripes, gold: HOUSE.gold };
 }
 
@@ -64,7 +83,7 @@ export function buildHouse(lot, kind) {
   // Each floor of the house has its own, and bathrooms and kitchens always have tiles.
   const floors = Array.from({ length: stories }, () => pick(fits, random));
   const wet = fits.find(({ pattern }) => pattern === 'tiles') ?? fits[0];
-  const floorOf = (/** @type {import('./housePlan.js').Room} */ { type, floor }) => (type === 'kitchen' || type === 'bath' ? wet : floors[floor]);
+  const floorOf = (/** @type {import('./housePlan.js').Room} */ { type, floor, goods }) => (goods && STORE_FLOORS[goods]) || (type === 'kitchen' || type === 'bath' || goods ? wet : floors[floor]);
   const bodies = joinCells(plan).map(({ rect, height }) => ({ ...rect, y0: 0, y1: levelOf(height) }));
   const edges = findEdges(plan);
   const top = levelOf(stories);
@@ -112,6 +131,8 @@ export function buildHouse(lot, kind) {
     }
     pile.part = PART.outside;
     style.dress(pile, plan, colors, level, chance);
+    dressStore(pile, plan, level, createRandom(lot.seed ^ 0x77777));
+    for (const balcony of plan.balconies) addBalcony(pile, balcony, colors, level, chance);
     addYard(pile, lot, plan, level, createRandom(lot.seed ^ 0x2468a));
     furnishTerraces(pile, plan, level, createRandom(lot.seed ^ 0x33333));
     if (!level) furnishRooms(pile, plan, createRandom(lot.seed ^ 0x71717));
@@ -124,10 +145,25 @@ export function buildHouse(lot, kind) {
     surfaces.push({ x0: xs[column], x1: xs[column + 1], z0: zs[row], z1: zs[row + 1], y, slopeZ: 0, hole: level === stories && column === hall.column && row === hall.row ? stairs.zone : null });
   }
   for (let floor = 0; floor < stories; floor++) surfaces.push(...climbStairs(plan, floor));
+  for (const { wall, from, to, y } of plan.balconies) surfaces.push({ x0: from, x1: to, z0: wall.at, z1: wall.at + HOUSE.balcony.deep, y, slopeZ: 0, hole: null });
 
   return { plan, colors, kind, top, bodies, surfaces, portals: findPortals(plan), floors, build };
 }
 /** @typedef {ReturnType<typeof buildHouse>} House */
+
+/** A slab with a rail of reeds or a wall, and plants on it. @param {Pile} pile @param {import('./housePlan.js').Balcony} balcony @param {import('./egyptian.js').Colors} colors @param {number} detail @param {() => number} random */
+function addBalcony(pile, { wall, from, to, y }, { wall: color, trim, shutter, blue }, detail, random) {
+  const { deep } = HOUSE.balcony;
+  const add = (/** @type {number} */ a, /** @type {number} */ b, /** @type {number} */ low, /** @type {number} */ high, /** @type {number} */ near, /** @type {number} */ far, /** @type {number[]} */ own, pattern = PATTERN.plain, solid = false) => pile.add(onFace(wall, a, b, y + low, y + high, near, far), own, pattern, { solid });
+  add(from, to, -0.2, 0, 0, deep, shade(color, 0.96), PATTERN.wall);
+  add(from, to, -0.14, -0.04, deep, deep + 0.03, blue, PATTERN.bands);
+  for (const at of [from + 0.3, to - 0.5]) add(at, at + 0.2, -0.5, -0.2, 0, deep * 0.55, trim);
+  const isWall = (wall.floor + Math.round(from * 3)) % 2 === 0;
+  for (const [a, b, near, far] of [[from, to, deep - 0.08, deep], [from, from + 0.08, 0, deep - 0.08], [to - 0.08, to, 0, deep - 0.08]]) add(a, b, 0, 0.95, near, far, isWall ? color : shutter, isWall ? PATTERN.wall : PATTERN.reed, true);
+  add(from - 0.03, to + 0.03, 0.95, 1.02, deep - 0.12, deep + 0.04, trim);
+  if (detail) return;
+  for (const at of [from + 0.28, to - 0.28]) if (random() < 0.7) addFlowers(pile, at, y, wall.at + deep - 0.3, 1.1, random);
+}
 
 // ============================================================================
 // STAIRS

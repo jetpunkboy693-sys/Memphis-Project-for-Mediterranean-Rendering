@@ -3,6 +3,7 @@
 // detail: 0 = from nearby, 1 = from further away, where small things are left out.
 import { createPile, onFace, overlaps, pick, PATTERN, shade } from './blocks.js';
 import { CITY, HOUSE, INTERIOR, YARD } from './config.js';
+import { CRAFTS } from './crafts.js';
 import { addFlowers, CROPS } from './furniture.js';
 import { createRandom, lerp } from './shorthands.js';
 
@@ -58,7 +59,7 @@ function addPergola(pile, { x0, x1, z0, z1 }, random) {
 
 /** The ground around a house: its yard at the back, and a court wherever a corner of the house is left out.
  * @param {Pile} pile @param {import('./cityLayout.js').Lot} lot @param {Plan} plan @param {number} detail @param {Random} random */
-export function addYard(pile, { width, depth, reach = 0 }, { back, front, half, xs, zs, columns, rows, heights }, detail, random) {
+export function addYard(pile, { width, depth, reach = 0, dock = 0 }, { back, front, half, xs, zs, columns, rows, heights, kind }, detail, random) {
   pile.add([-width / 2, width / 2, 0, BASE, -depth / 2, front], YARD.earth, PATTERN.earth);
   pile.add([-width / 2, width / 2, 0, BASE, front, depth / 2], CITY.sandstone, PATTERN.paving);
   // Just below the sidewalk, which covers its end wherever the street comes nearer.
@@ -67,7 +68,8 @@ export function addYard(pile, { width, depth, reach = 0 }, { back, front, half, 
   // --- Behind the house: a bed along the far edge, and always a way past it ---
   const room = back + depth / 2;
   const deep = Math.min(YARD.bed.deep, room - 1);
-  if (deep > 0.5) {
+  if (kind.craft) Object.values(CRAFTS)[kind.craft - 1]({ pile, yard: { x0: -width / 2 + 0.3, x1: width / 2 - 0.3, z0: -depth / 2 + 0.1, z1: back }, base: BASE, dock, detail, random });
+  else if (deep > 0.5) {
     const long = Math.min(lerp(YARD.bed.long[0], YARD.bed.long[1], random()), half * 2 - 1.4);
     const middle = (random() - 0.5) * (half * 2 - long - 1);
     addBed(pile, { x0: middle - long / 2, x1: middle + long / 2, z0: -depth / 2 + 0.1, z1: -depth / 2 + 0.1 + deep }, detail, random);

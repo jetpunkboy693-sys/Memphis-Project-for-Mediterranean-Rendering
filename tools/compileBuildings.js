@@ -4,8 +4,10 @@ import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { createNumberCoder } from '../script/bitPacker.js';
 import { BUILDINGS_MAGIC, codeCatalog } from '../script/buildingDecompresser.js';
 import { STYLES } from '../script/buildings.js';
+import { CRAFTS } from '../script/crafts.js';
 import { MERLONS } from '../script/egyptian.js';
 import { GROUND_SHAPES, UPPER_SHAPES } from '../script/housePlan.js';
+import { STORES } from '../script/names.js';
 
 export const buildingDir = new URL('../assets/buildings/', import.meta.url);
 
@@ -17,9 +19,9 @@ function numberOf(names, name, owner) {
 }
 
 /** @param {any} source @param {string} style @returns {import('../script/buildingDecompresser.js').Kind} */
-function readKind({ name, weight, ground, upper, merlon, shop = false, beams = false, columns = false, ...rest }, style) {
+function readKind({ name, weight, ground, upper, merlon, shop = false, beams = false, columns = false, flats = false, store, craft, ...rest }, style) {
   return {
-    ...rest, weight, shop, beams, columns, style: numberOf(STYLES.map((other) => other.name), style, name), merlon: numberOf(MERLONS, merlon, name),
+    ...rest, weight, shop, beams, columns, flats, store: store ? numberOf([...STORES], store, name) + 1 : 0, craft: craft ? numberOf(Object.keys(CRAFTS), craft, name) + 1 : 0, style: numberOf(STYLES.map((other) => other.name), style, name), merlon: numberOf(MERLONS, merlon, name),
     ground: ground.map((/** @type {string} */ shape) => numberOf(GROUND_SHAPES.map((other) => other.name), shape, name)),
     upper: upper.map((/** @type {string} */ shape) => numberOf(UPPER_SHAPES.map((other) => other.name), shape, name)),
   };

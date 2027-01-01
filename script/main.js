@@ -5,6 +5,7 @@ import modelUrl from '../assets/models/player.model?url';
 import citiesUrl from '../assets/cities/cities.bin?url';
 import plantsUrl from '../assets/plants/plants.bin?url';
 import terrainUrl from '../assets/terrain/terrain.bin?url';
+import { createArcade } from './arcadeGames.js';
 import { createAtmosphere } from './atmosphere.js';
 import { HEAT, PLACES, PROMPT, VIEW } from './config.js';
 import { createCities } from './cities.js';
@@ -43,9 +44,11 @@ async function startGame() {
   const canvas = /** @type {HTMLCanvasElement} */ (document.querySelector('#game'));
   const crt = createCrt(canvas);
   const prompt = createPrompt(canvas);
+  const arcade = createArcade(canvas);
   const renderer = createRenderer(canvas, camera, () => {
     crt.fit();
     prompt.fit();
+    arcade.fit();
   });
   const heat = createHeat(renderer);
   const origin = createWorldOrigin();
@@ -60,9 +63,13 @@ async function startGame() {
   const particles = createParticles(scene, origin);
   /** The door the player could open or shut now. Only on foot: in the air, E means up. */
   const findDoor = () => (player.walking || player.physics ? cities.findDoor(player.position, player.yaw) : null);
+  /** The arcade machine in front of them, by its number, or -1. */
+  const findMachine = () => (player.walking || player.physics ? cities.findMachine(player.position, player.yaw) : -1);
   addEventListener('keydown', (event) => {
-    const door = event.code === 'KeyE' && !event.repeat ? findDoor() : null;
+    if (event.code !== 'KeyE' || event.repeat || arcade.isOpen()) return;
+    const [door, machine] = [findDoor(), findMachine()];
     if (door) cities.useDoor(door);
+    else if (machine >= 0) arcade.open(machine);
   });
   const surroundings = createSurroundings(player, chunkManager);
   const sounds = createSounds();
@@ -74,6 +81,8 @@ async function startGame() {
   renderer.setAnimationLoop((time) => {
     const seconds = Math.max(0, Math.min((time - lastTime) / 1000, MAX_FRAME_TIME));
     lastTime = time;
+    player.isBusy = arcade.isOpen();
+    arcade.update(seconds);
     player.update(seconds);
     origin.follow(player.position);
     playerCamera.update(seconds);
@@ -85,7 +94,7 @@ async function startGame() {
     groundCover.update(camera.position, wedge);
     plants.update(camera.position, wedge);
     const seesOutside = cities.update(camera, player.position, seconds);
-    prompt.show(findDoor() ? PROMPT.door : '');
+    prompt.show(arcade.isOpen() ? '' : findDoor() ? PROMPT.door : findMachine() >= 0 ? PROMPT.game : '');
     setCasters([playerCamera.getCasters()], plants.getCasters());
     atmosphere.update(origin.toWorld(player.position), camera.position, seconds);
     const { hearing, water } = surroundings.update(seconds);
@@ -118,7 +127,7 @@ async function startGame() {
   async function startDebugging() {
     const { createDebugPanel } = await import('./debugPanel.js');
     const { floodRise } = await import('./renderer.js');
-    Object.assign(window, { memphis: { CULLING, windTime, floodRise, scene, camera, player, playerCamera, origin, chunkManager, renderer, groundCover, plants, cities, particles, atmosphere, surroundings } }); // for browser tests
+    Object.assign(window, { memphis: { CULLING, windTime, floodRise, scene, camera, player, playerCamera, origin, chunkManager, arcade, renderer, groundCover, plants, cities, particles, atmosphere, surroundings } }); // for browser tests
     return createDebugPanel({ scene, renderer, atmosphere, chunkManager, origin, player, playerCamera, terrainFile: new Uint8Array(terrainFile) });
   }
 }
