@@ -306,6 +306,7 @@ export const CITY = {
   shoulder: 6, // the land stays level for this far around it, and then turns back into itself over `blend` metres
   blend: 55,
   depthPull: 0.003, // the same as for shapes: keeps distant ground from poking through
+  doorOpens: [1.9, 3.1], // metres from a door at which it stands open, and at which it is shut
   roomsUntil: 34, // houses this near have rooms; up to detailUntil they have windows; further off they are plain shapes
   detailUntil: 260,
   asphalt: [50, 48, 50], sandstone: [232, 200, 132], kerbColor: [206, 142, 78], lineColor: [214, 178, 96], planterColor: [218, 150, 80], soil: [122, 92, 62],
@@ -315,35 +316,54 @@ export const CITY = {
 };
 
 // Houses. Every kind is a list of attributes; buildings.js makes the walls, windows and rooms from them. The number in cities.bin follows from the order: only ever add to the end.
-// wide, deep: share of the plot. wall, band, trim: colours 0-255. bandHeight: of the toothed band around the top. parapet: how far it reaches over the roof. stripe: a dashed line under it.
+// wide, deep: share of the plot. wall, band, trim, shutter, door: colours 0-255. The roof is an open terrace: band is the colour of its floor, and of the toothed cloth that hangs over its edge,
+// bandHeight metres long. parapet: height of the low wall around it. stripe: a dashed line under it.
 // tall: share of these houses that have a second story. plinth: a dark foot and corners. shop: a wide window with goods. window: width, sill and top. spacing: metres between windows.
-/** @typedef {{ name: string, wide: number[], deep: number[], wall: number[], band: number[], trim: number[], bandHeight: number, parapet: number, tall: number, stripe?: number[], plinth?: boolean, shop?: boolean,
+/** @typedef {{ name: string, wide: number[], deep: number[], wall: number[], band: number[], trim: number[], bandHeight: number, parapet: number, shutter: number[], door: number[], tall: number, stripe?: number[], plinth?: boolean, shop?: boolean,
  *   window: number[], spacing: number }} Building */
 /** @type {Building[]} */
 export const BUILDINGS = [
   // The two houses in cairostreets.png come first.
-  { name: 'shop', wide: [0.8, 0.9], deep: [0.72, 0.8], wall: [226, 178, 104], band: [222, 150, 88], trim: [158, 84, 40], bandHeight: 1.5, parapet: 0.8, tall: 0.35, plinth: true, shop: true, window: [1, 1, 2.2], spacing: 3 },
-  { name: 'white house', wide: [0.74, 0.88], deep: [0.68, 0.78], wall: [236, 218, 194], band: [230, 200, 112], trim: [200, 178, 152], bandHeight: 1.4, parapet: 0.8, tall: 0.55, stripe: [104, 104, 156], window: [0.9, 0.9, 2.2], spacing: 2.6 },
-  { name: 'mud house', wide: [0.6, 0.76], deep: [0.6, 0.72], wall: [202, 160, 112], band: [184, 138, 92], trim: [134, 96, 62], bandHeight: 0.8, parapet: 0.45, tall: 0.15, window: [0.7, 1.2, 2.1], spacing: 3.4 },
-  { name: 'rose house', wide: [0.7, 0.84], deep: [0.66, 0.76], wall: [222, 172, 136], band: [240, 214, 170], trim: [168, 104, 78], bandHeight: 1.2, parapet: 0.7, tall: 0.6, stripe: [176, 92, 62], window: [0.85, 0.9, 2.3], spacing: 2.4 },
-  { name: 'sand store', wide: [0.82, 0.92], deep: [0.7, 0.8], wall: [218, 194, 148], band: [196, 122, 74], trim: [120, 86, 58], bandHeight: 1.3, parapet: 0.6, tall: 0.25, plinth: true, shop: true, window: [1.1, 1, 2.2], spacing: 3.2 },
+  { name: 'shop', wide: [0.8, 0.9], deep: [0.72, 0.8], wall: [226, 178, 104], band: [222, 150, 88], trim: [158, 84, 40], bandHeight: 0.72, parapet: 0.4, shutter: [122, 66, 36], door: [138, 78, 42], tall: 0.35, plinth: true, shop: true, window: [1, 1, 2.2], spacing: 3 },
+  { name: 'white house', wide: [0.74, 0.88], deep: [0.68, 0.78], wall: [236, 218, 194], band: [230, 200, 112], trim: [200, 178, 152], bandHeight: 0.7, parapet: 0.4, shutter: [92, 112, 158], door: [84, 102, 148], tall: 0.55, stripe: [104, 104, 156], window: [0.9, 0.9, 2.2], spacing: 2.6 },
+  { name: 'mud house', wide: [0.6, 0.76], deep: [0.6, 0.72], wall: [202, 160, 112], band: [184, 138, 92], trim: [134, 96, 62], bandHeight: 0.6, parapet: 0.35, shutter: [112, 80, 54], door: [122, 86, 56], tall: 0.15, window: [0.7, 1.2, 2.1], spacing: 3.4 },
+  { name: 'rose house', wide: [0.7, 0.84], deep: [0.66, 0.76], wall: [222, 172, 136], band: [240, 214, 170], trim: [168, 104, 78], bandHeight: 0.68, parapet: 0.4, shutter: [92, 132, 118], door: [150, 74, 58], tall: 0.6, stripe: [176, 92, 62], window: [0.85, 0.9, 2.3], spacing: 2.4 },
+  { name: 'sand store', wide: [0.82, 0.92], deep: [0.7, 0.8], wall: [218, 194, 148], band: [196, 122, 74], trim: [120, 86, 58], bandHeight: 0.7, parapet: 0.4, shutter: [98, 124, 96], door: [104, 76, 52], tall: 0.25, plinth: true, shop: true, window: [1.1, 1, 2.2], spacing: 3.2 },
 ];
 export const HOUSE = {
   wall: 0.28, storey: 3.2, roof: 0.22, yard: 0.9, kerb: CITY.kerb, door: [1.25, 2.35], frame: 0.11, // metres
   stairs: { long: 4.7, wide: 1.2, steps: 15, headroom: 2.05, rail: 0.9 },
-  floorColor: [206, 172, 122], dark: [44, 34, 28], wood: [150, 104, 62],
+  dark: [44, 34, 28], glass: [170, 204, 214], wood: [150, 104, 62],
   goods: [[232, 170, 60], [196, 72, 48], [128, 148, 74], [236, 206, 120], [150, 60, 66]],
 };
-// Rooms. spots: where furniture can stand: a wall, seen from inside, and how far along it, 0-1. filled: how many of them are used.
+// Rooms. required: what every house must have: how many, and where it goes if there is room: the front or back of the ground floor, upstairs, or spread over all rooms.
+// To add something, give it a line here and a function in REQUIRED (rooms.js). spots: where cabinets can stand after that: a wall, seen from inside, and how far along it, 0-1. filled: how many of them are used.
 export const INTERIOR = {
+  required: [
+    { name: 'dining', count: [1, 1], likes: 'front' }, // a carpet or a table to eat at
+    { name: 'kitchen', count: [1, 1], likes: 'back' },
+    { name: 'mattress', count: [2, 3], likes: 'upstairs' },
+    { name: 'flowers', count: [2, 2], likes: 'any' },
+  ],
+  // A floor is only used where its colour lies at least floorGap away from that of the walls.
+  floors: [
+    { color: [166, 92, 62], pattern: /** @type {const} */ ('tiles') }, { color: [122, 82, 54], pattern: /** @type {const} */ ('wood') }, { color: [122, 134, 140], pattern: /** @type {const} */ ('tiles') },
+    { color: [150, 104, 68], pattern: /** @type {const} */ ('wood') }, { color: [226, 216, 196], pattern: /** @type {const} */ ('tiles') }, { color: [104, 124, 112], pattern: /** @type {const} */ ('tiles') },
+  ],
+  floorGap: 75,
   spots: [
     { wall: 'back', share: 0.18 }, { wall: 'back', share: 0.5 }, { wall: 'back', share: 0.82 }, { wall: 'left', share: 0.3 }, { wall: 'right', share: 0.3 },
     { wall: 'left', share: 0.72 }, { wall: 'right', share: 0.72 }, { wall: 'front', share: 0.2 }, { wall: 'front', share: 0.8 },
   ],
-  filled: 0.75,
+  filled: 0.5,
   woods: [[156, 108, 66], [128, 84, 52], [176, 132, 84]],
   jars: [[186, 104, 66], [214, 178, 128], [92, 116, 136], [150, 72, 52]],
-  lamp: [255, 214, 116],
+  cloths: [[168, 54, 48], [58, 92, 142], [196, 140, 58], [92, 118, 76], [134, 74, 110]],
+  linen: [228, 214, 184], stone: [196, 182, 158], water: [96, 148, 166], clay: [176, 116, 78], ember: [255, 132, 52], pot: [70, 62, 60],
+  leaf: [88, 128, 62], blossoms: [[222, 84, 92], [238, 190, 76], [176, 128, 206], [238, 232, 224]], pollen: [240, 206, 96],
+  lamp: [255, 206, 122],
+  // Lamps are off by day. power: how bright they make a room. fade: how quickly that gets less with distance. most: lamps that can shine at the same time, the nearest first.
+  light: { power: 1.5, fade: 0.07, most: 32 },
 };
 
 // Day and night. The sun rises in the east at 6 and sets in the west at 18; the moon stands opposite it.

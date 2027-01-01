@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { makeCharacter } from './characterMaker.js';
 import { PHYSICS } from './config.js';
-import { CASTER } from './light.js';
+import { CASTER, LAMP_CODE, lampUniforms } from './light.js';
 import { makeSolid } from './renderer.js';
 import { clamp, lerp, toLinear } from './shorthands.js';
 
@@ -179,11 +179,15 @@ const JUMP = { start: 0.1, end: 0.77, landed: 0.875, land: 0.13, blendIn: 26 };
 export function createPerson(model, look) {
   const matrices = new Float32Array(model.parents.length * 16);
   const material = makeSolid(new THREE.MeshLambertMaterial({ vertexColors: true }), 'model', {
-    uniforms: { bones: { value: matrices } },
+    uniforms: { bones: { value: matrices }, ...lampUniforms },
     vertex: {
-      common: `attribute float bone;\nuniform mat4 bones[${model.parents.length}];`,
+      common: `attribute float bone;\nuniform mat4 bones[${model.parents.length}];\nvarying vec3 vSpot;`,
       beginnormal_vertex: 'mat4 ownBone = bones[int(bone)];\nobjectNormal = mat3(ownBone) * objectNormal;',
-      begin_vertex: 'transformed = (ownBone * vec4(transformed, 1.0)).xyz;',
+      begin_vertex: 'transformed = (ownBone * vec4(transformed, 1.0)).xyz;\nvSpot = (modelMatrix * vec4(transformed, 1.0)).xyz;',
+    },
+    fragment: { // lamps light people too
+      common: `varying vec3 vSpot;\nuniform vec4 blockFrame;\nuniform vec2 blockTurn;\n${LAMP_CODE}`,
+      opaque_fragment: 'gl_FragColor.rgb += diffuseColor.rgb * lampLight(vSpot, inverseTransformDirection(normal, viewMatrix));',
     },
   });
   const mesh = new THREE.Mesh(new THREE.BufferGeometry(), material);

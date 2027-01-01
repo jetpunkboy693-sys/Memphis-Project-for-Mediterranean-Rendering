@@ -3,7 +3,7 @@
 // For reflections, against simple shapes: limbs, trunks and balls.
 // The shadows are drawn in small square blocks on the ground, so they fit the pixel look.
 import * as THREE from 'three';
-import { DAY, FOG, LIGHT, SHADOWS, SKY, SUN } from './config.js';
+import { DAY, FOG, INTERIOR, LIGHT, SHADOWS, SKY, SUN } from './config.js';
 import { clamp, lerp, smooth, toLinear } from './shorthands.js';
 
 const glsl = (/** @type {number} */ value) => value.toFixed(4);
@@ -24,6 +24,7 @@ const color = (/** @type {number[]} */ value) => new THREE.Color().setRGB(.../**
 export const lightUniforms = {
   SUN: { value: SUN_DIRECTION }, skyColor: { value: color(SKY.color) }, sunGlow: { value: color(SUN.glowColor) }, sunTint: { value: color(SUN.color) },
   shadowPower: { value: 1 }, // 0 = no shadows, 1 = as dark as they get
+  lampPower: { value: 0 }, // 0 = lamps are off, 1 = they shine in full
 };
 
 /** The light at an hour of the day. isDay: the sun is up, not the moon. place: direction of the one that is up. day, night: how much it is either, 0-1.
@@ -63,6 +64,7 @@ export function setHour(hour) {
   lightUniforms.sunTint.value.copy(color(light.disc));
   lightUniforms.sunGlow.value.copy(light.isDay ? color(SUN.glowColor) : color([84, 104, 150]));
   lightUniforms.shadowPower.value = light.shadowPower;
+  lightUniforms.lampPower.value = smooth(clamp(1 - light.day * 2.5, 0, 1)); // they come on at dusk
   return light;
 }
 
@@ -100,12 +102,17 @@ const areas = Array.from({ length: SHADOWS.groups }, () => new THREE.Vector4());
 const ends = new Int32Array(SHADOWS.groups);
 /** Place, turn, size and shape of every plant that casts a shadow now; see setShadowPlants. */
 const plantSpots = new THREE.DataTexture(new Float32Array(SHADOWS.plants * 8), SHADOWS.plants * 2, 1, THREE.RGBAFormat, THREE.FloatType);
+/** Lamps of the houses nearby, and the one city whose houses and lamps count. */
+export const lampUniforms = {
+  lampPower: lightUniforms.lampPower, blockFrame: { value: new THREE.Vector4() }, blockTurn: { value: new THREE.Vector2(1, 0) }, lampCount: { value: 0 },
+  lampSpots: { value: Array.from({ length: INTERIOR.light.most }, () => new THREE.Vector4()) }, lampRooms: { value: Array.from({ length: INTERIOR.light.most }, () => new THREE.Vector4()) },
+};
 /** All materials share these. Nothing is ever drawn into a shadow picture: every shadow is worked out from these few numbers. */
 export const casterUniforms = {
-  ...lightUniforms,
+  ...lightUniforms, ...lampUniforms,
   casterFrom: { value: from }, casterTo: { value: to }, casterCount: { value: 0 },
   casterAreas: { value: areas }, casterEnds: { value: ends },
-  blockFrame: { value: new THREE.Vector4() }, blockTurn: { value: new THREE.Vector2(1, 0) }, blockCount: { value: 0 },
+  blockCount: { value: 0 },
   shadowBlocks: { value: Array.from({ length: SHADOWS.blocks }, () => new THREE.Vector4()) }, blockTops: { value: new Float32Array(SHADOWS.blocks) },
   plantShapes: { value: /** @type {THREE.DataTexture | null} */ (null) }, plantSpots: { value: plantSpots }, plantCount: { value: 0 },
 };
@@ -210,10 +217,16 @@ export function setShadowPlants(plants) {
 }
 
 /** Houses, as boxes that all stand in one city. @param {{ x: number, y: number, z: number, turn: number } | null} frame where that city's middle is, local, and how it is turned
- * @param {{ x0: number, x1: number, z0: number, z1: number, y1: number }[]} blocks nearest first, in the city's own metres */
-export function setShadowBlocks(frame, blocks) {
+ * @param {{ x0: number, x1: number, z0: number, z1: number, y1: number }[]} blocks nearest first, in the city's own metres
+ * @param {import('./buildings.js').Lamp[]} [lamps] nearest first */
+export function setShadowBlocks(frame, blocks, lamps = []) {
   const count = frame ? Math.min(blocks.length, SHADOWS.blocks) : 0;
   casterUniforms.blockCount.value = count;
+  lampUniforms.lampCount.value = frame ? Math.min(lamps.length, INTERIOR.light.most) : 0;
+  lamps.slice(0, lampUniforms.lampCount.value).forEach(({ x, y, z, floor, room }, i) => {
+    lampUniforms.lampSpots.value[i].set(x, y, z, floor);
+    lampUniforms.lampRooms.value[i].set(room.x0, room.z0, room.x1, room.z1);
+  });
   if (!frame) return;
   casterUniforms.blockFrame.value.set(frame.x, frame.y, frame.z, 0);
   casterUniforms.blockTurn.value.set(Math.cos(frame.turn), Math.sin(frame.turn));
@@ -347,6 +360,28 @@ float shadowAt(vec3 spot) {
     if (hitPlant(((spot - plant.xyz) * turn) / size, (SUN * turn) / size, int(build.z / 1024.0), int(mod(build.z, 1024.0)))) return dark;
   }
   return 1.0;
+}`;
+
+/** lampLight: the light of the lamp in the room that a spot lies in. Walls keep it inside. spot: local metres; normal: its direction in the world. Needs blockFrame and blockTurn. */
+export const LAMP_CODE = `uniform float lampPower;
+uniform int lampCount;
+uniform vec4 lampSpots[${INTERIOR.light.most}];
+uniform vec4 lampRooms[${INTERIOR.light.most}];
+vec3 lampLight(vec3 spot, vec3 normal) {
+  if (lampPower < 0.01) return vec3(0.0);
+  vec3 off = spot - blockFrame.xyz;
+  vec3 place = vec3(blockTurn.x * off.x - blockTurn.y * off.z, off.y, blockTurn.y * off.x + blockTurn.x * off.z);
+  vec3 side = vec3(blockTurn.x * normal.x - blockTurn.y * normal.z, normal.y, blockTurn.y * normal.x + blockTurn.x * normal.z);
+  for (int i = 0; i < lampCount; i++) {
+    vec4 room = lampRooms[i];
+    vec4 lamp = lampSpots[i];
+    // Half a wall further than the room, so that the opening between two rooms is lit, but never the outside of the house.
+    if (any(lessThan(place.xz, room.xy - 0.15)) || any(greaterThan(place.xz, room.zw + 0.15)) || place.y < lamp.w - 0.05 || place.y > lamp.y + 0.7) continue;
+    vec3 way = lamp.xyz - place;
+    float facing = 0.4 + 0.6 * max(0.0, dot(side, normalize(way)));
+    return ${vec3(toLinear(INTERIOR.lamp))} * lampPower * ${glsl(INTERIOR.light.power)} * facing / (1.0 + dot(way, way) * ${glsl(INTERIOR.light.fade)});
+  }
+  return vec3(0.0);
 }`;
 
 /** What a ray sees when it hits each kind, for reflections. */

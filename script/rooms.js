@@ -1,0 +1,302 @@
+// Rooms: what stands in a house. First come the things that every family needs (INTERIOR.required): somewhere to eat, a kitchen, mattresses and flowers.
+// Each looks for a free place, in the rooms that suit it best. Cabinets then fill some of the spots that are left along the walls.
+import { addWall, onWall, PATTERN, shade } from './blocks.js';
+import { HOUSE, INTERIOR } from './config.js';
+import { lerp } from './shorthands.js';
+
+/** @typedef {import('./blocks.js').Pile} Pile */
+/** @typedef {import('./blocks.js').Wall} Wall */
+/** @typedef {import('./blocks.js').Rect} Rect */
+/** walls: by side, seen from inside, each only as long as the room. taken: places where nothing more fits. floor: 0 = downstairs. @typedef {{ walls: Record<string, Wall>, area: Rect, base: number, top: number, taken: Rect[], isBack: boolean, floor: number }} Room */
+/** Something from the list, and where it ended up. @typedef {{ name: string, floor: number, area: Rect }} Thing */
+/** @typedef {() => number} Random */
+
+const pick = (/** @type {number[][]} */ list, /** @type {Random} */ random) => list[Math.floor(random() * list.length)];
+
+// ============================================================================
+// PLACES
+// ============================================================================
+
+const GAP = 0.1; // metres between two things
+
+/** @param {Room} room @param {Rect} area */
+const isFree = ({ area: all, taken }, { x0, x1, z0, z1 }) => x0 >= all.x0 && x1 <= all.x1 && z0 >= all.z0 && z1 <= all.z1 &&
+  taken.every((other) => x0 >= other.x1 + GAP || x1 <= other.x0 - GAP || z0 >= other.z1 + GAP || z1 <= other.z0 - GAP);
+
+/** The ground that something against a wall covers, or null when it does not fit there. @param {Room} room @param {Wall} wall @param {number} middle @param {{ wide: number, deep: number, high: number }} size @returns {Rect | null} */
+function fitOnWall(room, wall, middle, { wide, deep, high }) {
+  const [from, to] = [middle - wide / 2, middle + wide / 2];
+  if (from < wall.from + 0.05 || to > wall.to - 0.05) return null;
+  // Nothing may stand in front of a door, or cover a window.
+  if (!wall.openings.every((hole) => hole.to + 0.15 < from || hole.from - 0.15 > to || (hole.kind === 'window' && hole.low >= high))) return null;
+  const [x0, x1, , , z0, z1] = onWall(wall, from, to, 0, 1, -HOUSE.wall - 0.02 - deep, -HOUSE.wall);
+  return isFree(room, { x0, x1, z0, z1 }) ? { x0, x1, z0, z1 } : null;
+}
+
+/** Looks for a place against any wall of these rooms, the best room first, and takes it. @param {Room[]} rooms @param {{ wide: number, deep: number, high: number }} size @param {Random} random */
+function findWall(rooms, size, random) {
+  for (const room of rooms) {
+    const walls = Object.values(room.walls);
+    const first = Math.floor(random() * walls.length);
+    for (let n = 0; n < walls.length; n++) {
+      const wall = walls[(first + n) % walls.length];
+      const steps = Math.ceil((wall.to - wall.from) / 0.2);
+      const start = Math.floor(random() * steps);
+      for (let i = 0; i < steps; i++) {
+        const middle = wall.from + ((start + i) % steps) * 0.2;
+        const area = fitOnWall(room, wall, middle, size);
+        if (!area) continue;
+        room.taken.push(area);
+        return { room, wall, middle, area };
+      }
+    }
+  }
+  return null;
+}
+
+/** Looks for a place as near to the middle of a room as possible. @param {Room[]} rooms @param {number} wide @param {number} deep */
+function findFloor(rooms, wide, deep) {
+  for (const room of rooms) {
+    const { x0, x1, z0, z1 } = room.area;
+    const [middleX, middleZ] = [(x0 + x1) / 2, (z0 + z1) / 2];
+    let best = null;
+    let closest = Infinity;
+    for (let x = x0 + wide / 2; x <= x1 - wide / 2; x += 0.2) for (let z = z0 + deep / 2; z <= z1 - deep / 2; z += 0.2) {
+      const away = Math.hypot(x - middleX, z - middleZ);
+      const area = { x0: x - wide / 2, x1: x + wide / 2, z0: z - deep / 2, z1: z + deep / 2 };
+      if (away < closest && isFree(room, area)) [best, closest] = [{ room, x, z, area }, away];
+    }
+    if (!best) continue;
+    room.taken.push(best.area);
+    return best;
+  }
+  return null;
+}
+
+// ============================================================================
+// REQUIRED THINGS
+// ============================================================================
+
+/** A plant in a pot, with a few blossoms. @param {Pile} pile @param {number} x @param {number} y @param {number} z @param {number} size 1 = stands on the floor @param {Random} random */
+export function addFlowers(pile, x, y, z, size, random) {
+  const clay = pick(INTERIOR.jars, random);
+  const blossom = pick(INTERIOR.blossoms, random);
+  const box = (/** @type {number} */ offX, /** @type {number} */ offZ, /** @type {number} */ half, /** @type {number} */ low, /** @type {number} */ high, /** @type {number[]} */ color) =>
+    pile.add([x + (offX - half) * size, x + (offX + half) * size, y + low * size, y + high * size, z + (offZ - half) * size, z + (offZ + half) * size], color);
+  box(0, 0, 0.13, 0, 0.24, clay);
+  box(0, 0, 0.16, 0.24, 0.3, shade(clay, 1.12));
+  for (let i = 0; i < 4; i++) {
+    const angle = i * 1.9 + random();
+    const [outX, outZ] = [Math.cos(angle) * 0.1, Math.sin(angle) * 0.1];
+    const tall = lerp(0.42, 0.72, random());
+    box(outX * 0.6, outZ * 0.6, 0.018, 0.3, tall, INTERIOR.leaf);
+    box(outX * 1.5, outZ * 1.5, 0.06, 0.34 + i * 0.03, 0.39 + i * 0.03, shade(INTERIOR.leaf, 1.15));
+    box(outX * 0.6, outZ * 0.6, 0.055, tall, tall + 0.09, blossom);
+    box(outX * 0.6, outZ * 0.6, 0.025, tall + 0.09, tall + 0.11, INTERIOR.pollen);
+  }
+}
+
+/** Every kind of required thing: finds its place and builds it. Gives back where it stands, or null when there was no room.
+ * @type {Record<string, (pile: Pile, rooms: Room[], random: Random) => { room: Room, area: Rect } | null>} */
+const REQUIRED = {
+  // A carpet with cushions, or a table with stools, where the family eats.
+  dining(pile, rooms, random) {
+    const isTable = random() < 0.5;
+    const place = findFloor(rooms, 2.5, 2.1) ?? findFloor(rooms, 2.1, 2.5);
+    if (!place) return null;
+    const { x, z, room: { base } } = place;
+    const [main, second] = [pick(INTERIOR.cloths, random), pick(INTERIOR.cloths, random)];
+    const top = isTable ? base + 0.74 : base + 0.2;
+    const layer = (/** @type {number} */ halfX, /** @type {number} */ halfZ, /** @type {number} */ high, /** @type {number[]} */ color) => pile.add([x - halfX, x + halfX, base, base + high, z - halfZ, z + halfZ], color);
+    layer(1.05, 0.95, 0.012, main);
+    layer(0.95, 0.85, 0.018, INTERIOR.linen);
+    layer(0.88, 0.78, 0.024, shade(main, 0.85));
+    const wood = pick(INTERIOR.woods, random);
+    if (isTable) {
+      pile.add([x - 0.62, x + 0.62, top - 0.06, top, z - 0.4, z + 0.4], wood, PATTERN.wood);
+      pile.add([x - 0.55, x + 0.55, base, top - 0.06, z - 0.03, z + 0.03], shade(wood, 0.8), PATTERN.wood, true);
+      for (const side of [-1, 1]) pile.add([x + side * 0.5 - 0.05, x + side * 0.5 + 0.05, base, top - 0.06, z - 0.32, z + 0.32], shade(wood, 0.85), PATTERN.wood, true);
+    } else pile.add([x - 0.4, x + 0.4, base + 0.1, top, z - 0.3, z + 0.3], wood, PATTERN.wood);
+    for (const [seatX, seatZ] of [[-0.36, -0.7], [0.36, -0.7], [-0.36, 0.7], [0.36, 0.7]]) {
+      if (isTable) pile.add([x + seatX - 0.17, x + seatX + 0.17, base, base + 0.42, z + seatZ - 0.17, z + seatZ + 0.17], shade(wood, 0.92), PATTERN.wood);
+      pile.add([x + seatX - 0.2, x + seatX + 0.2, base + (isTable ? 0.42 : 0), base + (isTable ? 0.48 : 0.13), z + seatZ - 0.2, z + seatZ + 0.2], second);
+    }
+    // Bowls with food, and a few flowers between them.
+    for (const [bowlX, bowlZ] of [[-0.24, -0.14], [0.26, 0.12], [-0.2, 0.16]]) {
+      pile.add([x + bowlX - 0.08, x + bowlX + 0.08, top, top + 0.06, z + bowlZ - 0.08, z + bowlZ + 0.08], pick(INTERIOR.jars, random));
+      pile.add([x + bowlX - 0.06, x + bowlX + 0.06, top + 0.06, top + 0.08, z + bowlZ - 0.06, z + bowlZ + 0.06], pick(HOUSE.goods, random));
+    }
+    addFlowers(pile, x + 0.05, top, z - 0.05, 0.42, random);
+    return place;
+  },
+
+  // A counter with a basin, and a clay oven with embers in it.
+  kitchen(pile, rooms, random) {
+    const size = { wide: 2.3, deep: 0.62, high: 1.2 };
+    const place = findWall(rooms, size, random);
+    if (!place) return null;
+    const { wall, middle, room: { base } } = place;
+    const [left, back] = [middle - size.wide / 2, -HOUSE.wall - 0.02];
+    const part = (/** @type {number} */ from, /** @type {number} */ to, /** @type {number} */ low, /** @type {number} */ high, /** @type {number} */ near, /** @type {number} */ far, /** @type {number[]} */ color, pattern = PATTERN.plain, solid = false) =>
+      pile.add(onWall(wall, left + from, left + to, base + low, base + high, back - far, back - near), color, pattern, solid);
+    const wood = pick(INTERIOR.woods, random);
+    part(0, 1.45, 0, 0.84, 0, 0.56, shade(wood, 0.85), PATTERN.wood, true);
+    for (const door of [0.06, 0.53, 1]) part(door, door + 0.4, 0.1, 0.76, 0.56, 0.585, wood, PATTERN.wood);
+    part(-0.02, 1.47, 0.84, 0.9, 0, 0.61, INTERIOR.stone);
+    part(0.15, 0.65, 0.9, 0.915, 0.12, 0.48, INTERIOR.water);
+    for (const [from, to, near, far] of [[0.11, 0.15, 0.08, 0.52], [0.65, 0.69, 0.08, 0.52], [0.15, 0.65, 0.08, 0.12], [0.15, 0.65, 0.48, 0.52]]) part(from, to, 0.9, 0.96, near, far, shade(INTERIOR.stone, 0.85));
+    part(0.9, 1.06, 0.9, 1.12, 0.14, 0.3, pick(INTERIOR.jars, random));
+    part(1.16, 1.36, 0.9, 0.98, 0.16, 0.36, pick(INTERIOR.jars, random));
+    part(1.18, 1.34, 0.98, 1.02, 0.18, 0.34, pick(HOUSE.goods, random));
+    part(1.5, 2.3, 0, 1, 0, 0.6, INTERIOR.clay, PATTERN.plain, true);
+    part(1.6, 2.2, 1, 1.16, 0.08, 0.5, shade(INTERIOR.clay, 1.1));
+    part(1.68, 2.12, 0.2, 0.62, 0.6, 0.61, HOUSE.dark);
+    part(1.74, 2.06, 0.2, 0.28, 0.61, 0.625, INTERIOR.ember, PATTERN.glow);
+    part(1.76, 2.04, 1.16, 1.34, 0.16, 0.42, INTERIOR.pot);
+    return place;
+  },
+
+  mattress(pile, rooms, random) {
+    const size = { wide: 0.95, deep: 1.95, high: 0.3 };
+    for (const room of rooms) {
+      const upright = findWall([room], size, random);
+      const place = upright ?? findWall([room], { ...size, wide: size.deep, deep: size.wide }, random);
+      if (!place) continue;
+      const { wall, middle, room: { base } } = place;
+      const back = -HOUSE.wall - 0.02;
+      const cloth = pick(INTERIOR.cloths, random);
+      // along: metres from the head, across: metres from its middle
+      const part = (/** @type {number} */ from, /** @type {number} */ to, /** @type {number} */ half, /** @type {number} */ low, /** @type {number} */ high, /** @type {number[]} */ color) => pile.add(upright
+        ? onWall(wall, middle - half, middle + half, base + low, base + high, back - to, back - from)
+        : onWall(wall, middle - size.deep / 2 + from, middle - size.deep / 2 + to, base + low, base + high, back - size.wide / 2 - half, back - size.wide / 2 + half), color);
+      part(0, 1.95, 0.475, 0, 0.14, INTERIOR.linen);
+      part(0.62, 1.9, 0.485, 0.02, 0.17, cloth);
+      part(0.62, 0.76, 0.487, 0.02, 0.18, shade(cloth, 1.2));
+      part(0.08, 0.46, 0.33, 0.14, 0.23, shade(INTERIOR.linen, 1.08));
+      return place;
+    }
+    return null;
+  },
+
+  flowers(pile, rooms, random) {
+    const place = findWall(rooms, { wide: 0.4, deep: 0.4, high: 0.85 }, random);
+    if (!place) return null;
+    const { x0, x1, z0, z1 } = place.area;
+    addFlowers(pile, (x0 + x1) / 2, place.room.base, (z0 + z1) / 2, 1, random);
+    return place;
+  },
+};
+
+// ============================================================================
+// CABINETS
+// ============================================================================
+
+/** Cabinets, by name: what they are made of, seen from the front. Each entry gives a block: from and to as shares of the width, low and high in metres,
+ * back and front as shares of the depth, and how light it is. @type {Record<string, { wide: number, deep: number, high: number, parts: number[][], jars?: boolean }>} */
+const CABINETS = {
+  wardrobe: { wide: 1.15, deep: 0.55, high: 1.95, parts: [[0, 1, 0, 1.95, 0, 0.94, 0.8], [0.04, 0.485, 0.12, 1.86, 0.94, 1, 1], [0.515, 0.96, 0.12, 1.86, 0.94, 1, 1], [0.44, 0.47, 0.9, 1.06, 1, 1.05, 1.7], [0.53, 0.56, 0.9, 1.06, 1, 1.05, 1.7]] },
+  chest: { wide: 1.4, deep: 0.5, high: 0.9, parts: [[0, 1, 0, 0.84, 0, 0.94, 0.8], [-0.03, 1.03, 0.84, 0.9, 0, 1.04, 1.15], [0.04, 0.48, 0.1, 0.42, 0.94, 1, 1], [0.52, 0.96, 0.1, 0.42, 0.94, 1, 1], [0.04, 0.48, 0.47, 0.8, 0.94, 1, 1], [0.52, 0.96, 0.47, 0.8, 0.94, 1, 1]], jars: true },
+  shelf: { wide: 1.3, deep: 0.36, high: 1.8, parts: [[0, 0.05, 0, 1.8, 0, 1, 0.85], [0.95, 1, 0, 1.8, 0, 1, 0.85], [0.05, 0.95, 0, 1.8, 0, 0.08, 0.65], [0.05, 0.95, 0.12, 0.17, 0, 1, 1], [0.05, 0.95, 0.66, 0.71, 0, 1, 1], [0.05, 0.95, 1.2, 1.25, 0, 1, 1], [0.05, 0.95, 1.75, 1.8, 0, 1, 1]], jars: true },
+};
+
+/** @param {Pile} pile @param {Wall} wall that it stands against, on its inside @param {number} middle along the wall @param {number} base @param {string} name @param {() => number} random */
+function addCabinet(pile, wall, middle, base, name, random) {
+  const { wide, deep, parts, jars } = CABINETS[name];
+  const wood = shade(INTERIOR.woods[Math.floor(random() * INTERIOR.woods.length)], lerp(0.9, 1.1, random()));
+  const left = middle - wide / 2;
+  const back = -HOUSE.wall - 0.02;
+  parts.forEach(([from, to, low, high, near, far, light], i) =>
+    pile.add(onWall(wall, left + from * wide, left + to * wide, base + low, base + high, back - far * deep, back - near * deep), shade(wood, light), PATTERN.wood, i === 0 && name !== 'shelf'));
+  if (name === 'shelf') pile.blocks[pile.blocks.length - 1].solid = true; // the top board stands for all of it
+  if (!jars) return;
+  for (const height of name === 'shelf' ? [0.17, 0.71, 1.25] : [0.9]) {
+    for (let at = left + 0.2; at < left + wide - 0.15; at += lerp(0.22, 0.5, random())) {
+      if (random() < 0.35) continue;
+      const size = lerp(0.05, 0.09, random());
+      const clay = INTERIOR.jars[Math.floor(random() * INTERIOR.jars.length)];
+      const tall = size * lerp(2, 3.6, random());
+      pile.add(onWall(wall, at - size, at + size, base + height, base + height + tall, back - deep * 0.5 - size, back - deep * 0.5 + size), clay);
+      pile.add(onWall(wall, at - size * 0.6, at + size * 0.6, base + height + tall, base + height + tall + size * 0.8, back - deep * 0.5 - size * 0.6, back - deep * 0.5 + size * 0.6), shade(clay, 0.85));
+    }
+  }
+}
+
+/** Fills some of the spots that are left. @param {Pile} pile @param {Room} room @param {Random} random */
+function addCabinets(pile, room, random) {
+  for (const { wall: side, share } of INTERIOR.spots) {
+    const wall = room.walls[side];
+    if (random() > INTERIOR.filled) continue;
+    const middle = lerp(wall.from, wall.to, share);
+    const names = Object.keys(CABINETS);
+    const first = Math.floor(random() * names.length);
+    const name = names.map((_, i) => names[(first + i) % names.length]).find((other) => fitOnWall(room, wall, middle, CABINETS[other]));
+    if (!name) continue;
+    room.taken.push(/** @type {Rect} */ (fitOnWall(room, wall, middle, CABINETS[name])));
+    addCabinet(pile, wall, middle, room.base, name, random);
+  }
+}
+
+// ============================================================================
+// ROOMS
+// ============================================================================
+
+/** Divides one floor into a front and a back room, and builds the wall between them. @param {Pile} pile
+ * @param {{ w: number, d: number, number: number, floor: import('./buildings.js').Storey, split: number, color: number[], door: { from: number, to: number } | null, kept: Rect[] }} plan kept: where the stairs are @returns {Room[]} */
+export function divideFloor(pile, { w, d, number, floor: { base, top, walls, passageAt }, split, color, door, kept }) {
+  const { wall: thick } = HOUSE;
+  /** @type {import('./blocks.js').Opening[]} */
+  const passage = [{ from: passageAt - 0.6, to: passageAt + 0.6, low: 0, high: 2.2, kind: 'passage' }];
+  const [x0, x1, middle] = [-w + thick, w - thick, thick / 2];
+  addWall(pile, { along: 'x', at: split + middle, sign: 1, from: x0, to: x1, openings: passage }, base, top, color);
+  const part = (/** @type {Wall} */ wall, /** @type {number} */ from, /** @type {number} */ to) => ({ ...wall, from, to });
+  const [front, back] = [split + middle, split - middle]; // the two faces of that wall
+  const way = { x0: passageAt - 0.7, x1: passageAt + 0.7 };
+  return [
+    {
+      isBack: false, floor: number, base, top,
+      area: { x0, x1, z0: front, z1: d - thick },
+      taken: [{ ...way, z0: front, z1: front + 0.9 }, ...(door ? [{ x0: door.from - 0.1, x1: door.to + 0.1, z0: d - thick - HOUSE.door[0] - 0.15, z1: d }] : [])], // doors need room to swing
+      walls: {
+        front: part(walls.front, x0, x1), left: part(walls.left, front, d - thick), right: part(walls.right, front, d - thick),
+        back: { along: 'x', at: front + thick, sign: -1, from: x0, to: x1, openings: passage },
+      },
+    },
+    {
+      isBack: true, floor: number, base, top,
+      area: { x0, x1, z0: -d + thick, z1: back },
+      taken: [{ ...way, z0: back - 0.9, z1: back }, ...kept],
+      walls: {
+        front: { along: 'x', at: back + thick, sign: 1, from: x0, to: x1, openings: passage },
+        left: part(walls.left, -d + thick, back), right: part(walls.right, -d + thick, back), back: part(walls.back, x0, x1),
+      },
+    },
+  ];
+}
+
+/** Furnishes a whole house, and hangs a lamp in every room. @param {Pile} pile @param {Room[]} rooms @param {Random} random @returns {Thing[]} */
+export function furnishHouse(pile, rooms, random) {
+  /** @type {Thing[]} */
+  const things = [];
+  for (const { name, count: [low, high], likes } of INTERIOR.required) {
+    // Rooms it likes come first, the others only if those are full.
+    const order = [...rooms].sort((a, b) => Number(b.isBack === (likes === 'back')) - Number(a.isBack === (likes === 'back')));
+    if (likes === 'upstairs') order.sort((a, b) => b.floor - a.floor);
+    else if (likes !== 'any') order.sort((a, b) => a.floor - b.floor);
+    const count = low + Math.floor(random() * (high - low + 1));
+    for (let i = 0; i < count; i++) {
+      const own = likes === 'any' ? order.map((_, n) => order[(n + i) % order.length]) : order; // flowers spread over the house
+      const place = REQUIRED[name](pile, own, random);
+      if (place) things.push({ name, floor: place.room.floor, area: place.area });
+    }
+  }
+  for (const room of rooms) {
+    addCabinets(pile, room, random);
+    const { x, y, z } = lampOf(room);
+    pile.add([x - 0.02, x + 0.02, y + 0.12, room.top, z - 0.02, z + 0.02], HOUSE.dark);
+    pile.add([x - 0.13, x + 0.13, y - 0.12, y + 0.12, z - 0.13, z + 0.13], INTERIOR.lamp, PATTERN.glow);
+  }
+  return things;
+}
+
+/** Where a room's lamp hangs. @param {Room} room */
+export const lampOf = ({ area, top }) => ({ x: (area.x0 + area.x1) / 2, y: top - 0.62, z: (area.z0 + area.z1) / 2 });
