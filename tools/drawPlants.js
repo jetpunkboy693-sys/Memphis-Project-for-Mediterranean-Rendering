@@ -24,7 +24,8 @@ const layers = Object.fromEntries(Object.keys(mixes).filter((name) => name !== '
 
 // --- What is there already ---
 const { chains, shapes } = JSON.parse(await readFile(new URL('memphisGiza.json', terrainDir), 'utf8'));
-const nile = shapes[0].points.map((/** @type {number[]} */ [x, z]) => ({ x, z }));
+const branches = shapes.map((/** @type {{ points: number[][] }} */ { points }) => points.map(([x, z]) => ({ x, z })));
+const [nile] = branches; // the main one
 const biomes = readDrawing(await readFile(new URL('biomes.svg', terrainDir), 'utf8'));
 /** Outlines of one biome, as short pieces. @param {string} name */
 const cutBiome = (name) => biomes.filter(({ layer }) => layer === name).flatMap(({ rings }) => rings).map(({ points }) => {
@@ -39,10 +40,10 @@ const [fields, sand, plain, mounds] = ['fields', 'sand', 'plain', 'mound'].map(c
 const xs = fields.flat().map(([x]) => x);
 const zs = nile.map((/** @type {Spot} */ { z }) => z);
 const area = { north: Math.min(...zs), south: Math.max(...zs), west: Math.min(...xs) - 12000, east: Math.max(...xs) + 12000 };
-/** The river's x and direction at some z. @param {number} z */
-function riverAt(z) {
-  const next = Math.max(1, nile.findIndex((/** @type {Spot} */ spot) => spot.z <= z));
-  const [a, b] = [nile[next - 1], nile[next]];
+/** A branch's x at some z. @param {number} z @param {Spot[]} branch */
+function riverAt(z, branch) {
+  const next = Math.max(1, branch.findIndex((spot) => spot.z <= z));
+  const [a, b] = [branch[next - 1], branch[next]];
   return lerp(a.x, b.x, (a.z - z) / (a.z - b.z || 1));
 }
 
@@ -53,6 +54,11 @@ const readBank = (name, spacing) => chains.filter((/** @type {any} */ chain) => 
   if (closed) line.push(line[0]);
   return { closed: Boolean(closed), points: spaceEvenly(line, spacing, Boolean(closed)) };
 });
+/** The rims of the water, as pieces. */
+const shores = readBank('bank', 160).flatMap((/** @type {{ closed: boolean, points: Spot[] }} */ { closed, points }) => points.slice(closed ? 0 : 1).map((spot, i) => [points[(i + points.length - Number(closed)) % points.length], spot]));
+/** Is a place clear of both branches? @param {Spot} spot @param {number} room metres to the bank */
+const isDry = ({ x, z }, room) => branches.every((/** @type {Spot[]} */ branch, /** @type {number} */ i) => Math.abs(x - riverAt(z, branch)) > (i ? 190 : 380) * 1.15 + room) &&
+  shores.every((/** @type {Spot[]} */ [a, b]) => Math.hypot((a.x + b.x) / 2 - x, (a.z + b.z) / 2 - z) > room + 60);
 const closeUp = (/** @type {{ closed: boolean, points: Spot[] }} */ { closed, points }) => ({ closed: false, points: closed ? [...points, points[0]] : points });
 for (const bank of readBank('shore', 170)) layers.reeds.push({ rings: [closeUp(bank)], width: 44 });
 for (const bank of readBank('bank', 200)) layers['river wood'].push({ rings: [closeUp(bank)], width: 84 });
@@ -78,10 +84,10 @@ const isApart = (/** @type {Spot} */ spot, /** @type {number} */ radius) => grov
 for (let i = 0; i < 9000 && groves.length < 500; i++) {
   const z = between(area.north, area.south);
   const away = 160 + 6500 * random() ** 1.9; // close to the river more often than not
-  const spot = { x: riverAt(z) + (random() < 0.65 ? -away : away), z };
+  const spot = { x: riverAt(z, branches[random() < 0.6 ? 0 : 1]) + (random() < 0.5 ? -away : away), z };
   const kind = random() < 0.68 ? 'palm grove' : random() < 0.6 ? 'fig orchard' : 'olive orchard';
   const radius = kind === 'palm grove' ? between(35, 120) : between(35, 75);
-  if (!isInside(fields, spot) || isInside(mounds, spot) || !isApart(spot, radius)) continue;
+  if (!isInside(fields, spot) || isInside(mounds, spot) || !isApart(spot, radius) || !isDry(spot, radius) || Math.hypot(spot.x + 110, spot.z) < 520) continue; // and not in Memphis
   groves.push({ ...spot, radius });
   layers[kind].push(makeBlob(spot, radius, kind === 'palm grove' ? 7 : 5));
 }
@@ -92,8 +98,8 @@ for (let z = area.north + 150; z < area.south; z += between(240, 470)) {
     let away = between(150, 700);
     while (away < 7500) {
       const length = between(200, 800);
-      const line = [0, 0.5, 1].map((share) => ({ x: riverAt(z) + side * (away + length * share), z: z + (away + length * share) * tilt }));
-      if (random() < 0.72 && line.every((spot) => isInside(fields, spot))) layers['field edge'].push({ rings: [{ closed: false, points: line }], width: 9 });
+      const line = [0, 0.5, 1].map((share) => ({ x: riverAt(z, nile) + side * (away + length * share), z: z + (away + length * share) * tilt }));
+      if (random() < 0.72 && line.every((spot) => isInside(fields, spot) && isDry(spot, 50))) layers['field edge'].push({ rings: [{ closed: false, points: line }], width: 9 });
       away += length + between(150, 900);
     }
   }

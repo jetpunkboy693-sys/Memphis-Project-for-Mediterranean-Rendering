@@ -18,3 +18,11 @@ The land around Memphis and Giza comes from the Copernicus DEM (GLO-30). This da
 This game is not endorsed by Copernicus, the European Union, ESA, DLR or Airbus.
 
 Licence text: https://documentation.dataspace.copernicus.eu/APIs/SentinelHub/Data/DEM/resources/license/License-COPDEM-30.pdf
+
+## The Nile of the New Kingdom
+The course of both branches around Memphis was read off two published maps:
+
+- J. Bunbury (2013), "Geomorphological development of the Memphite floodplain over the past 6,000 years", Studia Quaternaria 30(2).
+- E. Ghoneim and others (2024), on the Ahramat Branch of the Nile.
+
+Where neither map shows the river, its course is a guess.

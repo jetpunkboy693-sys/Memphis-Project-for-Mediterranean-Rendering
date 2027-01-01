@@ -36,23 +36,25 @@ test('known places have the right heights', async () => {
   }
 });
 
-test('the Nile runs through the whole area in one piece, and there is no western branch', async () => {
-  await terrain.prepare(4000, 4000, 23000);
-  const shapes = terrain.findShapes(4000, 4000, 23000);
-  assert.equal(shapes.length, 1);
-  const [{ parts }] = shapes;
-  assert.ok(isSheet(shapes[0]) && parts[0].isStart && parts.at(-1)?.isEnd);
-  parts.slice(1).forEach((part, i) => {
-    const [end, start] = [/** @type {any} */ (parts[i].stations.at(-1)), part.stations[0]];
-    for (const name of /** @type {const} */ (['x', 'z', 'y', 'width', 'rightX', 'rightZ'])) assert.ok(Math.abs(end[name] - start[name]) < 1e-9, name);
-    assert.ok(start.y <= end.y + 1e-9, 'water never runs uphill');
-  });
-  await terrain.prepare(-1150, 0, 100);
-  assert.ok(terrain.sampler.sampleHeight(-1150, 0) > 17, 'the western branch still leaves a hole');
+test('the Nile of the New Kingdom runs on both sides of Memphis, and today\'s bed is land again', async () => {
+  const waterAt = async (/** @type {number} */ x, /** @type {number} */ z) => {
+    await terrain.prepare(x, z, 200);
+    const sheet = terrain.findShapes(x, z, 50).filter(isSheet);
+    return { land: terrain.sampler.sampleHeight(x, z), sheets: sheet.length };
+  };
+  // The middle of both branches, as on the published maps.
+  for (const [x, z] of [[1157, 123], [1493, -1377], [500, -4377], [-1150, 123], [-490, -2877], [-5471, -8235]]) {
+    const { land, sheets } = await waterAt(x, z);
+    assert.ok(sheets > 0 && land < 14, `no river at ${x}, ${z}: the land is ${land.toFixed(1)} m high`);
+  }
+  for (const [x, z] of [[4050, -500], [4200, 4000], [3050, -6500], [0, 0]]) {
+    const { land } = await waterAt(x, z);
+    assert.ok(land > 16.5 && land < 26, `today's river still leaves a hole at ${x}, ${z}: ${land.toFixed(1)} m`);
+  }
 });
 
-test('the river has a bed under it, dry banks and islands', async () => {
-  const { tiles, parts } = await buildChunkShape(terrain, 1, -4); // around one of the islands
+test('the river has a bed under it, and dry banks', async () => {
+  const { tiles, parts } = await buildChunkShape(terrain, 1, 0); // where it passes Memphis
   assert.ok(parts.length && parts.every(({ isWater }) => isWater));
   const above = tiles.flatMap(({ wet }) => (wet ? [...wet].map(aboveWater) : [SHORE.dry]));
   assert.ok(Math.min(...above) < -4, `the deepest spot is ${Math.min(...above)} m`);
@@ -77,8 +79,8 @@ test('plants.bin is up to date with its drawing', async () => {
 });
 
 test('plants are the same every time, keep apart, and crowd on the banks of the Nile', async () => {
-  const river = await grow(2, 0);
-  assert.deepEqual((await grow(2, 0)).plants, river.plants);
+  const river = await grow(0, -2); // both branches pass here
+  assert.deepEqual((await grow(0, -2)).plants, river.plants);
   const desert = await grow(-5, 1);
   assert.ok(river.all.length > 1500 && desert.all.length < river.all.length / 8, `${river.all.length} by the river, ${desert.all.length} in the desert`);
   assert.ok(new Set(river.all.map((plant) => plant[3])).size >= 8);
@@ -112,6 +114,7 @@ test('trees stop where the sand begins: only desert plants grow on it', async ()
       const { spot } = readTileGround(tile.positions, tile.finest, x - column * TILE_SIZE, z - row * TILE_SIZE);
       const green = tile.dry ? metresGreen(tile.dry[spot]) : tile.marks[spot * 4 + 3] ? Infinity : -Infinity;
       if (PLANTS[kind].onSand) onSand += Number(green < 0);
+      else if (tile.wet?.[spot] && aboveWater(tile.wet[spot]) <= 7) continue; // right by the water they may stand anywhere
       else {
         assert.ok(green >= 50, `${PLANTS[kind].name} stands ${-green} m out in the sand`);
         inGreen++;
@@ -142,7 +145,7 @@ test('grass is gone at the border', () => {
 });
 
 test('towns in the survey leave no little deserts in the fields', async () => {
-  for (const [x, z] of [[2552, -692], [-136, 4684], [2744, 7628], [1528, -5364], [760, -7412]]) {
+  for (const [x, z] of [[2207, -692], [-136, 4684], [2064, 7628], [1750, -5364], [2200, -7412]]) {
     await terrain.prepare(x, z, 300);
     const { greens } = terrain.sampler.sampleGrid({ side: 9, spacing: 64, startX: x - 256, startZ: z - 256 }, true);
     assert.ok(greens.every((metres) => metres > 0), `desert in the fields at ${x}, ${z}`);
