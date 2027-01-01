@@ -202,4 +202,198 @@ export const GROUPS = {
       box([-1.36 + i * 0.73, -0.86 + i * 0.73, 0.1 + row * 0.624, 0.36 + (i % 2) * 0.12 + row * 0.624, 0.08, 0.36], color, { pattern: 'reed' });
     }
   },
+
+  // --- From here on: what stands in and around stores ---
+
+  /** A shelf in the middle of a store, 3 m long along x, with goods on both sides. */
+  gondola({ box, round }) {
+    box([-1.5, 1.5, 0, 0.14, -0.42, 0.42], 'dark', { solid: true });
+    box([-1.5, 1.5, 0.14, 1.5, -0.03, 0.03], 'cream', { solid: true });
+    box([-1.53, -1.48, 0, 1.55, -0.42, 0.42], 'white', { mirror: 'x', solid: true });
+    box([-1.5, 1.5, 0.52, 0.55, -0.38, 0.38], 'white', { rows: [[3, 0, 0.36, 0]] });
+    const goods = /** @type {const} */ (['red', 'yellow', 'turquoise', 'orange', 'green', 'purple', 'blue', 'pink']);
+    for (let row = 0; row < 4; row++) for (const side of [-1, 1]) for (let n = 0; n < 2; n++) {
+      const low = [0.14, 0.55, 0.91, 1.27][row];
+      const z = side * 0.24;
+      const color = goods[(row * 3 + n * 2 + (side > 0 ? 1 : 0)) % goods.length];
+      if ((row + n) % 3 === 2) round(-1.36 + n * 1.45, low, z, 0.065, 0.2, 'pole', color, { pattern: 'metal', rows: [[8, 0.17, 0, 0]] });
+      else box([-1.43 + n * 1.45, -1.25 + n * 1.45, low, low + 0.24 - (n % 2) * 0.05, z - 0.1, z + 0.1], color, { rows: [[6, 0.23, 0, 0]] });
+    }
+  },
+  /** A fridge with a glass door, 1 m wide and 2.1 m high, against a wall behind it. It shines. */
+  fridge({ box, round }) {
+    box([-0.5, 0.5, 0, 2.1, 0, 0.1], 'steel', { pattern: 'metal' });
+    box([-0.5, -0.45, 0, 2.1, 0, 0.66], 'night', { mirror: 'x', solid: true });
+    box([-0.5, 0.5, 0, 0.18, 0, 0.66], 'night', { solid: true });
+    box([-0.5, 0.5, 1.9, 2.12, 0, 0.68], 'night', { solid: true });
+    box([-0.44, 0.44, 1.84, 1.9, 0.5, 0.6], 'cream', { pattern: 'glow', extra: 1 });
+    box([-0.45, 0.45, 0.56, 0.59, 0.1, 0.56], 'white', { rows: [[3, 0, 0.42, 0]] });
+    for (let row = 0; row < 4; row++) round(-0.36, 0.18 + row * 0.42, 0.42, 0.075, 0.3, row % 2 ? 'vase' : 'pole', /** @type {const} */ (['red', 'green', 'orange', 'blue'])[row], { rows: [[5, 0.18, 0, 0]] });
+    box([-0.44, 0.44, 0.18, 1.9, 0.62, 0.65], 'glass', { pattern: 'glass', extra: 1, solid: true });
+    box([0.34, 0.38, 0.8, 1.3, 0.65, 0.7], 'steel', { pattern: 'metal' });
+  },
+  /** A counter, 2 m wide and 1 m high, whose front looks to +z. */
+  counter({ box }) {
+    box([-1, 1, 0.06, 0.94, -0.35, 0.3], 'wood', { pattern: 'wood', solid: true });
+    box([-1, 1, 0, 0.08, -0.32, 0.26], 'dark');
+    box([-1.03, 1.03, 0.94, 1, -0.38, 0.36], 'cream', { pattern: 'plain' });
+  },
+  /** A till for a counter below it, for somebody who stands at -z. */
+  till({ box }) {
+    box([-0.2, 0.2, 0, 0.1, -0.16, 0.16], 'dark');
+    box([-0.17, 0.17, 0.14, 0.4, -0.02, 0.03], 'dark');
+    box([-0.15, 0.15, 0.16, 0.38, -0.035, -0.02], 'turquoise', { pattern: 'glow', extra: 1 });
+    box([0.28, 0.4, 0, 0.05, 0.02, 0.2], 'night');
+    box([-0.11, 0.11, 0.22, 0.34, 0.03, 0.04], 'green', { pattern: 'glow', extra: 1 });
+  },
+  /** A round table, 0.9 m wide. */
+  table({ round }) {
+    round(0, 0, 0, 0.26, 0.05, 'pole', 'dark', { pattern: 'metal' });
+    round(0, 0.04, 0, 0.045, 0.7, 'pole', 'dark', { pattern: 'metal', solid: true });
+    round(0, 0.72, 0, 0.45, 0.05, 'pole', 'wood', { pattern: 'wood', solid: true });
+  },
+  /** A bistro chair that looks to +z. */
+  seat({ box, round }) {
+    round(0, 0.42, 0, 0.21, 0.05, 'pole', 'leaf');
+    box([-0.17, -0.13, 0, 0.42, -0.17, -0.13], 'dark', { mirror: 'xz' });
+    box([-0.18, 0.18, 0.66, 0.9, -0.2, -0.16], 'leaf');
+    box([-0.17, -0.14, 0.42, 0.9, -0.2, -0.16], 'dark', { mirror: 'x' });
+  },
+  /** A sunshade, 2.6 m high and 2.4 m wide. */
+  parasol({ round, box }) {
+    round(0, 0, 0, 0.24, 0.1, 'pole', 'grey');
+    round(0, 0, 0, 0.03, 2.5, 'pole', 'wood');
+    round(0, 2.05, 0, 1.25, 0.55, 'cone', 'red', { level: 1 });
+    round(0, 2.0, 0, 1.27, 0.08, 'pole', 'cream', { level: 1 });
+    round(0, 2.55, 0, 0.06, 0.12, 'ball', 'gold');
+  },
+  /** A crate with fruit, 0.7 m wide, tilted towards +z. */
+  oranges({ box, round }) {
+    box([-0.36, 0.36, 0, 0.2, -0.24, 0.24], 'wood', { pattern: 'wood', solid: true });
+    round(-0.25, 0.13, -0.14, 0.075, 0.14, 'ball', 'orange', { rows: [[4, 0.165, 0, 0], [3, 0, 0, 0.14]] });
+    round(-0.16, 0.24, -0.07, 0.075, 0.13, 'ball', 'orange', { rows: [[3, 0.165, 0, 0], [2, 0, 0, 0.14]] });
+  },
+  apples({ box, round }) {
+    box([-0.36, 0.36, 0, 0.2, -0.24, 0.24], 'wood', { pattern: 'wood', solid: true });
+    round(-0.25, 0.13, -0.14, 0.075, 0.14, 'ball', 'red', { rows: [[4, 0.165, 0, 0], [3, 0, 0, 0.14]] });
+    round(-0.16, 0.24, -0.07, 0.075, 0.13, 'ball', 'leaf', { rows: [[3, 0.165, 0, 0], [2, 0, 0, 0.14]] });
+  },
+  greens({ box, round }) {
+    box([-0.36, 0.36, 0, 0.2, -0.24, 0.24], 'wood', { pattern: 'wood', solid: true });
+    round(-0.22, 0.12, -0.1, 0.12, 0.2, 'ball', 'leaf', { pattern: 'leaves', rows: [[3, 0.22, 0, 0], [2, 0, 0, 0.2]] });
+  },
+  figs({ box, round }) {
+    box([-0.36, 0.36, 0, 0.2, -0.24, 0.24], 'wood', { pattern: 'wood', solid: true });
+    round(-0.26, 0.14, -0.15, 0.06, 0.13, 'vase', 'purple', { rows: [[5, 0.13, 0, 0], [3, 0, 0, 0.14]] });
+  },
+  /** A barrel, 1 m high. */
+  barrel({ round }) {
+    round(0, 0, 0, 0.36, 0.95, 'cushion', 'wood', { pattern: 'wood', solid: true });
+    round(0, 0.2, 0, 0.37, 0.06, 'pole', 'dark', { pattern: 'metal', rows: [[2, 0, 0.5, 0]] });
+    round(0, 0.9, 0, 0.27, 0.05, 'pole', 'crust', { pattern: 'wood' });
+  },
+  /** A jar of beer with a clay stopper, 1 m high. */
+  jar({ round }) {
+    round(0, 0, 0, 0.28, 0.85, 'jar', 'clay', { solid: true });
+    round(0, 0.5, 0, 0.27, 0.07, 'pole', 'blue');
+    round(0, 0.83, 0, 0.12, 0.14, 'dome', 'cream');
+  },
+  /** A shelf with bottles, 2 m wide and 2.3 m high, against a wall behind it. */
+  bottles({ box, round }) {
+    box([-1, 1, 0, 2.3, 0, 0.05], 'dark', { pattern: 'wood' });
+    box([-1, -0.94, 0, 2.3, 0, 0.36], 'wood', { mirror: 'x', pattern: 'wood', solid: true });
+    box([-1, 1, 0, 0.5, 0.04, 0.36], 'wood', { pattern: 'wood', solid: true });
+    box([-1, 1, 0.5, 0.54, 0, 0.36], 'wood', { pattern: 'wood', rows: [[5, 0, 0.44, 0]] });
+    for (let row = 0; row < 4; row++) round(-0.84, 0.54 + row * 0.44, 0.19, 0.062, 0.33, 'vase', /** @type {const} */ (['leaf', 'red', 'gold', 'purple'])[row], { rows: [[11, 0.168, 0, 0]] });
+  },
+  /** A shelf with loaves, 2 m wide and 2.2 m high, against a wall behind it. */
+  breads({ box, round, oval }) {
+    box([-1, 1, 0, 2.2, 0, 0.05], 'crust', { pattern: 'wood' });
+    box([-1, -0.94, 0, 2.2, 0, 0.5], 'wood', { mirror: 'x', pattern: 'wood', solid: true });
+    box([-1, 1, 0, 0.45, 0.04, 0.5], 'wood', { pattern: 'wood', solid: true });
+    box([-1, 1, 0.45, 0.49, 0, 0.5], 'wood', { pattern: 'wood', rows: [[4, 0, 0.45, 0]] });
+    oval([-0.9, -0.52, 0.49, 0.67, 0.12, 0.42], 'cushion', 'crust', { pattern: 'bread', rows: [[4, 0.46, 0, 0]] });
+    round(-0.72, 0.94, 0.27, 0.17, 0.2, 'dome', 'crumb', { pattern: 'bread', rows: [[4, 0.47, 0, 0]] });
+    box([-0.88, -0.78, 1.39, 1.48, 0.08, 0.46], 'crust', { pattern: 'bread', rows: [[8, 0.235, 0, 0]] });
+  },
+  /** A glass case to look into, 2 m wide and 1.25 m high. Its front looks to +z. */
+  showcase({ box }) {
+    box([-1, 1, 0, 0.62, -0.4, 0.4], 'white', { pattern: 'tiles', solid: true });
+    box([-1, 1, 0.62, 0.66, -0.38, 0.38], 'steel', { pattern: 'metal' });
+    box([-1, 1, 0.66, 1.22, 0.38, 0.4], 'glass', { pattern: 'glass', extra: 1, solid: true });
+    box([-1, -0.98, 0.66, 1.22, -0.38, 0.38], 'glass', { mirror: 'x', pattern: 'glass', extra: 1 });
+    box([-1.02, 1.02, 1.22, 1.27, -0.42, 0.42], 'steel', { pattern: 'metal', solid: true });
+    box([-0.95, 0.95, 1.17, 1.21, 0.2, 0.28], 'cream', { pattern: 'glow', extra: 1 });
+  },
+  /** A cartoon steak on a tray, 0.5 m wide. */
+  steak({ box, oval }) {
+    box([-0.27, 0.27, 0, 0.03, -0.2, 0.2], 'leaf');
+    oval([-0.24, 0.24, 0.02, 0.12, -0.17, 0.17], 'pole', 'bone');
+    oval([-0.2, 0.2, 0.05, 0.14, -0.13, 0.13], 'pole', 'meat');
+    oval([-0.06, 0.06, 0.1, 0.155, -0.05, 0.05], 'pole', 'bone');
+  },
+  /** A cartoon drumstick that lies on its side along x, 0.5 m long. */
+  drumstick({ round, oval }) {
+    oval([-0.24, 0.1, 0, 0.24, -0.13, 0.13], 'cushion', 'crust', { pattern: 'bread' });
+    oval([0.05, 0.16, 0.06, 0.18, -0.07, 0.07], 'ball', 'crust', { pattern: 'bread' });
+    oval([0.12, 0.3, 0.095, 0.145, -0.025, 0.025], 'pole', 'bone');
+    round(0.31, 0.06, 0.035, 0.045, 0.08, 'ball', 'bone', { mirror: 'z' });
+  },
+  /** An air conditioner on a flat roof, 1.5 m wide. */
+  aircon({ box, round }) {
+    box([-0.75, 0.75, 0.1, 0.95, -0.5, 0.5], 'grey', { pattern: 'metal', level: 1 });
+    box([-0.65, 0.65, 0, 0.1, -0.4, 0.4], 'dark');
+    round(-0.35, 0.93, 0, 0.27, 0.06, 'pole', 'dark', { rows: [[2, 0.7, 0, 0]] });
+    box([-0.6, 0.6, 0.3, 0.34, 0.49, 0.52], 'dark', { rows: [[5, 0, 0.11, 0]] });
+  },
+  /** A bent pipe of steel on a roof, 1.3 m high. */
+  vent({ round, box }) {
+    round(0, 0, 0, 0.14, 1.1, 'pole', 'steel', { pattern: 'metal', level: 1 });
+    round(0, 1.05, 0, 0.24, 0.24, 'dome', 'grey', { pattern: 'metal', level: 1 });
+  },
+  /** A bin for the street, 1 m high. */
+  bin({ round, box }) {
+    round(0, 0, 0, 0.24, 0.8, 'pot', 'green', { pattern: 'metal', solid: true });
+    round(0, 0.8, 0, 0.27, 0.16, 'dome', 'dark', { pattern: 'metal' });
+    box([-0.12, 0.12, 0.66, 0.76, 0.18, 0.26], 'black');
+  },
+  /** A box of flowers, 1.6 m long along x. */
+  flowerbox({ box, round }) {
+    box([-0.8, 0.8, 0, 0.42, -0.2, 0.2], 'wood', { pattern: 'wood', solid: true });
+    box([-0.74, 0.74, 0.34, 0.6, -0.16, 0.16], 'leaf', { pattern: 'leaves' });
+    round(-0.62, 0.56, 0, 0.1, 0.14, 'ball', 'red', { rows: [[3, 0.56, 0, 0]] });
+    round(-0.34, 0.56, 0.06, 0.1, 0.14, 'ball', 'yellow', { rows: [[3, 0.34, 0, 0]] });
+  },
+  /** A machine that gives money, for a wall behind it. */
+  atm({ box }) {
+    box([-0.45, 0.45, 0.5, 1.9, 0, 0.14], 'steel', { pattern: 'metal' });
+    box([-0.28, 0.28, 1.2, 1.55, 0.13, 0.16], 'turquoise', { pattern: 'glow', extra: 1 });
+    box([-0.2, 0.2, 0.98, 1.08, 0.13, 0.24], 'dark');
+    box([-0.3, 0.3, 0.76, 0.84, 0.13, 0.2], 'black');
+    box([-0.5, 0.5, 1.9, 2.1, 0, 0.3], 'blue');
+  },
+  /** An arcade machine, 1.8 m high, with each of the three games. */
+  ...Object.fromEntries([0, 1, 2].map((game) => [`cabinet${game}`, (/** @type {Kit} */ { box, round }) => {
+    const color = /** @type {const} */ (['red', 'blue', 'green'])[game];
+    box([-0.36, 0.36, 0, 0.9, -0.4, 0.34], 'night', { solid: true });
+    box([-0.36, 0.36, 0.9, 1.9, -0.4, -0.06], 'night', { solid: true });
+    box([-0.4, -0.35, 0, 1.92, -0.42, 0.3], color, { mirror: 'x' });
+    box([-0.35, 0.35, 0.9, 0.97, -0.08, 0.38], color);
+    box([-0.3, 0.3, 1.04, 1.5, -0.07, -0.03], 'black', { pattern: 'screen', extra: game });
+    box([-0.35, 0.35, 1.6, 1.86, -0.08, 0.06], 'yellow', { pattern: 'glow', extra: 1 });
+    round(-0.16, 0.97, 0.2, 0.02, 0.1, 'pole', 'grey');
+    round(-0.16, 1.05, 0.2, 0.045, 0.08, 'ball', 'red');
+    round(0.06, 0.97, 0.2, 0.035, 0.03, 'pole', 'yellow', { rows: [[3, 0.1, 0, 0]] });
+    box([-0.1, 0.1, 0.35, 0.5, 0.34, 0.36], 'grey', { pattern: 'metal' });
+  }])),
+  /** A petrol pump, 1.9 m high. */
+  pump({ box, round }) {
+    box([-0.4, 0.4, 0, 0.14, -0.35, 0.35], 'grey');
+    box([-0.34, 0.34, 0.14, 1.6, -0.24, 0.24], 'white', { solid: true, level: 1 });
+    box([-0.35, 0.35, 0.14, 0.5, -0.25, 0.25], 'red');
+    box([-0.24, 0.24, 1.08, 1.4, 0.23, 0.26], 'turquoise', { pattern: 'glow', extra: 1, mirror: 'z' });
+    box([-0.36, 0.36, 1.6, 1.9, -0.26, 0.26], 'orange', { level: 1 });
+    box([0.34, 0.42, 0.85, 1.15, -0.1, 0.1], 'dark', { mirror: 'x' });
+    round(0.44, 0.35, 0.02, 0.025, 0.6, 'pole', 'black', { mirror: 'x' });
+  },
 };

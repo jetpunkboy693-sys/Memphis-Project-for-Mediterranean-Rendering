@@ -33,6 +33,18 @@
         { "landmark": "National Bank of Aegypt", "x": -96, "z": -89 },
         { "landmark": "National Library", "x": 96, "z": -89 }
       ]
+    },
+    {
+      "name": "Building Row", "x": 720, "z": 60, "seed": 21, "isBare": true,
+      "trees": ["sycamore fig", "date palm", "Nile acacia", "olive"], "shrubs": ["henna", "bush"],
+      "streets": [
+        [[-194, 0], [-104, 0], [-14, 0], [78, 0], [170, 0]],
+        [[170, -36], [170, 0], [170, 36]]
+      ],
+      "row": { "x": -182, "z": -7, "apart": 2, "landmarks": [
+        "market", "tennis court", "seker-hamat court", "swimming pool", "fisher house", "potter house", "pigeon house", "apartment house",
+        "cafe", "bakery", "butcher", "convenience store", "iPear", "local bank", "liquor store", "arcade", "11-7", "corner store"
+      ] }
     }
   ]
 }
