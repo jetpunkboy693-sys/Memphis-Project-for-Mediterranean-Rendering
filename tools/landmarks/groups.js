@@ -41,7 +41,7 @@ export const GROUPS = {
   brazier({ round }) {
     round(0, 0, 0, 0.3, 1, 'papyrus', 'basalt', solid);
     round(0, 1, 0, 0.42, 0.3, 'bowl', 'bronze', { pattern: 'metal', level: 1 });
-    round(0, 1.25, 0, 0.26, 0.35, 'cone', 'gold', { pattern: 'glow', extra: 1 });
+    round(0, 1.25, 0, 0.26, 0.35, 'cone', 'gold', { pattern: 'glow', extra: 1, level: 1 });
   },
   /** 2 m long. */
   bench({ box }) {
@@ -119,28 +119,6 @@ export const GROUPS = {
     round(1, 0.98, 0, 0.34, 0.12, 'bowl', 'gold', { mirror: 'x', pattern: 'metal', level: 1 });
     round(-1, 1.08, 0, 0.13, 0.26, 'jar', 'red');
     box([0.95, 1.05, 1.08, 1.6, -0.02, 0.02], 'white', { pattern: 'cloth', extra: 9 });
-  },
-  /** A tall window of stained glass light, 2 m wide and 6 m high, for the front of a wall: a frame, a sun and a lotus. */
-  litWindow({ box, round }) {
-    box([-1.25, 1.25, -0.3, 6.3, 0, 0.1], 'marbleDark', { level: 1 });
-    box([-1, 1, 0, 6, 0.08, 0.16], 'sky', { pattern: 'window', extra: 0.4, level: 2 });
-    box([-0.05, 0.05, 0, 6, 0.15, 0.22], 'gold', { pattern: 'metal', level: 1, rows: [[2, 0.66, 0, 0]] });
-    box([-1, 1, 1.9, 2, 0.15, 0.22], 'gold', { pattern: 'metal', level: 1, rows: [[2, 0, 2, 0]] });
-    box([-1.4, 1.4, 6.3, 6.6, 0, 0.4], 'blue', { level: 1 });
-    round(0, 6.5, 0.3, 0.22, 0.4, 'ball', 'gold', { pattern: 'metal' });
-    box([-1.4, 1.4, -0.5, -0.3, 0, 0.35], 'marble', { level: 1 });
-  },
-  /** A pair of great doors that stay shut, 4 m wide and 7 m high, in a frame that leans in like the gate of a temple. */
-  greatGate({ box, taper, round, use }) {
-    taper([-3.2, 3.2, 0, 8.2, -0.1, 0.5], 0.5, 0, 'marble', { pattern: 'marble', level: 2 });
-    box([-2.2, 2.2, 0, 7, 0.45, 0.58], 'wood', { pattern: 'wood', level: 2, solid: true });
-    for (const y of [0.6, 2.4, 4.2, 6]) box([-2.2, 2.2, y, y + 0.32, 0.56, 0.64], 'gold', { pattern: 'metal', level: 1 });
-    round(0.5, 1.2, 0.58, 0.14, 0.2, 'ball', 'gold', { mirror: 'x', rows: [[3, 0.55, 0, 0], [3, 0, 1.8, 0]] });
-    box([-0.05, 0.05, 0, 7, 0.56, 0.68], 'dark', { level: 1 });
-    round(0.3, 2.9, 0.6, 0.2, 0.4, 'ball', 'gold', { pattern: 'metal', mirror: 'x', level: 1 });
-    box([-3, 3, 8.1, 9, -0.1, 0.9], 'blue', { level: 2 });
-    for (let i = 0; i < 9; i++) box([-2.85 + i * 0.66, -2.43 + i * 0.66, 8.15, 8.95, 0.88, 0.95], i % 2 ? 'gold' : 'red');
-    use('wings', 0, 8.05, 0.95, 0.9);
   },
   /** A painted papyrus in a frame, 2.4 m wide, for a wall behind it. */
   papyrus({ box, round }) {
@@ -395,5 +373,38 @@ export const GROUPS = {
     box([-0.36, 0.36, 1.6, 1.9, -0.26, 0.26], 'orange', { level: 1 });
     box([0.34, 0.42, 0.85, 1.15, -0.1, 0.1], 'dark', { mirror: 'x' });
     round(0.44, 0.35, 0.02, 0.025, 0.6, 'pole', 'black', { mirror: 'x' });
+  },
+
+  // --- Offices of the state ---
+
+  /** A desk 2 m wide with papers, a lamp and a chair behind it. */
+  desk({ box, round, use }) {
+    box([-1, 1, 0.72, 0.8, -0.45, 0.45], 'wood', { pattern: 'wood', solid: true });
+    box([-0.95, -0.45, 0, 0.72, -0.4, 0.4], 'bronze', { pattern: 'wood', mirror: 'x' });
+    box([-0.3, 0.2, 0.8, 0.83, -0.2, 0.15], 'linen', { pattern: 'reed' });
+    round(0.7, 0.8, 0, 0.1, 0.05, 'pole', 'gold', { pattern: 'metal' });
+    round(0.7, 0.84, 0, 0.025, 0.32, 'pole', 'gold');
+    round(0.7, 1.12, 0, 0.19, 0.17, 'lampshade', 'green');
+    use('chair', 0, 0, -0.85, 1);
+  },
+  /** A sofa with a low table before it, 2.2 m wide. */
+  sofa({ box, round }) {
+    box([-1.1, 1.1, 0.1, 0.42, -0.4, 0.4], 'blue', { pattern: 'cloth', extra: 9, solid: true });
+    box([-1.1, 1.1, 0.42, 0.9, -0.42, -0.2], 'blue', { pattern: 'cloth', extra: 9 });
+    box([-1.16, -0.96, 0.1, 0.62, -0.42, 0.4], 'gold', { pattern: 'wood', mirror: 'x' });
+    box([-0.7, -0.3, 0.42, 0.76, -0.2, -0.06], 'yellow', { pattern: 'rug', mirror: 'x' });
+    box([-0.6, 0.6, 0.34, 0.4, 0.8, 1.4], 'wood', { pattern: 'wood', solid: true });
+    box([-0.55, -0.47, 0, 0.34, 0.86, 1.34], 'gold', { mirror: 'x' });
+    round(0, 0.4, 1.1, 0.14, 0.12, 'bowl', 'turquoise');
+  },
+  /** What is over a window of a wall behind it, 2 m wide: a blue beam with a small sun. Its foot is the top of the window. */
+  windowTop({ box, round }) {
+    box([-1.4, 1.4, 0.25, 0.55, 0, 0.4], 'blue', { level: 1 });
+    round(0, 0.45, 0.3, 0.22, 0.4, 'ball', 'gold', { pattern: 'metal' });
+  },
+  /** A curtain on the left side of a window 2 m wide, for a room whose wall is behind it. */
+  curtain({ box }) {
+    box([-1.3, -0.72, 0, 6, 0, 0.12], 'red', { pattern: 'cloth', extra: 9, mirror: 'x' });
+    box([-1.4, 1.4, 6, 6.14, 0, 0.18], 'gold', { pattern: 'metal' });
   },
 };

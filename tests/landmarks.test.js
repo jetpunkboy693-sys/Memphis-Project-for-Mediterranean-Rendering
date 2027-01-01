@@ -30,7 +30,7 @@ test('the file is up to date, small, and keeps every number', () => {
 });
 
 /** Rooms that stay shut; they only show through windows and grilles. */
-const SHUT = { 'Parliament of Aegypt': [0], 'Palace of the Pharaoh': [0], 'National Bank of Aegypt': [1] };
+const SHUT = { 'Supreme Court of Aegypt': [2, 3], 'Parliament of Aegypt': [0, 1, 2], 'Palace of the Pharaoh': [0, 3], 'National Bank of Aegypt': [1], 'National Library': [1, 2] };
 const CELL = 0.2;
 
 /** Every spot that somebody can walk to from the street in front. Gives back the numbers of the rooms they get into, and the highest floor. @param {typeof buildings[0]} building */
@@ -117,7 +117,7 @@ test('sculptures are closed, low-poly, and lose their finest parts far away', ()
   Object.keys(SCULPTURES).forEach((name, i) => {
     const [near, far] = [buildSculpture(file.sculptures[i]), buildSculpture(file.sculptures[i], true)];
     const count = near.positions.length / 9;
-    assert.ok(count > 200 && count < 2400, `${name} has ${count} triangles`);
+    assert.ok(count > 200 && count < (name === 'sphinx' ? 320 : 2400), `${name} has ${count} triangles`);
     assert.ok(far.positions.length <= near.positions.length);
     assert.ok(near.positions.every(Number.isFinite) && near.normals.every(Number.isFinite));
     // All sides of a closed shape add up to nothing: no hole, and none turned inside out.
@@ -138,4 +138,44 @@ test('sculptures are closed, low-poly, and lose their finest parts far away', ()
 test('names and signs: every sort of store gets many names, and every text fits on its sign', () => {
   for (const store of SORTS) for (let seed = 0; seed < 40; seed++) assert.ok(nameStore(store, createRandom(seed)).length <= 26);
   for (const { items } of file.landmarks) for (const { text } of items) if (text) assert.ok(signOf(text) >= 0 && text.length <= 42, text);
+});
+
+test('the head of a sphinx shows at most 9 faces from the front, without its cloth and crown', () => {
+  const number = Object.keys(SCULPTURES).indexOf('sphinx');
+  const { rows } = file.sculptures[number];
+  const face = rows.findIndex(({ pattern }) => pattern === PATTERN.face);
+  // The face itself, and the nose, which follows it.
+  const { normals } = buildSculpture({ rows: rows.slice(face, face + 2), solids: [] });
+  const seen = new Set();
+  for (let i = 0; i < normals.length; i += 9) if (normals[i + 2] > 0.02) seen.add([0, 1, 2].map((n) => normals[i + n].toFixed(2)).join());
+  assert.ok(seen.size >= 5 && seen.size <= 9, `${seen.size} faces`);
+});
+
+test('no stairs or terraces float: under everything low that people walk on there is stone or earth', () => {
+  for (const { name, blocks, surfaces, plan } of buildings) {
+    const isInRoom = (/** @type {number} */ x, /** @type {number} */ z, /** @type {number} */ y) => plan.rooms.some(({ area, base }) => x > area.x0 - 0.6 && x < area.x1 + 0.6 && z > area.z0 - 0.6 && z < area.z1 + 0.6 && y > base - 0.1);
+    for (const { x0, x1, z0, z1, y, slopeZ, slopeX = 0 } of surfaces) for (const [u, v] of [[0.02, 0.02], [0.98, 0.02], [0.02, 0.98], [0.98, 0.98], [0.5, 0.5]]) {
+      const [x, z] = [x0 + (x1 - x0) * u, z0 + (z1 - z0) * v];
+      const high = y + slopeZ * (z - z0) + slopeX * (x - x0);
+      if (high > 3.3 || high < 0.5 || isInRoom(x, z, high)) continue;
+      // From the top down, one block has to follow the other, until the ground.
+      let down = high;
+      for (;;) {
+        const next = blocks.filter((block) => x >= block.x0 - 0.01 && x <= block.x1 + 0.01 && z >= block.z0 - 0.01 && z <= block.z1 + 0.01 && block.y0 < down - 0.005 && block.y1 > down - 0.26).reduce((least, { y0 }) => Math.min(least, y0), down);
+        if (next === down) break;
+        down = next;
+      }
+      const isPlank = /pool|fisher/.test(name); // a diving board and a jetty stand on posts
+      assert.ok(isPlank || down < 0.25, `${name}: nothing under the floor at ${x.toFixed(1)}, ${z.toFixed(1)}, which is ${high.toFixed(2)} high; it ends at ${down.toFixed(2)}`);
+    }
+  }
+});
+
+test('every window has a room or glass behind it, never stone', () => {
+  for (const { name, blocks, plan } of buildings) for (const { x0, x1, z0, z1, y0, pattern, profile } of blocks) {
+    if (pattern !== PATTERN.window) continue;
+    // Only domes and roofs of glass may be drawn; everything that can be reached is a real opening.
+    assert.ok(profile !== -1 || y0 > 15, `${name}: a painted window at ${x0.toFixed(1)}, ${y0.toFixed(1)}, ${z0.toFixed(1)}`);
+    assert.ok(plan.rooms.length && x1 > x0 && z1 > z0);
+  }
 });

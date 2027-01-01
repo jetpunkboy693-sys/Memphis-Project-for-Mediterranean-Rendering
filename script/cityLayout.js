@@ -22,7 +22,7 @@ import { clamp, createRandom, lerp, smooth } from './shorthands.js';
 /** A tree or bush that stands by itself. @typedef {{ x: number, z: number, id: number, size: number, random: number }} Greenery */
 /** Something from landmarks.bin, on paved ground of its own. width, depth: of that ground. @typedef {Stand & { number: number, width: number, depth: number, seed: number, area: number[], trees: import('./cityDecompresser.js').Tree[] }} Place */
 /** blocks: the paved ground between grid streets. @typedef {{ network: import('./roads.js').Network, blocks: Rect[], lots: Lot[], gardens: Garden[], places: Place[], alleys: Alley[], planters: Planter[], lights: Stand[], signals: Signal[], lanterns: Lanterns[], bays: Bay[], greenery: Greenery[], radius: number, bounds: Rect,
- *   depthOfGround: (x: number, z: number) => number, depthAt: (x: number, z: number) => number, groundAt: (x: number, z: number) => number | null }} Layout */
+ *   depthOfGround: (x: number, z: number) => number, depthAt: (x: number, z: number) => number, groundAt: (x: number, z: number) => number | null, greenAt: (x: number, z: number) => number | null }} Layout */
 
 /** @type {WeakMap<City, Layout>} */
 const known = new WeakMap();
@@ -421,6 +421,17 @@ function createLayout({ road, sidewalk, seed, trees, shrubs, grids, bends, sites
       for (const mark of marks) best = Math.max(best, between + (mark.isBend ? ground : 0) - Math.hypot(x - mark.x, z - mark.z));
       return best;
     },
+    /** Height of the grass beside winding streets, or null where there is none: on plots, paths and squares. */
+    greenAt(x, z) {
+      const green = depthOfGround(x, z);
+      if (green < 0.8 || blocks.some((own) => x > own.x0 && x < own.x1 && z > own.z0 && z < own.z1) || findRoad(x, z, null, true).away < between + 0.25) return null;
+      const isTaken = [...lots, ...alleys].some((own) => {
+        if (Math.abs(own.x - x) + Math.abs(own.z - z) > 34) return false;
+        const spot = placeFrom(own, x, z);
+        return Math.abs(spot.x) < own.width / 2 + 0.15 && Math.abs(spot.z) < own.depth / 2 + own.reach + 0.15;
+      });
+      return isTaken ? null : greenHeight(green);
+    },
     groundAt(x, z) {
       const { away } = findRoad(x, z);
       if (network.islands.some((island) => Math.hypot(x - island.x, z - island.z) < CITY.roundabout.radius - half)) return CITY.kerb;
@@ -430,7 +441,7 @@ function createLayout({ road, sidewalk, seed, trees, shrubs, grids, bends, sites
         const own = placeFrom(bay, x, z);
         return Math.abs(own.x) < bay.width / 2 && Math.abs(own.z) < bay.depth / 2 + 0.3;
       })) return 0;
-      if (away < between || blocks.some(({ x0, x1, z0, z1 }) => x >= x0 && x <= x1 && z >= z0 && z <= z1) || places.some((own) => depthIn(own, x, z) > 0)) return CITY.kerb;
+      if (away < between || blocks.some(({ x0, x1, z0, z1 }) => x >= x0 && x <= x1 && z >= z0 && z <= z1) || places.some((own) => depthIn(own, x, z) > -0.02)) return CITY.kerb;
       const green = depthOfGreen(x, z);
       return green > 0 ? greenHeight(green) : null;
     },

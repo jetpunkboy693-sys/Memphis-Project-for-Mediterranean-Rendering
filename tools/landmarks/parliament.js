@@ -1,5 +1,5 @@
 // The Parliament of Aegypt: a dome over a round hall, between two wings with pylons. Nobody gets in, but the seats, the speaker's chair and the flags can be seen through the high windows.
-import { addCornice, addFrieze } from './mall.js';
+import { addCornice, addWing, furnishOffice } from './mall.js';
 
 const BASE = 2.6;
 
@@ -13,7 +13,7 @@ export const PARLIAMENT = {
     box([-60, 60, 0, 0.17, -36, 30], 'paving', { pattern: 'paving', level: 2 });
     box([-3.5, 3.5, 0.12, 0.2, 19, 30], 'floorRed', { pattern: 'tiles', level: 2 });
     box([-53, 53, 0.1, 1.3, -30, 7.4], 'marbleDark', { pattern: 'marble', solid: true, floor: true, level: 2 });
-    box([-19, 19, 1.3, BASE - 0.05, -27, 13], 'marble', { pattern: 'marble', solid: true, floor: true, level: 2 });
+    for (const [half, z0, z1] of [[16.8, -27, 4], [19, 4, 13]]) box([-half, half, 0.1, BASE - 0.05, z0, z1], 'marble', { pattern: 'marble', solid: true, floor: true, level: 2 });
     steps([-15, 15, 0.17, BASE - 0.05, 13, 19], 'marble');
 
     // --- The chamber. Its front is mostly glass ---
@@ -22,20 +22,29 @@ export const PARLIAMENT = {
     wall('x', -23.6, -1, [-16.6, 16.6, BASE - 0.1, 18], hall, -1, [], { thick: 0.6 });
     for (const side of [-1, 1]) wall('z', side * 16.6, side, [-23.6, 5.6, BASE - 0.1, 18], hall, -1, [], { thick: 0.6 });
     const inside = { room: hall };
-    // Three rising half circles of benches, open towards the speaker at the back.
-    for (const [ring, radius] of [5.6, 8.6, 11.6].entries()) {
-      const count = 7 + ring * 3;
+    // Three rising half circles, open towards the speaker. Every step, desk and bench is a piece of the same ring, just as long as its share of it, so they meet without gaps.
+    for (const [ring, count] of [9, 10, 18].entries()) {
+      const radius = 5.4 + ring * 2.9;
+      const low = BASE + ring * 0.45;
+      const step = Math.PI / count;
+      /** Half the length of a piece that lies at a distance from the middle. @param {number} away */
+      const halfAt = (away) => away * Math.tan(step / 2);
       for (let i = 0; i < count; i++) {
-        const angle = ((i + 0.5) / count - 0.5) * Math.PI * 1.02;
-        const [x, z, yaw] = [Math.sin(angle) * radius, -12 + Math.cos(angle) * radius, (angle * 180) / Math.PI + 180];
-        const half = (radius * Math.PI * 0.45) / count;
-        const low = BASE + ring * 0.45;
-        if (ring) box([x - half * 1.1, x + half * 1.1, BASE, low, z - 1.3, z + 1.3], 'marbleDark', { ...inside, yaw });
-        box([x - half, x + half, low + 0.42, low + 0.56, z - 0.35, z + 0.3], 'red', { pattern: 'cloth', extra: 9, ...inside, yaw });
-        box([x - half, x + half, low + 0.5, low + 1.15, z - 0.42, z - 0.32], 'wood', { pattern: 'wood', ...inside, yaw });
-        const [deskX, deskZ] = [Math.sin(angle) * (radius - 1.05), -12 + Math.cos(angle) * (radius - 1.05)];
-        box([deskX - half * 0.86, deskX + half * 0.86, low, low + 0.9, deskZ - 0.12, deskZ + 0.14], 'wood', { pattern: 'wood', ...inside, yaw });
-        box([deskX - 0.2, deskX + 0.2, low + 0.9, low + 0.93, deskZ - 0.14, deskZ + 0.14], 'linen', { ...inside, yaw });
+        const angle = (i + 0.5) * step - Math.PI / 2;
+        const yaw = (angle * 180) / Math.PI + 180;
+        /** A piece of the ring. from, to: its distance from the middle. @param {number} from @param {number} to @param {number} y0 @param {number} y1 @param {import('./kit.js').Color} color @param {import('./kit.js').Options} options @param {number} [share] of its length */
+        const piece = (from, to, y0, y1, color, options, share = 1) => {
+          const away = (from + to) / 2;
+          const [x, z, half] = [Math.sin(angle) * away, -12 + Math.cos(angle) * away, halfAt(share < 1 ? away : to) * share];
+          box([x - half, x + half, y0, y1, z - (to - from) / 2, z + (to - from) / 2], color, { ...options, ...inside, yaw });
+        };
+        if (ring) piece(radius - 1.35, radius + 1.55, BASE, low, 'marbleDark', {});
+        piece(radius - 1.1, radius - 0.84, low, low + 0.86, 'wood', { pattern: 'wood' });
+        piece(radius - 1.16, radius - 0.66, low + 0.86, low + 0.92, 'bronze', { pattern: 'wood' });
+        piece(radius - 1, radius - 0.76, low + 0.92, low + 0.94, 'linen', { pattern: 'reed' }, 0.28);
+        piece(radius - 0.1, radius + 0.5, low + 0.4, low + 0.54, 'red', { pattern: 'cloth', extra: 9 }, 0.9);
+        piece(radius + 0.5, radius + 0.6, low + 0.3, low + 1.15, 'red', { pattern: 'cloth', extra: 9 }, 0.9);
+        piece(radius, radius + 0.4, low, low + 0.4, 'wood', { pattern: 'wood' }, 0.8);
       }
     }
     box([-5, 5, BASE, BASE + 0.9, -22.8, -17.4], 'marble', { pattern: 'marble', ...inside });
@@ -66,11 +75,12 @@ export const PARLIAMENT = {
     // --- Wings: lit windows between flat pillars, and a pylon at each end ---
     for (const side of [-1, 1]) {
       const [x0, x1] = side > 0 ? [17, 40] : [-40, -17];
-      box([x0, x1, 1.3, 14, -21, 2.4], 'marble', { pattern: 'marble', solid: true, level: 2 });
+      const wing = addWing(building, [x0, x1, -21, 2.4], [1.5, 10.5, 14], { front: [0, 1, 2, 3].map((i) => side * (21.6 + i * 5.1)), size: [2, 1.9, 7.6], floor: 'floorRed' });
+      furnishOffice(building, wing, 1.5, [x0 + 0.7, x1 - 0.7, -20.4, 1.8]);
+      box([x0, x1, 13.6, 14, -21, 2.4], 'marbleDark', { level: 2 });
       addCornice(building, [x0, x1, -21, 2.4], 14, 1.2);
-      for (let i = 0; i < 4; i++) use('litWindow', side * (21.6 + i * 5.1), 3.4, 2.4, 0.95);
       for (let i = 0; i < 5; i++) box([side * (19.1 + i * 5.1) - 0.45, side * (19.1 + i * 5.1) + 0.45, 1.3, 13.6, 2.4, 2.75], 'marbleDark', { pattern: 'marble', level: 1 });
-      taper([side * 45 - 6.5, side * 45 + 6.5, 1.2, 24, -14, 5], 1.5, 1.4, 'marble', { pattern: 'marble', solid: true, level: 2 });
+      taper([side * 46 - 6, side * 46 + 6, 1.2, 24, -14, 5], 1.5, 1.4, 'marble', { pattern: 'marble', solid: true, level: 2 });
       addCornice(building, [side * 45 - 5.1, side * 45 + 5.1, -12.7, 3.7], 24, 1.4);
       for (const y of [9, 12.4, 15.8]) taper([side * 45 - 5.4 + y * 0.03, side * 45 + 5.4 - y * 0.03, y, y + 2.9, 3, 4.95 - y * 0.055], 0.1, 0.16, 'marble', { pattern: 'glyphs', extra: 2.8, level: 1 });
       use('seatedKing', side * 45, 1.3, 7.4, 1.25);

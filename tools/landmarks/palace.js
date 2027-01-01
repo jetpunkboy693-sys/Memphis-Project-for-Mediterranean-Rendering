@@ -1,6 +1,6 @@
 // The Palace of the Pharaoh: two pylons with flags, a court with a pool, and behind it three parts: on the left a wing that is open to everybody as a museum, in the middle the throne hall,
 // which can only be seen through its windows, and on the right the private rooms, which are shut.
-import { addCornice, addFrieze } from './mall.js';
+import { addCornice, addFence, addFrieze, addWing } from './mall.js';
 
 const BASE = 2.4;
 
@@ -9,12 +9,12 @@ export const PALACE = {
   name: 'Palace of the Pharaoh', area: [-64, 64, -62, 40], top: 46, reach: [70, 450],
   bodies: [[8.5, 27.5, 30, 16, 27], [-27.5, -8.5, 30, 16, 27], [-17, 17, 20, -50, -21], [-50, -18, 11, -48, -21], [18, 50, 11, -48, -21]],
   trees: [
-    { at: [33, 3, 0.2], plant: 'date palm', size: 1.05, mirror: true, rows: [[2, 9, 0], [3, 0, -8]] }, { at: [13.5, 7, 0.7], plant: 'date palm', size: 0.8, mirror: true, rows: [[1], [3, 0, -8]] },
+    { at: [33, 3, 0.2], plant: 'date palm', size: 1.05, mirror: true, rows: [[2, 9, 0], [3, 0, -8]] }, { at: [16.4, 7, 0.7], plant: 'date palm', size: 0.8, mirror: true, rows: [[1], [3, 0, -8]] },
     { at: [34, 33, 0.2], plant: 'sycamore fig', size: 0.8, mirror: true, rows: [[3, 10, 0]] }, { at: [50, -6, 0.2], plant: 'Nile acacia', size: 0.8, mirror: true, rows: [[2, 0, 12]] },
   ],
   build(building) {
     const { box, taper, round, steps, sign, use, room, wall, pit, plaque } = building;
-    for (const [x0, x1, z0, z1] of [[-64, 64, -62, -14], [-64, -7, -14, 8], [7, 64, -14, 8], [-64, 64, 8, 40]]) box([x0, x1, 0, 0.17, z0, z1], 'paving', { pattern: 'paving', level: 2 });
+    for (const [x0, x1, z0, z1] of [[-64, 64, -62, -14], [-9, 9, -14, 8], [-64, 64, 8, 40]]) box([x0, x1, 0, 0.17, z0, z1], 'paving', { pattern: 'paving', level: 2 });
 
     // --- The gate: two towers 32 m high with carved kings, masts, and an opening between them that people walk through ---
     for (const side of [-1, 1]) {
@@ -45,18 +45,25 @@ export const PALACE = {
 
     // --- The court: a pool on each side of the red way ---
     for (const side of [-1, 1]) {
-      const [x0, x1] = side > 0 ? [7, 11.6] : [-11.6, -7];
+      const [x0, x1] = side > 0 ? [9, 14] : [-14, -9];
       pit([x0, x1, -14, 8], -0.9, 0.05);
-      box([x0, x1, -1, -0.9, -14, 8], 'turquoise', { pattern: 'tiles', level: 2 });
+      box([x0, x1, -1, -0.9, -14, 8], 'blue', { level: 2 });
       box([x0, x1, 0.03, 0.05, -14, 8], 'water', { pattern: 'pool', level: 2 });
       for (const [a0, a1, b0, b1] of [[x0 - 0.4, x0, -14.4, 8.4], [x1, x1 + 0.4, -14.4, 8.4], [x0, x1, -14.4, -14], [x0, x1, 8, 8.4]]) box([a0, a1, -1, 0.5, b0, b1], 'marble', { pattern: 'marble', solid: true, level: 2 });
-      box([side > 0 ? 11.6 : -64, side > 0 ? 64 : -11.6, 0, 0.17, -14, 8], 'paving', { pattern: 'paving', level: 2 });
-      use('jet', side * 9.3, -0.2, -11, 1, { rows: [[4, 0, 0, 5.4]] });
-      use('sphinx', side * 5, 0.15, -9, 0.72, { rows: [[3, 0, 0, 8]], turn: side > 0 ? 3 : 1 });
-      use('tub', side * 13.5, 0.15, 7, 1.1, { rows: [[3, 0, 0, -8]] });
-      use('lantern', side * 14.8, 0.15, 3, 1.15, { rows: [[3, 0, 0, -8]] });
-      box([side * 38 - 11, side * 38 + 11, 0.1, 0.24, -15, 6], 'lawn', { pattern: 'lawn', level: 2 });
-      use('hedge', side * 29, 0.2, 6.4, 1, { rows: [[5, side * 4.4, 0, 0]] });
+      addFence(building, [x0 - 0.2, x1 + 0.2, -14.2, 8.2], 0.5);
+      box([side > 0 ? 14 : -64, side > 0 ? 64 : -14, 0, 0.17, -14, 8], 'paving', { pattern: 'paving', level: 2 });
+      use('jet', side * 11.5, -0.2, -11, 1, { rows: [[4, 0, 0, 5.4]] });
+      // Sphinxes on bases of stone, in a strip of grass beside the red way.
+      use('sphinx', side * 5.7, 0.75, -9.6, 0.72, { rows: [[3, 0, 0, 7.6]], turn: side > 0 ? 3 : 1 });
+      box([side * 5.9 - 2.3, side * 5.9 + 2.3, 0.1, 0.64, -10.6, -8.6], 'limestone', { pattern: 'courses', extra: 0.27, solid: true, level: 2, rows: [[3, 0, 0, 7.6]] });
+      box([side * 5.9 - 2.4, side * 5.9 + 2.4, 0.64, 0.75, -10.7, -8.5], 'marble', { solid: true, level: 2, rows: [[3, 0, 0, 7.6]] });
+      box([side * 5.9 - 2.55, side * 5.9 + 2.55, 0.1, 0.2, -13.2, 7.8], 'marbleDark', { level: 1 });
+      box([side * 5.9 - 2.4, side * 5.9 + 2.4, 0.1, 0.23, -13, 7.6], 'lawn', { pattern: 'lawn', level: 2 });
+      use('tub', side * 16.4, 0.15, 7, 1.1, { rows: [[3, 0, 0, -8]] });
+      use('lantern', side * 16.4, 0.15, 3, 1.15, { rows: [[3, 0, 0, -8]] });
+      box([side * 38 - 11.3, side * 38 + 11.3, 0.1, 0.2, -11.6, 6.3], 'marbleDark', { level: 1 });
+      box([side * 38 - 11, side * 38 + 11, 0.1, 0.24, -11.3, 6], 'lawn', { pattern: 'lawn', level: 2 });
+      use('hedge', side * 29, 0.2, 5.4, 1, { rows: [[5, side * 4.4, 0, 0]] });
     }
 
     // --- The terrace with the three parts of the palace ---
@@ -100,7 +107,7 @@ export const PALACE = {
     // The left wing, open to visitors: three rooms in a row.
     const y1 = 9.4;
     const rooms = [room([-33, -17.4, -47, -22], BASE, y1, { floor: 'floorRed', lamp: 5 }), room([-49, -33.6, -47, -22], BASE, y1, { floor: 'floorBlue', lamp: 5 })];
-    wall('x', -21.4, 1, [-33.3, -16.8, BASE - 0.1, 11], rooms[0], -1, [['arch', -30.5, 2.4, 0.1, 4.4], ['tall', -25.4, 2.2, 1.3, 5.6], ['tall', -20.6, 2.2, 1.3, 5.6]], { thick: 0.6 });
+    wall('x', -21.4, 1, [-33.3, -16.8, BASE - 0.1, 11], rooms[0], -1, [['doors', -30.5, 2.4, 0.1, 4.4], ['tall', -25.4, 2.2, 1.3, 5.6], ['tall', -20.6, 2.2, 1.3, 5.6]], { thick: 0.6 });
     wall('x', -21.4, 1, [-49.6, -33.3, BASE - 0.1, 11], rooms[1], -1, [['tall', -46, 2.2, 1.3, 5.6], ['tall', -41.4, 2.2, 1.3, 5.6], ['tall', -36.8, 2.2, 1.3, 5.6]], { thick: 0.6 });
     wall('z', -33, 1, [-47.6, -22, BASE - 0.1, 11], rooms[1], rooms[0], [['arch', -34.5, 4, 0.1, 5]], { thick: 0.6 });
     wall('x', -47.6, -1, [-33.3, -16.8, BASE - 0.1, 11], rooms[0], -1, [], { thick: 0.6 });
@@ -136,14 +143,18 @@ export const PALACE = {
     plaque('The jackal on his shrine|Anubis lay at the door of the treasury, under a linen shirt, and looked at everybody who came in. The shrine has poles, so that priests could carry him.', -45.2, BASE, -31.4, { ...b, turn: 1 });
 
     // The right wing: curtains behind the windows, a shut gate, and no visitors.
-    box([16.8, 49.6, BASE - 0.1, 11, -47.6, -21.4], 'marble', { pattern: 'marble', solid: true, level: 2 });
-    for (const x of [21.6, 26.4, 39, 44]) {
-      use('litWindow', x, 3.6, -21.4, 0.85);
-      box([x - 0.84, x - 0.3, 3.65, 8.6, -21.26, -21.18], 'red', { pattern: 'cloth', extra: 9, level: 1 });
-      box([x + 0.3, x + 0.84, 3.65, 8.6, -21.26, -21.18], 'red', { pattern: 'cloth', extra: 9, level: 1 });
-    }
-    use('greatGate', 32.8, BASE, -21.4, 0.72);
-    building.spot('locked', 32.8, BASE + 1.4, -21);
+    const rest = addWing(building, [16.8, 49.6, -47.6, -21.4], [BASE, 9.4, 11], { front: [21.6, 26.4, 39, 44], right: [-41, -34, -27], size: [1.8, 1, 5.4], floor: 'green', gate: [32.8, 3, 5] });
+    const r = { room: rest };
+    for (const x of [21.6, 26.4, 39, 44]) use('curtain', x, BASE + 0.4, -21.95, 0.9, { ...r, turn: 2 });
+    box([18, 31, BASE, BASE + 0.03, -34, -24], 'red', { pattern: 'rug', ...r });
+    for (const [x, z, turn] of [[24, -32.6, 0], [20, -28.4, 1], [28, -28.4, 3]]) use('sofa', x, BASE, z, 1.2, { ...r, turn });
+    use('desk', 41.5, BASE, -27.4, 1.3, r);
+    use('scrolls', 36, BASE, -46.97, 1.5, { ...r, rows: [[3, 4.6, 0, 0]] });
+    use('papyrus', 21, BASE + 0.8, -46.95, 1.6, { ...r, rows: [[2, 5.6, 0, 0]] });
+    use('column', 31, BASE, -41, 0.7, { ...r, rows: [[2, 0, 0, 12]] });
+    use('falcon', 45, BASE, -40, 1.1, { ...r, turn: 3 });
+    for (const x of [19.4, 34, 47]) use('tub', x, BASE, -37, 0.8, r);
+    for (const x of [19.4, 34, 47]) round(x, BASE + 0.5, -37, 0.7, 1.9, 'ball', 'leaf', { pattern: 'leaves', ...r });
     for (const x of [29.2, 36.4]) use('jackal', x, BASE - 0.05, -18.6, 1.15);
     for (const x of [29.4, 31.4, 33.4, 35.4]) use('rope', x - 0.1, BASE - 0.05, -17, 1.3);
     for (const side of [-1, 1]) {

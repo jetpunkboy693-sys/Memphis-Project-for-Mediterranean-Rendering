@@ -213,12 +213,12 @@ function findPortals({ walls, stairs, rooms, stories }) {
   return portals;
 }
 
-/** The biggest things in a room that throw a shadow: furniture and stairs, but not walls or carpets. @param {Block[]} blocks @param {{ area: Rect, base: number, number: number }} room @param {number} lamp its height */
-export function findCasters(blocks, { area, base, number }, lamp) {
+/** The biggest things in a room that throw a shadow: furniture and stairs, but not walls or carpets. @param {Block[]} blocks @param {{ area: Rect, base: number, number: number }} room @param {number} lamp its height @param {boolean} [isHall] give back everything that is big enough to matter, because the nearest ones are picked later */
+export function findCasters(blocks, { area, base, number }, lamp, isHall = false) {
   const size = (/** @type {Block} */ { x0, x1, y0, y1, z0, z1 }) => (x1 - x0) * (z1 - z0) + (y1 - y0) * Math.max(x1 - x0, z1 - z0);
   return Float32Array.from(blocks
     .filter(({ x0, x1, y0, y1, z0, z1, pattern, part }) => (part === number || part === PART.shell) && pattern !== PATTERN.glow && pattern !== PATTERN.glass && y1 > base + 0.06 && y0 < lamp - 0.3 && y0 > base - 0.02 &&
       x0 > area.x0 - 0.02 && x1 < area.x1 + 0.02 && z0 > area.z0 - 0.02 && z1 < area.z1 + 0.02)
-    .sort((a, b) => size(b) - size(a)).slice(0, INTERIOR.shadow.most)
+    .sort((a, b) => size(b) - size(a)).filter((block) => !isHall || size(block) > 0.12).slice(0, isHall ? 400 : INTERIOR.shadow.most)
     .flatMap(({ x0, x1, y0, y1, z0, z1 }) => [x0, y0, z0, x1, Math.min(y1, lamp - 0.2), z1]));
 }

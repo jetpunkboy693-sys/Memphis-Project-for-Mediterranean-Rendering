@@ -474,3 +474,91 @@ test('a house hides only what lies fully behind it, and the wedge keeps everythi
   }
   assert.ok(!overlaps({ x0: 0, x1: 1, z0: 0, z1: 1 }, { x0: 1, x1: 2, z0: 0, z1: 1 }) && HOUSE.ground > CITY.kerb);
 });
+
+// ============================================================================
+// THE NATIONAL MALL AND BUILDING ROW
+// ============================================================================
+
+/** A world of its own, seen from the Mall, so that the other tests keep theirs. */
+const far = (() => {
+  const farOrigin = createWorldOrigin();
+  const farCities = createCities(new THREE.Scene(), farOrigin, files);
+  const view = new THREE.PerspectiveCamera(62, 16 / 9, 0.5, 6000);
+  view.position.set(250, 40, -470);
+  view.updateMatrixWorld();
+  farCities.update(view, view.position, 0);
+  return farCities;
+})();
+
+test('every room of every landmark has a floor, also where the circles of two cities overlap', () => {
+  let rooms = 0;
+  for (const { city, landmarks } of far.shown.values()) for (const { lot, plan, surfaces } of landmarks) for (const { area, base } of plan.rooms) {
+    rooms++;
+    for (let i = 1; i < 10; i++) for (let j = 1; j < 10; j++) {
+      const [x, z] = [area.x0 + ((area.x1 - area.x0) * i) / 10, area.z0 + ((area.z1 - area.z0) * j) / 10];
+      // Stairs rise from some floors, and come up through others.
+      if (surfaces.some((own) => (own.slopeZ || own.hole) && x > own.x0 - 0.2 && x < own.x1 + 0.2 && z > own.z0 - 0.2 && z < own.z1 + 0.2)) continue;
+      const spot = placeAt(lot, x, z);
+      const at = fromCity(city, spot.x, spot.z);
+      const ground = far.getGround(at.x, at.z, city.y + base + 0.05);
+      assert.ok(ground && Math.abs(ground.height - city.y - base) < 0.06, `landmark ${lot.number} at ${x.toFixed(1)}, ${z.toFixed(1)}: ${ground && ground.height - city.y} instead of ${base}`);
+    }
+  }
+  assert.ok(rooms > 30);
+});
+
+test('the ground of every landmark meets the sidewalk in front of it', () => {
+  for (const { city, landmarks, layout: own } of far.shown.values()) for (const { lot } of landmarks) {
+    if (lot.width < 6) continue; // the paving of a corner lies partly under the sidewalk itself
+    for (let x = lot.area[0] + 0.5; x < lot.area[1]; x += 2) for (let away = -0.4; away < 1; away += 0.05) {
+      const spot = placeAt(lot, x, lot.area[3] + away);
+      if (own.network.findRoad(spot.x, spot.z).away > own.network.half + own.network.walk + 1.2) continue; // no street on this side
+      const at = fromCity(city, spot.x, spot.z);
+      const ground = far.getGround(at.x, at.z, city.y + 0.5);
+      assert.ok(ground && Math.abs(ground.height - city.y - CITY.kerb) < 0.02, `landmark ${lot.number}: a gap ${away.toFixed(2)} m in front of it at ${x.toFixed(1)}`);
+    }
+  }
+});
+
+test('lawns have blades, and sound like grass; paths beside them do not', () => {
+  const mall = [...far.shown.values()].find(({ landmarks }) => landmarks.some(({ lot }) => lot.number === 0));
+  assert.ok(mall);
+  const look = (/** @type {number} */ x, /** @type {number} */ z) => far.getGround(...(/** @type {[number, number]} */ (Object.values(fromCity(mall.city, x, z)))), mall.city.y + 0.5);
+  assert.equal(look(45, 37)?.grass, 1);
+  assert.equal(look(45, 37)?.isStreet, false);
+  assert.equal(look(80, 30)?.grass, 0);
+  let blades = 0;
+  const eye = new THREE.Vector3(...Object.values(fromCity(mall.city, 45, 34)).flatMap((value, i) => (i ? [30, value] : [value])));
+  far.visitLawns(eye, 12, 10, 'test', (things, shiftX, shiftZ) => {
+    for (let i = 0; i < things.length; i += 4) {
+      const spot = toCity(mall.city, things[i] + shiftX, things[i + 2] + shiftZ);
+      assert.ok(Math.abs(things[i + 1] - mall.city.y - 0.2) < 0.15, `a blade ${things[i + 1] - mall.city.y} m high`);
+      assert.ok(Math.abs(spot.z) > 14 && Math.abs(spot.z) < 42);
+      blades++;
+    }
+  });
+  assert.ok(blades > 1000, `${blades} blades`);
+});
+
+test('both wings of a double door open and shut together', () => {
+  let found = 0;
+  for (const { city, landmarks } of far.shown.values()) for (const building of landmarks) for (const { box, door } of building.getInside().holes.flat()) {
+    if (!door || box.x1 - box.x0 < 1.9) continue;
+    const spot = placeAt(building.lot, (box.x0 + box.x1) / 2 - 0.5, (box.z0 + box.z1) / 2);
+    const at = fromCity(city, spot.x, spot.z);
+    const place = { ...at, y: city.y + box.y0 + 1.85 };
+    const wings = far.findDoor(place);
+    assert.ok(wings?.partner, `landmark ${building.lot.number} has a door with one wing`);
+    const shut = far.getSolids(at.x, at.z).length;
+    far.useDoor(wings);
+    const view = new THREE.PerspectiveCamera(62, 16 / 9, 0.5, 6000);
+    view.position.set(at.x, place.y, at.z);
+    for (let i = 0; i < 10; i++) far.update(view, view.position, 0.1);
+    assert.equal(far.getSolids(at.x, at.z).length, shut - 2, 'both wings are out of the way');
+    far.useDoor(wings);
+    for (let i = 0; i < 10; i++) far.update(view, view.position, 0.1);
+    assert.equal(far.getSolids(at.x, at.z).length, shut);
+    found++;
+  }
+  assert.ok(found >= 4, `${found} double doors`);
+});

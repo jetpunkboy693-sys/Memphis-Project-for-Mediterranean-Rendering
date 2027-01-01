@@ -17,7 +17,7 @@ export const BANK = {
     const hall = room([-20, 20, -12, 3], BASE, 13.4, { floor: 'marbleDark', pattern: 'marble', lamp: 6.4, ceiling: 'blue' });
     const vault = room([-20, 20, -25, -12.6], BASE, 9, { floor: 'basalt', pattern: 'marble', lamp: 4.2, ceiling: 'dark' });
     const low = BASE - 0.1;
-    wall('x', 3.6, 1, [-20.6, 20.6, low, 15], hall, -1, [['arch', 0, 3.6, 0.1, 5.6], ['tall', -8, 2.6, 1.4, 8.6], ['tall', 8, 2.6, 1.4, 8.6], ['tall', -15, 2.6, 1.4, 8.6], ['tall', 15, 2.6, 1.4, 8.6]], stone);
+    wall('x', 3.6, 1, [-20.6, 20.6, low, 15], hall, -1, [['doors', 0, 3.6, 0.1, 5.6], ['tall', -8, 2.6, 1.4, 8.6], ['tall', 8, 2.6, 1.4, 8.6], ['tall', -15, 2.6, 1.4, 8.6], ['tall', 15, 2.6, 1.4, 8.6]], stone);
     wall('x', -12, 1, [-20.6, 20.6, low, 15], vault, hall, [['tall', -9.6, 7, 1.2, 4.6], ['tall', 9.6, 7, 1.2, 4.6]], stone);
     wall('x', -25.6, -1, [-20.6, 20.6, low, 15], vault, -1, [], stone);
     for (const side of [-1, 1]) {

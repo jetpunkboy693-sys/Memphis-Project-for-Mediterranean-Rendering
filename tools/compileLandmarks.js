@@ -8,7 +8,7 @@ import { COURT } from './landmarks/court.js';
 import { GROUPS } from './landmarks/groups.js';
 import { createBuilding, createKit, createStone, PALETTE } from './landmarks/kit.js';
 import { LIBRARY } from './landmarks/library.js';
-import { MALL } from './landmarks/mall.js';
+import { CORNER_PAVING, MALL } from './landmarks/mall.js';
 import { MUSEUM } from './landmarks/museum.js';
 import { PALACE } from './landmarks/palace.js';
 import { PARLIAMENT } from './landmarks/parliament.js';
@@ -20,7 +20,7 @@ import { STORES } from './landmarks/stores.js';
 export const landmarkDir = new URL('../assets/landmarks/', import.meta.url);
 
 /** In the order of their numbers, which cities use: only ever add to the end. @type {import('./landmarks/kit.js').Source[]} */
-export const LANDMARKS = [MALL, COURT, PARLIAMENT, PALACE, MUSEUM, BANK, LIBRARY, ...STORES, ...HOMES, ...PLACES_TO_PLAY];
+export const LANDMARKS = [MALL, COURT, PARLIAMENT, PALACE, MUSEUM, BANK, LIBRARY, ...STORES, ...HOMES, ...PLACES_TO_PLAY, CORNER_PAVING];
 
 /** @returns {import('../script/landmarkDecompresser.js').LandmarkFile} */
 export function buildLandmarkFile() {

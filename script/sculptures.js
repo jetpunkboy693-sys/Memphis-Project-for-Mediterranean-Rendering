@@ -2,7 +2,7 @@
 // So a head is one outline of a headcloth, inset again and again towards the front until the face comes out of it. Nothing but those outlines and insets is stored (landmarks.bin); the triangles are worked out here.
 // All copies of one sculpture are drawn together.
 import * as THREE from 'three';
-import { createSculptureMaterial } from './cityMaterial.js';
+import { createSculptureMaterial, SCULPTURE_FINE } from './cityMaterial.js';
 
 /** One row of faces. axis: 0 = they stand one behind the other along x, 1 = y, 2 = z. faces: where each is on that axis, its middle and half its size the other two ways, and how many metres its rim is inset.
  * isPair: there is another one at -x. isFine: left out from further away. @typedef {{ outline: number, axis: number, color: number, pattern: number, extra: number, isPair: boolean, isFine: boolean, faces: number[][] }} Row */
@@ -32,6 +32,14 @@ export const OUTLINES = {
   jackal: [[-1, -0.7], [-0.3, -1], [0.2, -0.5], [1, -0.55], [1, -0.15], [0.25, 0.4], [-0.1, 1], [-0.8, 0.7]],
   /** A coffin in the shape of somebody, from the front: feet, hips, shoulders and head. */
   coffin: [[-0.42, -1], [0.42, -1], [0.5, -0.86], [0.66, -0.3], [1, 0.3], [0.98, 0.46], [0.6, 0.6], [0.58, 0.86], [0.3, 1], [-0.3, 1], [-0.58, 0.86], [-0.6, 0.6], [-0.98, 0.46], [-1, 0.3], [-0.66, -0.3], [-0.5, -0.86]],
+  // --- For figures with as few faces as on the PS1 ---
+  /** A face: cheeks, temples and a narrow chin. */
+  plainFace: [[-0.42, -1], [0.42, -1], [1, 0.05], [0.9, 1], [-0.9, 1], [-1, 0.05]],
+  plainNemes: [[-0.9, -1], [0.9, -1], [0.66, 0.5], [0.3, 1], [-0.3, 1], [-0.66, 0.5]],
+  /** A lying lion from the side: belly, chest, shoulders, back and rump. */
+  plainLion: [[-1, -1], [1, -1], [0.72, 1], [0.2, 0.42], [-0.72, 0.46], [-1, -0.1]],
+  plainHaunch: [[-1, -1], [1, -1], [0.3, 0.55], [-0.45, 1], [-1, 0.1]],
+  ridge: [[-1, -1], [1, -1], [0, 1]],
 };
 export const OUTLINE_NAMES = /** @type {(keyof typeof OUTLINES)[]} */ (Object.keys(OUTLINES));
 const SHAPES = Object.values(OUTLINES);
@@ -75,7 +83,7 @@ export function buildSculpture({ rows }, isFar = false) {
         for (const corner of [a, b, c]) {
           positions.push(...corner);
           normals.push(...way.map((value) => value / length));
-          paints.push(color, pattern, extra * 100, 0);
+          paints.push(color, pattern, extra * 100, Number(isFine));
         }
       };
       for (let n = 0; n + 1 < rings.length; n++) rings[n].forEach((corner, i) => {
@@ -109,8 +117,8 @@ export function createSculptures({ palette, sculptures }) {
     return geometry;
   };
   return {
-    /** 1 = without the finest parts. They are left out once they are smaller than a pixel of the game. @param {number} number @param {number} size @param {number} distance */
-    levelFor: (number, size, distance) => Number(distance > 9 + size * 11),
+    /** 1 = without the finest parts, which the graphics card has dithered away by then. @param {number} number @param {number} size @param {number} distance */
+    levelFor: (number, size, distance) => Number(distance > SCULPTURE_FINE[0] + size * SCULPTURE_FINE[1] + 4),
     /** Something that stands in the metres of its parent and shows copies. */
     createField() {
       const group = new THREE.Group();

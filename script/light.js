@@ -298,7 +298,7 @@ export function setLamps(lamps) {
   roomThings.needsUpdate = true;
 }
 
-/** Streetlights, and fires in front of big buildings. @param {{ x: number, y: number, z: number, turn: number }[]} spots nearest first, local. Their arms point along their turn; 100 = it has no arms */
+/** Streetlights, and fires in front of big buildings. A turn of 200 and more is a beacon; see streetLight. @param {{ x: number, y: number, z: number, turn: number }[]} spots nearest first, local. Their arms point along their turn; 100 = it has no arms */
 export function setStreetLamps(spots) {
   lampUniforms.streetCount.value = Math.min(spots.length, CITY.lights.most);
   spots.slice(0, CITY.lights.most).forEach(({ x, y, z, turn }, i) => lampUniforms.streetLamps.value[i].set(x, y, z, turn));
@@ -441,7 +441,10 @@ vec3 shadowAt(vec3 spot) {
     if (last > first && all(greaterThan(spot.xz, area.xy)) && all(lessThan(spot.xz, area.zw)) && hitCaster(spot, SUN, first, last) >= 0) return dark;
     first = last;
   }
-  return hitBuildings(spot, SUN, 100000.0) || hitPlants(spot, SUN, 100000.0) ? dark : vec3(1.0);
+  // Those of buildings get fainter with distance, until no ray is sent for them any more.
+  float far = smoothstep(${glsl(SHADOWS.fade[0])}, ${glsl(SHADOWS.fade[1])}, distance(spot, cameraPosition));
+  if (far < 1.0 && hitBuildings(spot, SUN, 100000.0)) return mix(dark, vec3(1.0), far);
+  return hitPlants(spot, SUN, 100000.0) ? dark : vec3(1.0);
 }
 #define HAS_RAYS`;
 
@@ -490,18 +493,23 @@ vec3 streetLight(vec3 spot, vec3 side) {
   for (int i = 0; i < streetCount; i++) {
     vec4 lamp = streetLamps[i];
     vec2 off = spot.xz - lamp.xz;
-    if (dot(off, off) > ${glsl(CITY.lights.reach ** 2)}) continue;
+    bool isBeacon = lamp.w > 150.0; // a light on top of something high, which shines softly on everything around it
+    if (dot(off, off) > (isBeacon ? ${glsl(CITY.lights.beacon ** 2)} : ${glsl(CITY.lights.reach ** 2)})) continue;
     bool isFire = lamp.w > 50.0; // a fire or a lantern: one light without arms
     // The head on the nearer arm shines here.
     vec2 arm = vec2(sin(lamp.w), cos(lamp.w)) * (isFire ? 0.0 : dot(off, vec2(sin(lamp.w), cos(lamp.w))) > 0.0 ? ${glsl(CITY.lights.arm)} : ${glsl(-CITY.lights.arm)});
     vec3 way = lamp.xyz + vec3(arm.x, 0.0, arm.y) - spot;
     float away = length(way);
+    if (isBeacon) {
+      sum += (isLeaf ? 0.6 : 0.25 + 0.75 * max(0.0, dot(side, way / away))) * 0.16 * (1.0 - smoothstep(0.35, 1.0, length(off) / ${glsl(CITY.lights.beacon)}));
+      continue;
+    }
     // Less with the square of the distance, as real light, and nothing above the lampshade.
     float fade = (1.0 - smoothstep(0.55, 1.0, away / ${glsl(CITY.lights.reach)})) / (1.0 + away * away * ${glsl(CITY.lights.fade)}) * (isFire ? 0.8 : smoothstep(-0.12, 0.25, way.y / away));
     float facing = isLeaf ? 0.55 : max(0.0, dot(side, way / away));
     float light = fade * facing;
-    if (light < 0.03) { // too weak to see its shadow: no ray
-      sum += light * 0.5;
+    if (light < 0.03 || i >= ${CITY.lights.rays}) { // too weak or too far away to see its shadow: no ray
+      sum += i < ${CITY.lights.rays} ? light * 0.5 : light;
       continue;
     }
 #ifdef HAS_RAYS

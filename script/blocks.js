@@ -9,7 +9,7 @@
 export const PATTERN = {
   plain: 0, wall: 1, bricks: 2, bands: 3, tiles: 4, wood: 5, cloth: 6, laundry: 7, window: 8, glass: 9, door: 10, glow: 11, signal: 12,
   bread: 13, water: 14, leaves: 15, metal: 16, reed: 17, rug: 18, earth: 19, lawn: 20, paving: 21,
-  sign: 22, courses: 23, screen: 24, pool: 25, marble: 26, net: 27, scales: 28, logo: 29, glyphs: 30, ticker: 31, stripes: 32,
+  sign: 22, courses: 23, screen: 24, pool: 25, marble: 26, net: 27, scales: 28, logo: 29, glyphs: 30, ticker: 31, stripes: 32, face: 33,
 };
 /** Patterns that let light through. They are drawn after everything else. */
 export const isClear = (/** @type {number} */ pattern) => pattern === PATTERN.glass || pattern === PATTERN.pool;

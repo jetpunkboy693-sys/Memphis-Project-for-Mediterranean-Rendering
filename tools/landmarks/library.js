@@ -1,5 +1,5 @@
 // The National Library of Aegypt: a round reading room under a roof of glass, and shelves with scrolls up to the ceiling.
-import { addCornice, addFrieze } from './mall.js';
+import { addCornice, addFrieze, addWing } from './mall.js';
 
 const BASE = 1.6;
 
@@ -16,7 +16,7 @@ export const LIBRARY = {
     const stone = /** @type {const} */ ({ thick: 0.6, color: 'cream', pattern: 'marble' });
     const hall = room([-18, 18, -24, 2], BASE, 11.4, { floor: 'wood', pattern: 'wood', lamp: 6, ceiling: 'cream' });
     const low = BASE - 0.1;
-    wall('x', 2.6, 1, [-18.6, 18.6, low, 13], hall, -1, [['arch', 0, 3.4, 0.1, 5.4], ['tall', -6.5, 2.4, 1.2, 7.4], ['tall', 6.5, 2.4, 1.2, 7.4], ['tall', -12.5, 2.4, 1.2, 7.4], ['tall', 12.5, 2.4, 1.2, 7.4]], stone);
+    wall('x', 2.6, 1, [-18.6, 18.6, low, 13], hall, -1, [['doors', 0, 3.4, 0.1, 5.4], ['tall', -6.5, 2.4, 1.2, 7.4], ['tall', 6.5, 2.4, 1.2, 7.4], ['tall', -12.5, 2.4, 1.2, 7.4], ['tall', 12.5, 2.4, 1.2, 7.4]], stone);
     wall('x', -24.6, -1, [-18.6, 18.6, low, 13], hall, -1, [], stone);
     for (const side of [-1, 1]) wall('z', side * 18.6, side, [-24.6, 2.6, low, 13], hall, -1, [['tall', -17, 2.2, 5, 8.6], ['tall', -11, 2.2, 5, 8.6], ['tall', -5, 2.2, 5, 8.6]], stone);
     use('column', -15.6, BASE - 0.05, 6, 1.1, { rows: [[4, 3.9, 0, 0]], mirror: 'x' });
@@ -31,11 +31,14 @@ export const LIBRARY = {
     round(0, 25, -11, 1, 1.6, 'lotus', 'gold', { pattern: 'metal', level: 2 });
     for (const side of [-1, 1]) { // ibises would read here; so falcons keep watch, and banners hang between the windows
       use('falcon', side * 11.4, 0.15, 11.4, 1.35);
-      use('banner', side * 20.6, 2.6, 0, 0.1);
       use('sphinx', side * 21.4, BASE - 0.05, 4.4, 0.8);
-      box([side * 21.4 - 2.2, side * 21.4 + 2.2, 0.1, 9, -22, 1.4], 'cream', { pattern: 'marble', level: 2, solid: true });
+      const wing = addWing(building, [side * 21.4 - 2.2, side * 21.4 + 2.2, -22, 1.4], [BASE, 7.6, 9], { front: [side * 21.6], [side > 0 ? 'right' : 'left']: [-18, -13, -8, -3], size: [1.6, 1, 4.6], floor: 'wood', color: 'cream' });
+      const shelf = { room: wing };
+      use('scrolls', side * 21.4, BASE, -21.4, 1, shelf);
+      use('scrolls', side * 21.4 - side * 1.66, BASE, -17.5, 1, { ...shelf, turn: side > 0 ? 1 : 3, rows: [[6, 0, 0, 3.1]] });
+      use('desk', side * 21.9, BASE, -1.6, 0.9, shelf);
+      box([side * 21.4 - 2.2, side * 21.4 + 2.2, 8.6, 9, -22, 1.4], 'marbleDark', { level: 2 });
       addCornice(building, [side * 21.4 - 2.2, side * 21.4 + 2.2, -22, 1.4], 9, 0.9);
-      use('litWindow', side * 21.6, 2.8, 1.4, 0.72);
     }
     for (const x of [17, 24, 31]) use('tub', x, 0.15, 19, 1.1, { mirror: 'x' });
     for (const x of [6, 20.5, 27.5]) use('lantern', x, 0.15, 19, 1.15, { mirror: 'x' });

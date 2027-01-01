@@ -330,7 +330,7 @@ export const CITY = {
   // Winding streets: widths and depths of the plots along them, in cells. gap: metres between two plots, which become small alleys with flowers. ground: metres of green beyond the sidewalk.
   winding: { houses: [3, 3, 4], depths: [3, 3, 4], gap: [2.4, 5], ground: 20, step: 2.5 },
   roundabout: { radius: 6, chance: 0.14 }, // radius: of the middle of its road
-  lights: { every: 24, high: 4.6, arm: 1.25, reach: 14, power: 2.7, fade: 0.085, block: 0.125, most: 12, color: [255, 206, 132] }, // streetlights. fade: how quickly their light gets less with distance. block: metres; it is drawn in squares of this size. most: that can shine at the same time, the nearest first
+  lights: { every: 24, high: 4.6, arm: 1.25, reach: 14, power: 2.7, fade: 0.085, block: 0.125, most: 40, rays: 10, beacon: 75, color: [255, 206, 132] }, // streetlights. fade: how quickly their light gets less with distance. block: metres; it is drawn in squares of this size. most: that can shine at the same time, the nearest first, and the first `rays` of them throw shadows. beacon: metres around a light on top of a monument that it reaches
   signals: { seconds: 14, yellow: 0.14, back: 1.2 }, // traffic lights: a whole round, the share of it that is yellow, and metres between the next street and where a crossing ends
   // Where people cross, in metres past the end of the crossing: the stripes, and then the line where cars wait. Signals and lights stand at that line.
   crosswalk: { from: 0.5, to: 3.1, stop: 3.7, color: [226, 220, 202], studs: [214, 168, 84] },
@@ -346,6 +346,8 @@ export const CITY = {
   nearWall: 1.3, // metres from a house at which the camera starts to see things right in front of it (VIEW.close)
   roomsUntil: 30, // houses this near have rooms; up to detailUntil they have windows; further off they are plain shapes
   detailUntil: 120,
+  // Metres from which a house is no longer drawn: it is smaller than a pixel or two. Landmarks lose everything small from `big` on, and are gone from `landmark` on, and streets with them.
+  gone: { house: 1400, big: 900, landmark: 3600 },
   doorway: 0.7, // metres around the rooms of a landmark where somebody still counts as being inside, such as in a doorway
   acrossSquare: 260, // and this far from inside a landmark, which has high windows
   adjacent: 38, // metres: while somebody is indoors, houses further away than this are not drawn
@@ -404,7 +406,7 @@ export const INTERIOR = {
   light: { power: 1.5, fade: 0.07, most: 24, outside: 1.6, byDay: 0.6 }, // byDay: share of their light that is also on by day, because windows alone leave rooms dull (the user's wish). outside: of the light that falls out of windows
   // Shadows of furniture and people, away from the lamp. most: things in one room that throw one. room: brightness of a room by day, as a share of the light from all around; the sun itself never reaches in. day: what is left of that in a shadow.
   // night: share of the lamp's light that still gets there. block: they are drawn in squares of this size, in metres.
-  shadow: { most: 24, holes: 6, room: 1.3, day: 0.66, night: 0.22, block: 0.0625 }, // holes: windows and doors of a room that light can pass
+  shadow: { most: 44, holes: 6, room: 1.3, day: 0.66, night: 0.22, block: 0.0625 }, // holes: windows and doors of a room that light can pass
   // Daylight in rooms: least: in a room without a window. power: what windows add, most of it right beside them. sun: share of the sun that gets through the glass.
   sky: { least: 0.8, power: 1, sun: 0.85 },
 };
@@ -500,6 +502,7 @@ export const SHADOWS = {
   leaves: 0.45, // size of the leaves in a shadow: below 1 is bigger than the real ones, so they still show in the squares
   block: 0.0625, // they are drawn in squares of this size
   light: [0.58, 0.64, 0.74], // what is left of red, green and blue in a shadow: a bit cooler, because the blue sky still shines there
+  fade: [70, 115], // metres from the camera over which the shadows of buildings disappear
   buildings: 24, // groups of boxes that can cast one at the same time, the nearest first: a house, or something on a street
   landmark: 44, // columns, statues and so on of one landmark that cast a shadow at the same time, the nearest first
   boxes: 256, // that they are all made of: parts of houses, washing, awnings, lights, posts

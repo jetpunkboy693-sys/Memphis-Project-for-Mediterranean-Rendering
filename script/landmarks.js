@@ -2,7 +2,7 @@
 // openings to look through, and surfaces to walk on. See cities.js.
 import { addWall, createPile, cutHole, onFace, PART, PATTERN, PROFILES, shade } from './blocks.js';
 import { OUTSIDE } from './culling.js';
-import { HOUSE, INTERIOR, STONE } from './config.js';
+import { CITY, HOUSE, INTERIOR, STONE } from './config.js';
 import { EGYPTIAN } from './egyptian.js';
 import { ITEM, SPOTS } from './landmarkDecompresser.js';
 import { fillIn } from './names.js';
@@ -55,6 +55,21 @@ function frameOpening(pile, wall, opening, detail, random) {
   const inner = detail ? 0 : -wall.thick - 0.03;
   for (const [a, b] of [[from - 0.2, from + 0.02], [to - 0.02, to + 0.2]]) add(a, b, bottom, top, inner, 0.08, COLORS.trim);
   add(from - 0.2, to + 0.2, top - 0.02, top + 0.25, inner, 0.1, COLORS.trim);
+  if (kind === 'doors') {
+    const [middle, beam] = [(from + to) / 2, bottom + leafOf(opening)];
+    add(from, to, beam, beam + 0.16, inner, 0.09, COLORS.trim);
+    if (top - beam > 0.5) {
+      if (detail) add(from, to, beam + 0.16, top, 0, 0.03, HOUSE.pane, PATTERN.window, { extra: random() });
+      else add(from, to, beam + 0.16, top, -0.3, -0.27, HOUSE.glass, PATTERN.glass, { solid: true, extra: random() });
+      for (const share of [0.25, 0.5, 0.75]) add(lerp(from, to, share) - 0.03, lerp(from, to, share) + 0.03, beam + 0.16, top, detail ? 0 : -0.32, detail ? 0.05 : -0.25, COLORS.gold, PATTERN.metal);
+    }
+    // Hinges at the outer ends; see cityMaterial.js for what the number means. They swing into the building.
+    for (const side of [-1, 1]) {
+      const turns = (wall.along === 'x' ? side : -side) * wall.sign;
+      add(side < 0 ? from + 0.02 : middle + 0.01, side < 0 ? middle - 0.01 : to - 0.02, bottom, beam, detail ? 0 : -0.2, detail ? 0.04 : -0.1, COLORS.door, PATTERN.door, { extra: side * (turns > 0 ? 1 : 2) });
+    }
+    return;
+  }
   if (kind === 'gate') {
     // Two wings of dark wood with golden bands.
     add(from, to, bottom, top, -Math.min(0.3, wall.thick), -0.08, COLORS.door, PATTERN.wood, { solid: true });
@@ -112,6 +127,11 @@ export function buildLandmark(place, { palette, groups, landmarks, sculptures })
   function build(level) {
     const pile = createPile();
     const random = createRandom(place.seed ^ 0x55555);
+    // A strip of paving all around it reaches under the sidewalk, so that no gap can open between the two.
+    const [left, right, back, front] = place.area;
+    pile.part = PART.outside;
+    for (const [a, b, c, d] of [[left, right, front - 0.3, front + 0.3], [left, right, back - 0.1, back + 0.1], [left - 0.1, left + 0.1, back, front], [right - 0.1, right + 0.1, back, front]]) pile.add([a, b, -0.2, CITY.kerb - 0.006, c, d], CITY.sandstone, PATTERN.paving);
+    pile.part = PART.shell;
     for (const wall of walls) {
       const [color, pattern] = [palette[wall.color], wall.pattern];
       // From far away a wall is one block, and so are its windows.
@@ -174,6 +194,9 @@ export function buildLandmark(place, { palette, groups, landmarks, sculptures })
   const portals = walls.flatMap((wall) => wall.openings.flatMap(({ from, to, low, high, kind }) => {
     if (kind === 'gate') return [];
     const [x0, x1, y0, y1, z0, z1] = onFace(wall, from, to, wall.low + low, wall.low + high, -wall.thick, 0);
+    const both = { x0, x1, z0, z1, a: wall.inner, b: wall.outer };
+    const beam = y0 + leafOf({ low, high });
+    if (kind === 'doors') return [{ ...both, y0, y1: beam, isDoor: true }, ...(y1 - beam > 0.5 ? [{ ...both, y0: beam, y1, isDoor: false, isPane: true }] : [])];
     return [{ x0, x1, y0, y1, z0, z1, a: wall.inner, b: wall.outer, isDoor: kind === 'door', isPane: isPane(kind) }];
   }));
   return {
@@ -183,6 +206,8 @@ export function buildLandmark(place, { palette, groups, landmarks, sculptures })
   };
 }
 
+/** How high the wings of a double door are. What is left of the opening over them is glass. @param {{ low: number, high: number }} opening */
+const leafOf = ({ low, high }) => Math.min(high - low, 3.5);
 const isPane = (/** @type {string} */ kind) => kind === 'tall' || kind === 'shop' || kind === 'sash';
 
 /** @param {number[]} hole x0, x1, z0, z1, or nothing */

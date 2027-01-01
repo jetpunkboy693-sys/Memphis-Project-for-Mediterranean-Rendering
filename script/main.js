@@ -63,7 +63,7 @@ async function startGame() {
   const getWater = (x, z) => cities.getWater(x, z) ?? chunkManager.getWater(x, z);
   const player = createPlayer(canvas, origin, getGround, getWater, (x, z) => [...plants.getSolids(x, z), ...cities.getSolids(x, z)]);
   const playerCamera = createPlayerCamera(scene, camera, player, getGround, cities.isBlocked, modelFile);
-  const groundCover = createScatter(scene, origin, chunkManager, createGroundCover());
+  const groundCover = createScatter(scene, origin, chunkManager, createGroundCover(), cities);
   const particles = createParticles(scene, origin);
   /** The door the player could open or shut now. Only on foot: in the air, E means up. */
   const findDoor = () => (player.walking || player.physics ? cities.findDoor(player.position, player.yaw) : null);
