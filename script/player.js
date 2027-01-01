@@ -17,14 +17,14 @@ const LOOK_SPEED = 0.0022;
 /**
  * @param {HTMLElement} canvas
  * @param {ReturnType<typeof import('./worldOrigin.js').createWorldOrigin>} origin
- * @param {(x: number, z: number, feet: number) => import('./playerPhysics.js').Ground & { grass?: number, isStreet?: boolean } | null} getLand local position in, and the height of the feet; null while that land is loading
+ * @param {(x: number, z: number) => import('./playerPhysics.js').Ground & { grass?: number } | null} getLand local position in; null while that land is loading
  * @param {(x: number, z: number) => number | null} getWater height of the water there
  * @param {(x: number, z: number) => import('./playerPhysics.js').Solid[]} getSolids trunks there
  */
 export function createPlayer(canvas, origin, getLand, getWater, getSolids) {
-  /** What carries the player: land, or deep water, in which they float. @param {number} x @param {number} z @param {number} feet */
-  function getGround(x, z, feet) {
-    const land = getLand(x, z, feet);
+  /** What carries the player: land, or deep water, in which they float. @param {number} x @param {number} z */
+  function getGround(x, z) {
+    const land = getLand(x, z);
     const float = (getWater(x, z) ?? -Infinity) - PHYSICS.swimAt;
     return land && land.height < float ? { height: float, slopeX: 0, slopeZ: 0 } : land;
   }
@@ -64,10 +64,10 @@ export function createPlayer(canvas, origin, getLand, getWater, getSolids) {
   /** What is under the player. depth: metres of water over the ground, below 0 on dry land. */
   function getUnder() {
     const { x, z } = player.position;
-    const feet = player.position.y - EYE_HEIGHT;
-    const land = getLand(x, z, feet);
+    const land = getLand(x, z);
     if (!land) return null;
-    return { isStreet: land.isStreet ?? false, grass: land.grass ?? 0, depth: (getWater(x, z) ?? -Infinity) - land.height, above: feet - land.height, feet };
+    const feet = player.position.y - EYE_HEIGHT;
+    return { grass: land.grass ?? 0, depth: (getWater(x, z) ?? -Infinity) - land.height, above: feet - land.height, feet };
   }
 
   /** Share of the walking speed that is left when going uphill. @param {number} climb metres up per metre ahead */
@@ -85,7 +85,7 @@ export function createPlayer(canvas, origin, getLand, getWater, getSolids) {
     if (onFoot) speed *= lerp(1, PHYSICS.wading, clamp((getUnder()?.depth ?? 0) / PHYSICS.swimAt, 0, 1));
     player.pace = step.lengthSq() ? speed : 0;
     if (player.physics) {
-      const under = getGround(player.position.x, player.position.z, player.position.y - EYE_HEIGHT);
+      const under = getGround(player.position.x, player.position.z);
       if (under && physics.isOnGround()) speed *= slowUphill(step.x * under.slopeX + step.z * under.slopeZ);
       player.position.y -= EYE_HEIGHT;
       physics.update(player.position, step.multiplyScalar(speed), keys.has('Space'), seconds);
@@ -93,9 +93,9 @@ export function createPlayer(canvas, origin, getLand, getWater, getSolids) {
       return;
     }
     if (player.walking && step.lengthSq()) {
-      const { x, y, z } = player.position;
-      const here = getGround(x, z, y - EYE_HEIGHT);
-      const ahead = getGround(x + step.x, z + step.z, y - EYE_HEIGHT);
+      const { x, z } = player.position;
+      const here = getGround(x, z);
+      const ahead = getGround(x + step.x, z + step.z);
       if (here && ahead) speed *= slowUphill(ahead.height - here.height);
     }
     player.position.addScaledVector(step, speed * seconds);
@@ -105,7 +105,7 @@ export function createPlayer(canvas, origin, getLand, getWater, getSolids) {
       player.position.y += EYE_HEIGHT;
     }
 
-    const ground = getGround(player.position.x, player.position.z, player.position.y - EYE_HEIGHT);
+    const ground = getGround(player.position.x, player.position.z);
     if (!ground) return; // that chunk is still loading
     const floor = ground.height + EYE_HEIGHT;
     if (player.walking) player.position.y = lerp(player.position.y, floor, 1 - Math.exp(-14 * seconds));

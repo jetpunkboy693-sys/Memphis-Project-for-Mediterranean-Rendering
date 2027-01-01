@@ -7,7 +7,7 @@ The land around Memphis and Giza comes from the Copernicus DEM (GLO-30). This da
 
 > © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.
 
-**Files made from it** (`assets/terrain/source/memphisGiza.json`, `assets/terrain/source/biomes.svg`, `assets/plants/source/plants.svg`, `assets/terrain/terrain.bin`, `assets/plants/plants.bin` and the finished game):
+**Files made from it** (`assets/terrain/source/memphisGiza.json`, `assets/terrain/terrain.bin` and the finished game):
 
 > produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.
 

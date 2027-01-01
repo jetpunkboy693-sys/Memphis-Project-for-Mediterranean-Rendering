@@ -80,7 +80,7 @@ export function createHeat(renderer) {
   const picture = new THREE.WebGLRenderTarget(SCREEN.width, SCREEN.height, {
     minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(SCREEN.width, SCREEN.height, THREE.UnsignedIntType),
   });
-  const uniforms = { picture: { value: picture.texture }, depths: { value: picture.depthTexture }, windTime, heat: { value: 0 }, pitch: { value: 0 }, near: { value: VIEW.near } };
+  const uniforms = { picture: { value: picture.texture }, depths: { value: picture.depthTexture }, windTime, heat: { value: 0 }, pitch: { value: 0 } };
   const screen = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
     uniforms,
     vertexShader: 'void main() {\n  gl_Position = vec4(position.xy, 0.0, 1.0);\n}',
@@ -89,10 +89,9 @@ uniform sampler2D depths;
 uniform float windTime;
 uniform float heat;
 uniform float pitch;
-uniform float near;
 const ivec2 LAST = ivec2(${SCREEN.width - 1}, ${SCREEN.height - 1});
 float distanceAt(ivec2 spot) {
-  return near * ${toGlsl(VIEW.far)} / (${toGlsl(VIEW.far)} - texelFetch(depths, spot, 0).r * (${toGlsl(VIEW.far)} - near));
+  return ${toGlsl(VIEW.near * VIEW.far)} / (${toGlsl(VIEW.far)} - texelFetch(depths, spot, 0).r * ${toGlsl(VIEW.far - VIEW.near)});
 }
 void main() {
   ivec2 spot = ivec2(gl_FragCoord.xy);
@@ -120,7 +119,6 @@ void main() {
     render(scene, camera, heat) {
       uniforms.heat.value = heat * HEAT.strongest;
       uniforms.pitch.value = camera.rotation.x;
-      uniforms.near.value = camera.near;
       renderer.info.reset();
       renderer.setRenderTarget(picture);
       renderer.render(scene, camera);
@@ -230,7 +228,7 @@ vFacing = abs(normal);
 vAway = (modelMatrix * vec4(position, 1.0)).xyz - cameraPosition;
 vChunk = ivec2(floor(modelMatrix[3].xz / ${toGlsl(CHUNK.size)} + 0.5) + originChunk);`,
 };
-export const BLOTS_FRAGMENT = `varying vec3 vPlace;
+const BLOTS_FRAGMENT = `varying vec3 vPlace;
 varying vec3 vAway;
 flat varying vec3 vFacing;
 flat varying ivec2 vChunk;
@@ -484,8 +482,8 @@ vec3 addWater(vec3 color) {
 }`;
 
 /** Shader code of everything that shadows fall on. The spot is in the world's own metres. */
-export const SHADOW_FRAGMENT = `${SKY_CODE}\n${RAY_CODE}`;
-export const ADD_SHADOW = 'gl_FragColor.rgb *= shadowAt(vAway + cameraPosition);';
+const SHADOW_FRAGMENT = `${SKY_CODE}\n${RAY_CODE}`;
+const ADD_SHADOW = 'gl_FragColor.rgb *= shadowAt(vAway + cameraPosition);';
 
 /**
  * Ground: one colour per triangle, with rock layers, grooves and blots. Under a shape, the ground is pushed to the very back of the scene:

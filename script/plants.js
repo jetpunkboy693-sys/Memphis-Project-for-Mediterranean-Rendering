@@ -374,7 +374,6 @@ else if (vPattern > 1.01) diffuseColor.rgb *= drawBark(vPattern - 1.0);`,
 
 const VARIANTS = 2; // plants of one kind that differ in shape, on top of size, turn and colour
 const [NEAR_STEP, FAR_STEP] = [4, 40]; // metres the camera moves before plants are chosen again
-const WIDEST = 7; // metres; no crown reaches further
 const SIMPLE_UNTIL = 210; // metres; past this, the simplest shape is used
 
 /** A mesh with a list of plants that can grow. @param {THREE.BufferGeometry} shape @param {THREE.Material} material */
@@ -454,8 +453,6 @@ export function createPlants(scene, origin, chunkManager) {
   /** Two groups, each chosen again at its own pace: the plants up to SIMPLE_UNTIL, and the ones past it. */
   const last = [new THREE.Vector3(Infinity, 0, 0), new THREE.Vector3(Infinity, 0, 0)];
   let lastVersion = -1;
-  /** @type {import('./culling.js').Wedge | null} */
-  let lastWedge = null;
   origin.register(() => last.forEach((spot) => spot.setX(Infinity)));
   /** Casters of the plants near the camera, nearest first. @type {import('./light.js').Caster[]} */
   let casters = [];
@@ -482,9 +479,8 @@ export function createPlants(scene, origin, chunkManager) {
     }
   }
 
-  /** @param {THREE.Vector3} eye @param {boolean} isFar @param {import('./culling.js').Wedge} wedge what the camera can see */
-  function choose(eye, isFar, wedge) {
-    const margin = (isFar ? FAR_STEP : NEAR_STEP) + WIDEST;
+  /** @param {THREE.Vector3} eye @param {boolean} isFar */
+  function choose(eye, isFar) {
     const mine = piles.flatMap((levels) => (isFar ? levels[2] : [...levels[0], ...levels[1]]));
     mine.forEach((pile) => pile.clear());
     /** @type {{ distance: number, shapes: import('./light.js').Caster[], x: number, y: number, z: number, turn: number, wide: number, high: number, shape: (typeof traced)[number] }[]} */
@@ -505,7 +501,7 @@ export function createPlants(scene, origin, chunkManager) {
       const level = isFar ? 2 : distance < plant.simpleFrom * lerp(0.75, 1.1, random) ? 0 : 1;
       const variants = piles[list[at + 3]][level];
       const variant = Math.floor(turn * 1000) % VARIANTS;
-      if (!wedge.isOut(x - eye.x, z - eye.z, margin)) variants[Math.min(variant, variants.length - 1)].add(x, y, z, turn, wide, high); // behind the camera, only its shadow counts
+      variants[Math.min(variant, variants.length - 1)].add(x, y, z, turn, wide, high);
       if (isFar || !plant.shadow || distance > SHADOWS.reach) return;
       near.push({ distance: distance / (plant.shadow === 'shrub' ? 1 : 2), shapes: toCasters(plant, x, y, z, turn, wide, high), x, y, z, turn, wide, high, shape: traced[list[at + 3] * VARIANTS + variant] }); // big ones first
     });
@@ -533,19 +529,18 @@ export function createPlants(scene, origin, chunkManager) {
       return solids;
     },
 
-    /** @param {THREE.Vector3} eye the camera, local @param {import('./culling.js').Wedge} wedge what it can see */
-    update(eye, wedge) {
-      const isNewLand = lastVersion !== chunkManager.getVersion() || !lastWedge || wedge.differs(lastWedge);
-      if (isNewLand) lastWedge = wedge;
+    /** @param {THREE.Vector3} eye the camera, local */
+    update(eye) {
+      const isNewLand = lastVersion !== chunkManager.getVersion();
       lastVersion = chunkManager.getVersion();
       const farMoved = isNewLand || last[1].distanceTo(eye) >= FAR_STEP;
       if (farMoved) {
         last[1].copy(eye);
-        choose(eye, true, lastWedge ?? wedge);
+        choose(eye, true);
       }
       if (!farMoved && last[0].distanceTo(eye) < NEAR_STEP) return;
       last[0].copy(eye);
-      choose(eye, false, lastWedge ?? wedge);
+      choose(eye, false);
     },
   };
 }

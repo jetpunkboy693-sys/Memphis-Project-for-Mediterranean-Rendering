@@ -3,7 +3,7 @@
 // For reflections, against simple shapes: limbs, trunks and balls.
 // The shadows are drawn in small square blocks on the ground, so they fit the pixel look.
 import * as THREE from 'three';
-import { DAY, FOG, INTERIOR, LIGHT, SHADOWS, SKY, SUN } from './config.js';
+import { DAY, FOG, LIGHT, SHADOWS, SKY, SUN } from './config.js';
 import { clamp, lerp, smooth, toLinear } from './shorthands.js';
 
 const glsl = (/** @type {number} */ value) => value.toFixed(4);
@@ -24,7 +24,6 @@ const color = (/** @type {number[]} */ value) => new THREE.Color().setRGB(.../**
 export const lightUniforms = {
   SUN: { value: SUN_DIRECTION }, skyColor: { value: color(SKY.color) }, sunGlow: { value: color(SUN.glowColor) }, sunTint: { value: color(SUN.color) },
   shadowPower: { value: 1 }, // 0 = no shadows, 1 = as dark as they get
-  lampPower: { value: 0 }, // 0 = lamps are off, 1 = they shine in full
 };
 
 /** The light at an hour of the day. isDay: the sun is up, not the moon. place: direction of the one that is up. day, night: how much it is either, 0-1.
@@ -64,7 +63,6 @@ export function setHour(hour) {
   lightUniforms.sunTint.value.copy(color(light.disc));
   lightUniforms.sunGlow.value.copy(light.isDay ? color(SUN.glowColor) : color([84, 104, 150]));
   lightUniforms.shadowPower.value = light.shadowPower;
-  lightUniforms.lampPower.value = smooth(clamp(1 - light.day * 2.5, 0, 1)); // they come on at dusk
   return light;
 }
 
@@ -102,21 +100,11 @@ const areas = Array.from({ length: SHADOWS.groups }, () => new THREE.Vector4());
 const ends = new Int32Array(SHADOWS.groups);
 /** Place, turn, size and shape of every plant that casts a shadow now; see setShadowPlants. */
 const plantSpots = new THREE.DataTexture(new Float32Array(SHADOWS.plants * 8), SHADOWS.plants * 2, 1, THREE.RGBAFormat, THREE.FloatType);
-/** Lamps of the houses nearby, and the one city whose houses and lamps count. */
-export const lampUniforms = {
-  lampPower: lightUniforms.lampPower, blockFrame: { value: new THREE.Vector4() }, blockTurn: { value: new THREE.Vector2(1, 0) }, lampCount: { value: 0 },
-  lampSpots: { value: Array.from({ length: INTERIOR.light.most }, () => new THREE.Vector4()) }, lampRooms: { value: Array.from({ length: INTERIOR.light.most }, () => new THREE.Vector4()) },
-};
-/** Furniture that throws shadows: one row for every lamp, and two places for every thing: its lowest and its highest corner. */
-const roomThings = new THREE.DataTexture(new Float32Array(INTERIOR.shadow.most * 2 * INTERIOR.light.most * 4), INTERIOR.shadow.most * 2, INTERIOR.light.most, THREE.RGBAFormat, THREE.FloatType);
 /** All materials share these. Nothing is ever drawn into a shadow picture: every shadow is worked out from these few numbers. */
 export const casterUniforms = {
-  ...lightUniforms, ...lampUniforms,
+  ...lightUniforms,
   casterFrom: { value: from }, casterTo: { value: to }, casterCount: { value: 0 },
   casterAreas: { value: areas }, casterEnds: { value: ends },
-  blockCount: { value: 0 },
-  shadowBlocks: { value: Array.from({ length: SHADOWS.blocks }, () => new THREE.Vector4()) }, blockTops: { value: new Float32Array(SHADOWS.blocks) },
-  roomThings: { value: roomThings },
   plantShapes: { value: /** @type {THREE.DataTexture | null} */ (null) }, plantSpots: { value: plantSpots }, plantCount: { value: 0 },
 };
 
@@ -219,33 +207,6 @@ export function setShadowPlants(plants) {
   plantSpots.needsUpdate = true;
 }
 
-/** Houses, as boxes that all stand in one city. @param {{ x: number, y: number, z: number, turn: number } | null} frame where that city's middle is, local, and how it is turned
- * @param {{ x0: number, x1: number, z0: number, z1: number, y1: number }[]} blocks nearest first, in the city's own metres
- * @param {import('./buildings.js').Lamp[]} [lamps] nearest first */
-export function setShadowBlocks(frame, blocks, lamps = []) {
-  const count = frame ? Math.min(blocks.length, SHADOWS.blocks) : 0;
-  casterUniforms.blockCount.value = count;
-  lampUniforms.lampCount.value = frame ? Math.min(lamps.length, INTERIOR.light.most) : 0;
-  const things = /** @type {Float32Array} */ (roomThings.image.data);
-  const row = INTERIOR.shadow.most * 8;
-  roomThings.needsUpdate = lampUniforms.lampCount.value > 0;
-  lamps.slice(0, lampUniforms.lampCount.value).forEach(({ x, y, z, floor, room, casters }, i) => {
-    things.fill(0, i * row, (i + 1) * row);
-    for (let n = 0; n < casters.length / 6; n++) things.set([...casters.subarray(n * 6, n * 6 + 3), 1, ...casters.subarray(n * 6 + 3, n * 6 + 6), 0], i * row + n * 8);
-    lampUniforms.lampSpots.value[i].set(x, y, z, floor);
-    lampUniforms.lampRooms.value[i].set(room.x0, room.z0, room.x1, room.z1);
-  });
-  if (!frame) return;
-  casterUniforms.blockFrame.value.set(frame.x, frame.y, frame.z, 0);
-  casterUniforms.blockTurn.value.set(Math.cos(frame.turn), Math.sin(frame.turn));
-  const inset = 0.04; // so that a wall does not shade itself
-  for (let i = 0; i < count; i++) {
-    const { x0, x1, z0, z1, y1 } = blocks[i];
-    casterUniforms.shadowBlocks.value[i].set(x0 + inset, z0 + inset, x1 - inset, z1 - inset);
-    casterUniforms.blockTops.value[i] = y1;
-  }
-}
-
 /** hitCaster: the kind of simple shape a ray hits, or -1. shadowAt: how much light is left at a spot. */
 export const RAY_CODE = `uniform vec4 casterFrom[${SHADOWS.most}];
 uniform vec4 casterTo[${SHADOWS.most}];
@@ -255,11 +216,6 @@ uniform int casterEnds[${SHADOWS.groups}];
 uniform highp sampler2D plantShapes;
 uniform highp sampler2D plantSpots;
 uniform int plantCount;
-uniform vec4 blockFrame;
-uniform vec2 blockTurn;
-uniform int blockCount;
-uniform vec4 shadowBlocks[${SHADOWS.blocks}];
-uniform float blockTops[${SHADOWS.blocks}];
 int hitCaster(vec3 spot, vec3 ray, int first, int last) {
   for (int i = first; i < last; i++) {
     vec4 a = casterFrom[i];
@@ -335,20 +291,6 @@ float shadowAt(vec3 spot) {
     if (last > first && all(greaterThan(spot.xz, area.xy)) && all(lessThan(spot.xz, area.zw)) && hitCaster(spot, SUN, first, last) >= 0) return dark;
     first = last;
   }
-  if (blockCount > 0) {
-    // Houses: where does the ray enter and leave each box?
-    vec3 off = spot - blockFrame.xyz;
-    vec3 from = vec3(blockTurn.x * off.x - blockTurn.y * off.z, off.y, blockTurn.y * off.x + blockTurn.x * off.z);
-    vec3 ray = vec3(blockTurn.x * SUN.x - blockTurn.y * SUN.z, SUN.y, blockTurn.y * SUN.x + blockTurn.x * SUN.z);
-    vec2 flatRay = 1.0 / (ray.xz + vec2(0.00001));
-    for (int i = 0; i < blockCount; i++) {
-      vec2 a = (shadowBlocks[i].xy - from.xz) * flatRay;
-      vec2 b = (shadowBlocks[i].zw - from.xz) * flatRay;
-      vec2 enter = min(a, b);
-      vec2 leave = max(a, b);
-      if (max(max(enter.x, enter.y), 0.0) < min(min(leave.x, leave.y), (blockTops[i] - from.y) / ray.y)) return dark;
-    }
-  }
   // Seen from above, a plant's shadow lies in a strip that points away from the sun. Outside it, its triangles are never touched.
   float flatSun = length(SUN.xz);
   vec2 toSun = SUN.xz / flatSun;
@@ -368,53 +310,6 @@ float shadowAt(vec3 spot) {
     if (hitPlant(((spot - plant.xyz) * turn) / size, (SUN * turn) / size, int(build.z / 1024.0), int(mod(build.z, 1024.0)))) return dark;
   }
   return 1.0;
-}`;
-
-/** findLamp: the lamp of the room that a spot lies in, or -1. lampLight: its light. Walls keep it inside. toTown turns a spot from local metres to the city's own.
- * normal: a direction in the world. Needs blockFrame and blockTurn. */
-export const LAMP_CODE = `uniform float lampPower;
-uniform int lampCount;
-uniform vec4 lampSpots[${INTERIOR.light.most}];
-uniform vec4 lampRooms[${INTERIOR.light.most}];
-vec3 turnToTown(vec3 way) { return vec3(blockTurn.x * way.x - blockTurn.y * way.z, way.y, blockTurn.y * way.x + blockTurn.x * way.z); }
-vec3 toTown(vec3 spot) { return turnToTown(spot - blockFrame.xyz); }
-int findLamp(vec3 place) {
-  for (int i = 0; i < lampCount; i++) {
-    vec4 room = lampRooms[i];
-    // Half a wall further than the room, so that the opening between two rooms is lit, but never the outside of the house.
-    if (all(greaterThan(place.xz, room.xy - 0.15)) && all(lessThan(place.xz, room.zw + 0.15)) && place.y > lampSpots[i].w - 0.05 && place.y < lampSpots[i].y + 0.7) return i;
-  }
-  return -1;
-}
-vec3 lampLight(int lamp, vec3 place, vec3 side) {
-  if (lamp < 0 || lampPower < 0.01) return vec3(0.0);
-  vec3 way = lampSpots[lamp].xyz - place;
-  float facing = 0.4 + 0.6 * max(0.0, dot(side, normalize(way)));
-  return ${vec3(toLinear(INTERIOR.lamp))} * lampPower * ${glsl(INTERIOR.light.power)} * facing / (1.0 + dot(way, way) * ${glsl(INTERIOR.light.fade)});
-}`;
-
-/** isShaded: does furniture or a person stand between a spot in a room and its lamp? A ray goes there and back, as for shadows outside. Needs LAMP_CODE and RAY_CODE. */
-export const ROOM_SHADOW_CODE = `uniform highp sampler2D roomThings;
-bool isShaded(int lamp, vec3 place, vec3 side) {
-  // In small squares along the surface, and a little off it.
-  vec3 blocky = (floor(place / ${glsl(INTERIOR.shadow.block)}) + 0.5) * ${glsl(INTERIOR.shadow.block)};
-  vec3 from = mix(blocky, place, step(0.5, abs(side))) + side * 0.02;
-  vec3 way = lampSpots[lamp].xyz - from;
-  if (dot(way, side) <= 0.0) return false; // turned away from it: dark enough already
-  vec3 inverse = 1.0 / (way + vec3(0.00001));
-  for (int i = 0; i < ${INTERIOR.shadow.most}; i++) {
-    vec4 low = texelFetch(roomThings, ivec2(i * 2, lamp), 0);
-    if (low.w < 0.5) break;
-    vec3 a = (low.xyz - from) * inverse;
-    vec3 b = (texelFetch(roomThings, ivec2(i * 2 + 1, lamp), 0).xyz - from) * inverse;
-    vec3 enter = min(a, b);
-    vec3 leave = max(a, b);
-    if (max(max(enter.x, enter.y), max(enter.z, 0.0)) < min(min(leave.x, leave.y), min(leave.z, 0.98))) return true;
-  }
-  // People: the same limbs as in the sun.
-  vec3 ray = normalize(vec3(blockTurn.x * way.x + blockTurn.y * way.z, way.y, -blockTurn.y * way.x + blockTurn.x * way.z));
-  vec3 spot = vec3(blockTurn.x * from.x + blockTurn.y * from.z, from.y, -blockTurn.y * from.x + blockTurn.x * from.z) + blockFrame.xyz;
-  return casterEnds[0] > 0 && hitCaster(spot, ray, 0, casterEnds[0]) >= 0;
 }`;
 
 /** What a ray sees when it hits each kind, for reflections. */

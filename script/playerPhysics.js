@@ -5,47 +5,21 @@ import { PHYSICS } from './config.js';
 /** The polygon at a spot. slopeX, slopeZ: metres it climbs per metre east and south.
  * @typedef {{ height: number, slopeX: number, slopeZ: number }} Ground */
 
-/** Something round that nobody can walk through, such as a trunk. top: its height in the world. @typedef {{ x: number, z: number, radius: number, top: number }} RoundSolid */
-/** A wall or a piece of furniture: a box in the metres of its city. frame: where the city's middle is, and how it is turned. @typedef {{ frame: { x: number, z: number, turn: number }, box: { x0: number, x1: number, z0: number, z1: number }, bottom: number, top: number }} BoxSolid */
-/** @typedef {RoundSolid | BoxSolid} Solid */
-
-/** The nearest way out of a box for a spot, or null when it is far enough away: which direction, and how many metres. @param {BoxSolid} solid @param {number} x @param {number} z */
-function leaveBox({ frame, box: { x0, x1, z0, z1 } }, x, z) {
-  const [c, s, offX, offZ] = [Math.cos(frame.turn), Math.sin(frame.turn), x - frame.x, z - frame.z];
-  const [ownX, ownZ] = [c * offX - s * offZ, s * offX + c * offZ];
-  const [nearX, nearZ] = [Math.max(x0, Math.min(x1, ownX)), Math.max(z0, Math.min(z1, ownZ))];
-  let [outX, outZ] = [ownX - nearX, ownZ - nearZ];
-  let away = Math.hypot(outX, outZ);
-  if (away >= PHYSICS.body) return null;
-  if (away < 1e-6) {
-    // Inside it: out through the nearest side.
-    const ways = [[x0 - ownX, -1, 0], [ownX - x1, 1, 0], [z0 - ownZ, 0, -1], [ownZ - z1, 0, 1]].sort((a, b) => b[0] - a[0]);
-    [away, outX, outZ] = ways[0];
-  } else [outX, outZ] = [outX / away, outZ / away];
-  return { x: c * outX + s * outZ, z: -s * outX + c * outZ, metres: PHYSICS.body - away };
-}
+/** Something round that nobody can walk through, such as a trunk. top: its height in the world. @typedef {{ x: number, z: number, radius: number, top: number }} Solid */
 
 /** Moves the feet out of anything solid, and takes away the speed towards it, so the player slides around it.
  * @param {{ x: number, y: number, z: number }} feet changed in place @param {Solid[]} solids @param {{ x: number, z: number }} [velocity] changed too */
 export function pushOut(feet, solids, velocity) {
-  for (const solid of solids) {
-    if (feet.y > solid.top) continue;
-    let [offX, offZ, metres] = [0, 0, 0];
-    if ('box' in solid) {
-      if (feet.y + PHYSICS.tall < solid.bottom || feet.y + PHYSICS.stepUp > solid.top) continue; // over the head, or low enough to step on
-      const way = leaveBox(solid, feet.x, feet.z);
-      if (!way) continue;
-      [offX, offZ, metres] = [way.x, way.z, way.metres];
-    } else {
-      const room = solid.radius + PHYSICS.body;
-      [offX, offZ] = [feet.x - solid.x, feet.z - solid.z];
-      let away = Math.hypot(offX, offZ);
-      if (away >= room) continue;
-      if (away < 1e-6) [offX, offZ, away] = [1, 0, 1]; // right in the middle: any way out will do
-      [offX, offZ, metres] = [offX / away, offZ / away, room - Math.hypot(feet.x - solid.x, feet.z - solid.z)];
-    }
-    feet.x += offX * metres;
-    feet.z += offZ * metres;
+  for (const { x, z, radius, top } of solids) {
+    if (feet.y > top) continue;
+    const room = radius + PHYSICS.body;
+    let [offX, offZ] = [feet.x - x, feet.z - z];
+    let away = Math.hypot(offX, offZ);
+    if (away >= room) continue;
+    if (away < 1e-6) [offX, offZ, away] = [1, 0, 1]; // right in the middle: any way out will do
+    [offX, offZ] = [offX / away, offZ / away];
+    feet.x = x + offX * room;
+    feet.z = z + offZ * room;
     const inwards = velocity ? velocity.x * offX + velocity.z * offZ : 0;
     if (velocity && inwards < 0) {
       velocity.x -= offX * inwards;
@@ -59,7 +33,7 @@ const TOO_STEEP = Math.tan((PHYSICS.steepestWalk * Math.PI) / 180);
 /** Is this polygon steeper than a person can climb? @param {Ground} ground */
 export const isTooSteep = ({ slopeX, slopeZ }) => Math.hypot(slopeX, slopeZ) > TOO_STEEP;
 
-/** @param {(x: number, z: number, feet: number) => Ground | null} getGround local position in, and the height of the feet; null while that land is loading
+/** @param {(x: number, z: number) => Ground | null} getGround local position in; null while that land is loading
  * @param {(x: number, z: number) => Solid[]} [getSolids] what stands in the way there */
 export function createPlayerPhysics(getGround, getSolids = () => []) {
   const velocity = { x: 0, y: 0, z: 0 };
@@ -92,7 +66,7 @@ export function createPlayerPhysics(getGround, getSolids = () => []) {
 
   /** @param {{ x: number, y: number, z: number }} feet @param {{ x: number, z: number }} wish @param {boolean} jump @param {number} seconds @param {Solid[]} solids */
   function step(feet, wish, jump, seconds, solids) {
-    const here = getGround(feet.x, feet.z, feet.y);
+    const here = getGround(feet.x, feet.z);
     if (!here) return; // wait for the land, or the player would fall through it
     rest -= seconds;
     if (onGround) pushOnGround(here, wish, jump, seconds);
@@ -105,7 +79,7 @@ export function createPlayerPhysics(getGround, getSolids = () => []) {
     }
 
     // --- Sideways. A steep polygon that rises in front is a wall: only movement along it is left ---
-    let next = getGround(feet.x + velocity.x * seconds, feet.z + velocity.z * seconds, feet.y);
+    let next = getGround(feet.x + velocity.x * seconds, feet.z + velocity.z * seconds);
     for (let attempt = 0; next && isTooSteep(next) && next.height > feet.y + 0.001; attempt++) {
       const steepness = Math.hypot(next.slopeX, next.slopeZ);
       const [upX, upZ] = [next.slopeX / steepness, next.slopeZ / steepness];
@@ -114,7 +88,7 @@ export function createPlayerPhysics(getGround, getSolids = () => []) {
       const isCorner = attempt === 2; // walls on several sides
       velocity.x = isCorner ? 0 : velocity.x - upX * climbing;
       velocity.z = isCorner ? 0 : velocity.z - upZ * climbing;
-      next = getGround(feet.x + velocity.x * seconds, feet.z + velocity.z * seconds, feet.y);
+      next = getGround(feet.x + velocity.x * seconds, feet.z + velocity.z * seconds);
       if (isCorner) break;
     }
     if (!next) {
@@ -124,7 +98,7 @@ export function createPlayerPhysics(getGround, getSolids = () => []) {
     feet.x += velocity.x * seconds;
     feet.z += velocity.z * seconds;
     pushOut(feet, solids, velocity);
-    next = getGround(feet.x, feet.z, feet.y) ?? next;
+    next = getGround(feet.x, feet.z) ?? next;
 
     // --- Up and down: stay on the ground, step off an edge, or land ---
     if (onGround && feet.y - next.height > PHYSICS.stepDown) {

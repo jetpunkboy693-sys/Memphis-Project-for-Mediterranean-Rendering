@@ -1,14 +1,11 @@
 // Main: loads the terrain, connects the parts and runs the game loop.
 import * as THREE from 'three';
 import modelUrl from '../assets/models/player.model?url';
-import citiesUrl from '../assets/cities/cities.bin?url';
 import plantsUrl from '../assets/plants/plants.bin?url';
 import terrainUrl from '../assets/terrain/terrain.bin?url';
 import { createAtmosphere } from './atmosphere.js';
-import { HEAT, PLACES, PROMPT, VIEW } from './config.js';
-import { createCities } from './cities.js';
+import { HEAT, PLACES, VIEW } from './config.js';
 import { createCrt } from './crt.js';
-import { createWedge, CULLING } from './culling.js';
 import { setCasters } from './light.js';
 import { createGroundCover } from './grass.js';
 import { createParticles } from './particles.js';
@@ -17,7 +14,6 @@ import { createPlayer } from './player.js';
 import { createPlayerCamera } from './playerCamera.js';
 import { createHeat, createRenderer, windTime } from './renderer.js';
 import { createChunkManager } from './chunkManager.js';
-import { createPrompt } from './prompt.js';
 import { createScatter } from './scatter.js';
 import { createSounds } from './sounds.js';
 import { createSurroundings } from './surroundings.js';
@@ -27,7 +23,7 @@ const MAX_FRAME_TIME = 0.1; // seconds; stops huge jumps after a pause
 
 async function startGame() {
   // --- Files ---
-  const [terrainFile, modelFile, plantFile, cityFile] = await Promise.all([terrainUrl, modelUrl, plantsUrl, citiesUrl].map(async (url) => {
+  const [terrainFile, modelFile, plantFile] = await Promise.all([terrainUrl, modelUrl, plantsUrl].map(async (url) => {
     const response = await fetch(url);
     if (!response.ok) throw new Error(`${url} did not load (${response.status})`);
     return response.arrayBuffer();
@@ -41,28 +37,15 @@ async function startGame() {
   // --- Systems ---
   const canvas = /** @type {HTMLCanvasElement} */ (document.querySelector('#game'));
   const crt = createCrt(canvas);
-  const prompt = createPrompt(canvas);
-  const renderer = createRenderer(canvas, camera, () => {
-    crt.fit();
-    prompt.fit();
-  });
+  const renderer = createRenderer(canvas, camera, () => crt.fit());
   const heat = createHeat(renderer);
   const origin = createWorldOrigin();
-  const chunkManager = createChunkManager(scene, origin, { terrain: new Uint8Array(terrainFile), plants: new Uint8Array(plantFile), cities: new Uint8Array(cityFile) }, showError);
+  const chunkManager = createChunkManager(scene, origin, { terrain: new Uint8Array(terrainFile), plants: new Uint8Array(plantFile) }, showError);
   const plants = createPlants(scene, origin, chunkManager);
-  const cities = createCities(scene, origin, new Uint8Array(cityFile));
-  /** What is underfoot: a street or floor, or else the land. @param {number} x @param {number} z local position @param {number} [feet] floors above these do not count */
-  const getGround = (x, z, feet) => cities.getGround(x, z, feet) ?? chunkManager.getGround(x, z);
-  const player = createPlayer(canvas, origin, getGround, chunkManager.getWater, (x, z) => [...plants.getSolids(x, z), ...cities.getSolids(x, z)]);
-  const playerCamera = createPlayerCamera(scene, camera, player, getGround, cities.isBlocked, modelFile);
+  const player = createPlayer(canvas, origin, chunkManager.getGround, chunkManager.getWater, plants.getSolids);
+  const playerCamera = createPlayerCamera(scene, camera, player, chunkManager.getGround, modelFile);
   const groundCover = createScatter(scene, origin, chunkManager, createGroundCover());
   const particles = createParticles(scene, origin);
-  /** The door the player could open or shut now. Only on foot: in the air, E means up. */
-  const findDoor = () => (player.walking || player.physics ? cities.findDoor(player.position, player.yaw) : null);
-  addEventListener('keydown', (event) => {
-    const door = event.code === 'KeyE' && !event.repeat ? findDoor() : null;
-    if (door) cities.useDoor(door);
-  });
   const surroundings = createSurroundings(player, chunkManager);
   const sounds = createSounds();
   player.goTo(PLACES[0]);
@@ -78,46 +61,20 @@ async function startGame() {
     playerCamera.update(seconds);
     chunkManager.update(player.position, seconds, playerCamera.isBehind());
     windTime.value += seconds;
-    setNear(cities.isNearWall(camera.position) || isNearTrunk() ? VIEW.close : VIEW.near);
-    camera.updateMatrixWorld(); // or what can be seen would be a frame late
-    const wedge = createWedge(camera.rotation.y, camera.rotation.x);
-    groundCover.update(camera.position, wedge);
-    plants.update(camera.position, wedge);
-    const seesOutside = cities.update(camera, player.position, seconds);
-    prompt.show(findDoor() ? PROMPT.door : '');
+    groundCover.update(camera.position);
+    plants.update(camera.position);
     setCasters([playerCamera.getCasters()], plants.getCasters());
     atmosphere.update(origin.toWorld(player.position), camera.position, seconds);
     const { hearing, water } = surroundings.update(seconds);
     sounds.update(hearing, seconds);
     particles.update(player, hearing.ground, seconds);
-    const hidden = seesOutside ? [] : hideOutdoors();
     heat.render(scene, camera, atmosphere.heat * (1 - (1 - HEAT.inWater) * water)); // milder by the river
-    for (const object of hidden) object.visible = true;
     debugPanel?.update(seconds);
   });
 
-  /** Is the camera right beside a trunk? */
-  const isNearTrunk = () => plants.getSolids(camera.position.x, camera.position.z).some((solid) => 'radius' in solid && Math.hypot(solid.x - camera.position.x, solid.z - camera.position.z) < solid.radius + 0.8);
-
-  /** @param {number} near metres from the camera at which it starts to see */
-  function setNear(near) {
-    if (camera.near === near) return;
-    camera.near = near;
-    camera.updateProjectionMatrix();
-  }
-
-  /** In a closed room, nothing but the city and the people has to be drawn: no land, no plants, no sky. Gives back what it hid. */
-  function hideOutdoors() {
-    const indoors = new Set([playerCamera.person.mesh, ...[...cities.shown.values()].map(({ mesh }) => mesh)]);
-    const outdoors = scene.children.filter((object) => object.visible && !(object instanceof THREE.Light) && !indoors.has(/** @type {any} */ (object)));
-    for (const object of outdoors) object.visible = false;
-    return outdoors;
-  }
-
   async function startDebugging() {
     const { createDebugPanel } = await import('./debugPanel.js');
-    const { floodRise } = await import('./renderer.js');
-    Object.assign(window, { memphis: { CULLING, windTime, floodRise, scene, camera, player, playerCamera, origin, chunkManager, renderer, groundCover, plants, cities, particles, atmosphere, surroundings } }); // for browser tests
+    Object.assign(window, { memphis: { scene, camera, player, playerCamera, origin, chunkManager, renderer, groundCover, plants, particles, atmosphere, surroundings } }); // for browser tests
     return createDebugPanel({ scene, renderer, atmosphere, chunkManager, origin, player, playerCamera, terrainFile: new Uint8Array(terrainFile) });
   }
 }
