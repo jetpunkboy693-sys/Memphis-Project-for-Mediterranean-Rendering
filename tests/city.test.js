@@ -10,6 +10,7 @@ import { openCities, PLOT } from '../script/cityDecompresser.js';
 import { depthInCity, fromCity, layOutCity, listCityPlants, toCity } from '../script/cityLayout.js';
 import { BUILDINGS, CHUNK, CITY, HOUSE, INTERIOR, PHYSICS, PLANTS } from '../script/config.js';
 import { PLANT_NUMBERS } from '../script/flora.js';
+import { overlaps } from '../script/rooms.js';
 import { createPlayerPhysics } from '../script/playerPhysics.js';
 import { buildChunkShape, loadTerrain, readTileGround, TILE_SIZE } from '../script/proceduralGenerator.js';
 import { createWorldOrigin } from '../script/worldOrigin.js';
@@ -77,19 +78,79 @@ test('houses stay on their plots, whatever the number, and look the same every t
     assert.deepEqual(buildHouse(lot).levels, levels);
     assert.ok(body.x0 >= lot.x - lot.width / 2 && body.x1 <= lot.x + lot.width / 2 && body.z0 >= lot.z - lot.depth / 2 && body.z1 <= lot.z + lot.depth / 2);
     assert.ok(levels[0].length > levels[1].length && levels[1].length > levels[2].length && levels[2].length <= 3);
+    const room = 0.15; // only the edge of the roof's cloth may reach over
+    for (const block of levels.flat()) assert.ok(block.x0 >= lot.x - lot.width / 2 - room && block.x1 <= lot.x + lot.width / 2 + room && block.z0 >= lot.z - lot.depth / 2 - room && block.z1 <= lot.z + lot.depth / 2 + room, 'something stands on another plot');
     for (const block of levels.flat()) assert.ok(block.x1 > block.x0 && block.y1 > block.y0 && block.z1 > block.z0 && block.color.every((channel) => channel >= 0 && channel <= 255));
   }
-  assert.ok(new Set(houses.map(({ levels }) => levels[2][0].color.map(Math.round).join())).size >= BUILDINGS.length);
+  assert.ok(new Set(houses.map(({ wall }) => wall.map(Math.round).join())).size > houses.length * 0.8, 'houses are painted too much alike');
   const wood = houses.map(({ levels }) => levels[0].filter(({ pattern }) => pattern === PATTERN.wood).length);
   assert.ok(wood.filter((count) => count > 5).length > houses.length * 0.9, 'nearly every house has furniture');
 });
 
 test('every house has all required things, each in a place of its own', () => {
   const wanted = Array.from({ length: 1500 }, (_, i) => buildHouse({ ...layout.lots[0], plot: PLOT.firstKind + (i % BUILDINGS.length), faces: i % 2 ? 1 : -1, seed: i * 7919 }));
-  for (const { things } of [...houses, ...wanted]) {
-    for (const { name, count: [low] } of INTERIOR.required) assert.ok(things.filter((thing) => thing.name === name).length >= low, `a house without enough of: ${name}`);
-    things.forEach((a, i) => things.slice(i + 1).forEach((b) => assert.ok(a.floor !== b.floor || a.area.x0 >= b.area.x1 || a.area.x1 <= b.area.x0 || a.area.z0 >= b.area.z1 || a.area.z1 <= b.area.z0, `${a.name} stands in ${b.name}`)));
+  let hidden = 0;
+  let beds = 0;
+  for (const { things, entrance, floors } of [...houses, ...wanted]) {
+    for (const { name, count: [low], awayFromDoor } of INTERIOR.required) {
+      const own = things.filter((thing) => thing.name === name);
+      assert.ok(own.length >= low, `a house without enough of: ${name}`);
+      if (awayFromDoor) assert.ok(own.every(({ floor, area }) => floor > 0 || !overlaps(area, entrance)), `${name} right behind the front door`);
+    }
+    for (const { name, floor, area } of things) {
+      if (name !== 'bed' && name !== 'mattress') continue;
+      beds++;
+      if (floor > 0 || floors.length > 1 || area.z1 < entrance.z0) hidden++;
+    }
+    things.forEach((a, i) => things.slice(i + 1).forEach((b) => assert.ok(a.floor !== b.floor || !overlaps(a.area, b.area), `${a.name} stands in ${b.name}`)));
   }
+  console.log(`${((hidden / beds) * 100).toFixed(0)}% of all beds lie upstairs or behind the entrance`);
+});
+
+/** Floors of a house on which somebody who comes in cannot walk to the next stairs, or into one of the rooms. @param {ReturnType<typeof buildHouse>} house */
+function findBlockedFloors({ levels, surfaces, lamps, floors, body }) {
+  const step = 0.1;
+  const flights = surfaces.filter(({ slope }) => slope);
+  const [width, depth] = [Math.ceil((body.x1 - body.x0) / step), Math.ceil((body.z1 - body.z0) / step)];
+  const spotAt = (/** @type {number} */ x, /** @type {number} */ z) => Math.round((z - body.z0) / step) * width + Math.round((x - body.x0) / step);
+  /** Just before the first step, or just after the last. @param {typeof flights[0]} flight @param {boolean} isTop */
+  const besideStairs = ({ x0, x1, z0, z1, slope = 0 }, isTop) => spotAt((slope > 0) === isTop ? x1 + 0.45 : x0 - 0.45, (z0 + z1) / 2);
+  const door = /** @type {import('../script/blocks.js').Block} */ (levels[0].find(({ pattern }) => pattern === PATTERN.door));
+  const doorZ = (door.z0 + door.z1) / 2;
+  return floors.map((_, floor) => floor).filter((floor) => {
+    const base = lamps[floor * 2].floor;
+    const isTaken = new Uint8Array(width * depth);
+    for (const { x0, x1, y0, y1, z0, z1, solid } of levels[0]) {
+      if (!solid || y1 <= base + PHYSICS.stepUp || y0 >= base + PHYSICS.tall) continue;
+      const [west, north] = [Math.max(0, Math.floor((x0 - 0.4 - body.x0) / step)), Math.max(0, Math.floor((z0 - 0.4 - body.z0) / step))];
+      const [east, south] = [Math.min(width, Math.ceil((x1 + 0.4 - body.x0) / step)), Math.min(depth, Math.ceil((z1 + 0.4 - body.z0) / step))];
+      for (let row = north; row < south; row++) for (let column = west; column < east; column++) {
+        const [x, z] = [body.x0 + column * step, body.z0 + row * step];
+        if (Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1)) < PHYSICS.body - 0.02) isTaken[row * width + column] = 1;
+      }
+    }
+    const queue = [floor ? besideStairs(flights[floor - 1], true) : spotAt((door.x0 + door.x1) / 2, doorZ + Math.sign((body.z0 + body.z1) / 2 - doorZ) * 0.7)];
+    const seen = new Uint8Array(width * depth);
+    for (let spot = queue.pop(); spot !== undefined; spot = queue.pop()) {
+      if (spot < 0 || spot >= seen.length || isTaken[spot] || seen[spot]) continue;
+      seen[spot] = 1;
+      queue.push(spot - 1, spot + 1, spot - width, spot + width);
+    }
+    const isOpen = lamps.slice(floor * 2, floor * 2 + 2).every(({ room }) => {
+      let free = 0;
+      for (let z = room.z0; z < room.z1; z += 0.2) for (let x = room.x0; x < room.x1; x += 0.2) free += seen[spotAt(x, z)];
+      return free > 30;
+    });
+    return !isOpen || !seen[besideStairs(flights[floor], false)];
+  });
+}
+
+test('furniture never blocks the way to a room or the stairs', () => {
+  for (let i = 0; i < 300; i++) {
+    const house = buildHouse({ ...layout.lots[0], plot: PLOT.firstKind + (i % BUILDINGS.length), faces: i % 2 ? 1 : -1, seed: i * 7919 });
+    assert.deepEqual(findBlockedFloors(house), [], `house ${i}`);
+  }
+  houses.forEach((house, i) => assert.deepEqual(findBlockedFloors(house), [], `house ${i} of Memphis`));
 });
 
 test('floors stand out from the walls, roofs are open, and every room has a lamp', () => {

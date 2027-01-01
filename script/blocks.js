@@ -3,7 +3,7 @@
 import { HOUSE } from './config.js';
 
 /** What the graphics card draws on a block. */
-export const PATTERN = { plain: 0, scallops: 1, stripe: 2, asphalt: 3, tiles: 4, wood: 5, window: 6, glow: 7, glass: 8, door: 9 };
+export const PATTERN = { plain: 0, scallops: 1, stripe: 2, asphalt: 3, tiles: 4, wood: 5, window: 6, glow: 7, glass: 8, door: 9, cloth: 10, bricks: 11 };
 
 /** From x0 to x1, y0 to y1 and z0 to z1. solid: nobody can walk through it. extra: one more number for the pattern. @typedef {{ x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, color: number[], pattern: number, solid: boolean, extra?: number }} Block */
 /** A hole in a wall, in metres along it and up from its foot. @typedef {{ from: number, to: number, low: number, high: number, kind: 'door' | 'window' | 'shop' | 'passage' }} Opening */

@@ -123,6 +123,18 @@ vec3 addPattern(vec3 color) {
     return color * mix(joint, 0.95, smoothstep(0.08, 0.3, blur)) * (0.96 + 0.08 * own);
   }
   if (pattern == ${PATTERN.glass}) return color;
+  if (pattern == ${PATTERN.cloth}) {
+    // Broad stripes, from one short side to the other.
+    float along = isFlat ? (vHalf.x > vHalf.z ? vPlace.x : vPlace.z) : spot.x;
+    float weave = speck(spot * 16.0, 506u) > 0.7 ? 0.94 : 1.0;
+    return (fract(along / 0.6) < 0.5 ? color : vec3(${toLinear(INTERIOR.linen).map(toGlsl)})) * mix(weave, 0.98, smoothstep(0.06, 0.2, blur));
+  }
+  if (pattern == ${PATTERN.bricks}) {
+    float row = floor(spot.y / 0.13);
+    vec2 brick = vec2(spot.x / 0.32 + mod(row, 2.0) * 0.5, spot.y / 0.13);
+    float joint = fract(brick.x) < 0.1 || fract(brick.y) < 0.18 ? 1.2 : 0.9 + 0.16 * speck(brick, 507u);
+    return color * mix(joint, 1.0, smoothstep(0.05, 0.16, blur));
+  }
   if (pattern == ${PATTERN.door}) {
     // Boards, two sunken panels and a knob.
     vec2 up = vec2(vInside.x / vHalf.x, vInside.y / vHalf.y);
