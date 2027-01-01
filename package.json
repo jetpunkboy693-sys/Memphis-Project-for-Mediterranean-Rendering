@@ -13,6 +13,9 @@
     "trace": "node tools/traceHeightmap.js",
     "model": "blender --background assets/models/source/player.blend --python-exit-code 1 --python tools/exportModel.py",
     "points": "node tools/compilePoints.js",
+    "drawPlants": "node tools/drawPlants.js",
+    "plants": "node tools/compilePlants.js",
+    "cities": "node tools/compileCities.js",
     "test": "node --test tests/*.test.js",
     "check": "tsc --noEmit"
   },

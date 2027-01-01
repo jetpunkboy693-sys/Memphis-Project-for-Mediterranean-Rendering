@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { BLOT_SEED, BLOTS, CHUNK, FOG, GRASS, GREEN, GROOVES, HEAT, SCREEN, SHAPE, SHORE, STRATA, SURFACES, VIEW, WATER, WIND } from './config.js';
 import { casterUniforms, haze, RAY_CODE, REFLECTED_COLORS, SKY_CODE } from './light.js';
 import { toLinear } from './shorthands.js';
+import { WATERLINE_CODE } from './waterline.js';
 
 // ============================================================================
 // SCREEN
@@ -227,7 +228,7 @@ vFacing = abs(normal);
 vAway = (modelMatrix * vec4(position, 1.0)).xyz - cameraPosition;
 vChunk = ivec2(floor(modelMatrix[3].xz / ${toGlsl(CHUNK.size)} + 0.5) + originChunk);`,
 };
-const BLOTS_FRAGMENT = `varying vec3 vPlace;
+export const BLOTS_FRAGMENT = `varying vec3 vPlace;
 varying vec3 vAway;
 flat varying vec3 vFacing;
 flat varying ivec2 vChunk;
@@ -395,17 +396,19 @@ export const floodRise = { value: 0 };
 
 /** Ground that the river wets: darker up to a ragged edge, and hidden by the water the deeper it lies. */
 const WET_FRAGMENT = `uniform float floodRise;
+${WATERLINE_CODE}
 varying float vWet;
 vec3 addWet(vec3 color) {
   if (vWet < 0.004) return color;
   float above = ${toGlsl(SHORE.dry)} - vWet * ${toGlsl(SHORE.range)} - floodRise;
+  float exact = above;
   if (above > 0.0 && fwidth(vPlace.x) < 0.5) {
     ivec2 square = ivec2(floor(vPlace.xz * 2.0)) + vChunk * ${CHUNK.size * 2};
     above = max(0.0, above + (float(scramble(uvec2(square), 300u) & 255u) / 255.0 - 0.5) * 0.45);
   }
   float dry = floor(smoothstep(0.1, 1.3, above) * 5.0 + 0.5) / 5.0;
   color *= mix(vec3(${WATER.damp.map(toGlsl)}), vec3(1.0), dry);
-  return mix(vec3(${toLinear(WATER.deep.color).map(toGlsl)}), color, exp(min(above, 0.0) * ${toGlsl(WATER.deep.fade)}));
+  return addWaterline(mix(vec3(${toLinear(WATER.deep.color).map(toGlsl)}), color, exp(min(above, 0.0) * ${toGlsl(WATER.deep.fade)})), exact);
 }`;
 
 const FADE_COMMON = `uniform float fadeProgress;
@@ -479,8 +482,8 @@ vec3 addWater(vec3 color) {
 }`;
 
 /** Shader code of everything that shadows fall on. The spot is in the world's own metres. */
-const SHADOW_FRAGMENT = `${SKY_CODE}\n${RAY_CODE}`;
-const ADD_SHADOW = 'gl_FragColor.rgb *= shadowAt(vAway + cameraPosition);';
+export const SHADOW_FRAGMENT = `${SKY_CODE}\n${RAY_CODE}`;
+export const ADD_SHADOW = 'gl_FragColor.rgb *= shadowAt(vAway + cameraPosition);';
 
 /**
  * Ground: one colour per triangle, with rock layers, grooves and blots. Under a shape, the ground is pushed to the very back of the scene:

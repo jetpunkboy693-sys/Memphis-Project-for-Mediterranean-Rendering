@@ -1,0 +1,13 @@
+{
+  "note": "What grows together. Each name is a layer in plants.svg. plants: how many of each there are per hectare (100 x 100 m) where it grows thickest. order: 0 = wild, 1 = straight rows. clumps: 0 = even, 1 = thick clumps with gaps. color: only for the drawing.",
+  "reeds": { "color": "#4f8f5a", "order": 0, "clumps": 0.6, "plants": { "papyrus": 2000 } },
+  "lotus": { "color": "#8fb8d8", "order": 0, "clumps": 1, "plants": { "Egyptian lotus": 700 } },
+  "river wood": { "color": "#3f7a35", "order": 0, "clumps": 0.45, "plants": { "Egyptian willow": 75, "Nile acacia": 30, "date palm": 55, "doum palm": 12, "sycamore fig": 6, "tamarisk": 45, "bush": 260, "henna": 40 } },
+  "palm grove": { "color": "#5c8a2e", "order": 0.55, "clumps": 0.2, "plants": { "date palm": 130, "doum palm": 12, "henna": 60, "bush": 50 } },
+  "fig orchard": { "color": "#2f6b3a", "order": 0.85, "clumps": 0, "plants": { "sycamore fig": 40, "henna": 90 } },
+  "olive orchard": { "color": "#7d8f5f", "order": 0.9, "clumps": 0, "plants": { "olive": 130 } },
+  "field edge": { "color": "#6fa03c", "order": 0.3, "clumps": 0.5, "plants": { "date palm": 70, "Nile acacia": 45, "tamarisk": 50, "bush": 190 } },
+  "village trees": { "color": "#4b7a4f", "order": 0.1, "clumps": 0.5, "plants": { "date palm": 32, "sycamore fig": 9, "Nile acacia": 10, "olive": 6, "bush": 40, "henna": 30 } },
+  "desert edge": { "color": "#a8a060", "order": 0, "clumps": 0.7, "plants": { "tamarisk": 11, "Nile acacia": 3, "date palm": 4, "white broom": 9 } },
+  "desert scrub": { "color": "#b8b080", "order": 0, "clumps": 0.6, "plants": { "white broom": 16, "tamarisk": 0.8, "Nile acacia": 0.3 } }
+}

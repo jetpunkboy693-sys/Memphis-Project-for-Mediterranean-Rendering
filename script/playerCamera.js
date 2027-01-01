@@ -7,10 +7,11 @@ import { createPerson, readModel } from './playerModel.js';
 /**
  * @param {THREE.Scene} scene @param {THREE.PerspectiveCamera} camera
  * @param {ReturnType<typeof import('./player.js').createPlayer>} player
- * @param {(x: number, z: number) => import('./playerPhysics.js').Ground | null} getGround local position in
+ * @param {(x: number, z: number, feet: number) => import('./playerPhysics.js').Ground | null} getGround local position in
+ * @param {(place: THREE.Vector3, room: number) => boolean} isBlocked is there a wall?
  * @param {ArrayBuffer} modelFile
  */
-export function createPlayerCamera(scene, camera, player, getGround, modelFile) {
+export function createPlayerCamera(scene, camera, player, getGround, isBlocked, modelFile) {
   const { distance, rise, clearance } = PLAYER_VIEW;
   camera.rotation.order = 'YXZ';
   let isBehind = false;
@@ -55,7 +56,8 @@ export function createPlayerCamera(scene, camera, player, getGround, modelFile) 
       camera.position.y += rise;
       for (let gone = 0; gone < distance; gone += 0.25) {
         spot.copy(camera.position).addScaledVector(back, 0.25);
-        const ground = getGround(spot.x, spot.z);
+        if (isBlocked(spot, 0.15)) break;
+        const ground = getGround(spot.x, spot.z, spot.y);
         if (ground && spot.y < ground.height + clearance) {
           // Looking up from the ground: slide along it instead of stopping, unless it is a wall.
           if (ground.height + clearance - spot.y > 0.5) break;

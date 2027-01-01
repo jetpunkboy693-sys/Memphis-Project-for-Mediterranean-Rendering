@@ -1,4 +1,4 @@
-// Heightmap tracer: turns a measured height picture into curves the engine can use.
+// Heightmap tracer: turns a measured height picture into curves the engine can use. Only heights: what the land looks like is drawn in biomes.svg.
 // Run with: npm run trace, then: npm run points. It writes assets/terrain/source/memphisGiza.json and
 // replaces it completely, so put hand-made terrain in another file in that folder.
 //
@@ -9,7 +9,6 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
 import { inflateSync } from 'node:zlib';
-import { PROFILES } from '../script/config.js';
 import { loadTerrain } from '../script/proceduralGenerator.js';
 import { clamp, lerp, smooth } from '../script/shorthands.js';
 import { joinSources, packTerrain } from './compilePoints.js';
@@ -47,31 +46,22 @@ const NILE = { lowest: 12.5, highest: 19, spacing: 480, clearance: 60, margin: 9
 /** See slideNile. eastBank: metres of green land that stay between the river's middle and the eastern desert. west, east: metres around the river's middle that move as one.
  * stretched: how far to the west the fields are stretched. */
 const SLIDE = { eastBank: 800, west: 900, east: 500, stretched: 4000 };
-/** Lines that run along the banks. away: metres from the water, below 0 is in it. rise: metres above the water. most: the land may be lower than that.
+/** Lines that run along the banks. name: for the tools that draw plants beside them. away: metres from the water, below 0 is in it. rise: metres above the water. most: the land may be lower than that.
  * Small islands lie inside the shore line only, so that one is a bit above the water. shortest: rings smaller than this are dropped. */
 const BANKS = [
-  { away: -90, rise: -4.5, look: 'bed', shortest: 500 },
-  { away: -35, rise: -2, look: 'bed', shortest: 400 },
-  { away: -14, rise: -2, look: 'bed', shortest: 200 }, // keeps narrow channels open, or islands would grow onto the land
-  { away: 8, rise: 0.3, look: 'bank', shortest: 260 },
-  { away: 42, rise: 1.5, look: 'floodplain', shortest: 260 },
+  { away: -90, rise: -4.5, shortest: 500 },
+  { away: -35, rise: -2, shortest: 400 },
+  { name: 'shallows', away: -14, rise: -2, shortest: 200 }, // keeps narrow channels open, or islands would grow onto the land
+  { name: 'shore', away: 8, rise: 0.3, shortest: 260 },
+  { name: 'bank', away: 42, rise: 1.5, shortest: 260 },
 ];
 
 const SOURCE_STYLES = {
   // Only water: a flat sheet that lies in the land. The river's bed, banks and islands are land.
-  nile: { edges: [[-200, 0], [-100, 0], [0, 0], [100, 0], [200, 0]], textures: ['water', 'water', 'water', 'water'], color: '#7f9653', shoulder: 0, blend: 0 },
+  nile: { edges: [[-200, 0], [-100, 0], [0, 0], [100, 0], [200, 0]], textures: ['water', 'water', 'water', 'water'], shoulder: 0, blend: 0 },
 };
-const profile = (/** @type {string} */ name) => PROFILES.findIndex((entry) => entry.name === name);
-const SOURCE_LOOKS = {
-  floodplain: { color: '#7f9653', roughness: 0.015, grass: 1 },
-  bank: { color: '#94845a', roughness: 0.02, grass: 1 },
-  bed: { color: '#8a7650', roughness: 0.02, grass: 1 },
-  desertEdge: { color: '#dbc090', roughness: 0.12, dunes: 0.5 },
-  flats: { color: '#d6b787', roughness: 0.04, dunes: 0.35 },
-  plateau: { color: '#cfae7c', roughness: 0.2, rockiness: 0.2, strata: 0.2, grooves: 0.3, dunes: 1 },
-  scarp: { color: '#c49d6e', roughness: 0.12, rockiness: 0.65, strata: 0.7, grooves: 0.6 },
-  cliff: { color: '#b58c62', roughness: 0.05, rockiness: 0.8, strata: 0.9, grooves: 0.9, profile: profile('cliffs') },
-};
+/** Plain land, to compare only the curves with the survey. */
+const PLAIN = [{ name: 'plain', color: [128, 128, 128] }];
 
 // ============================================================================
 // PICTURE
@@ -483,104 +473,10 @@ function spacePoints({ spots, closed }, shortest = SHORTEST_LINE) {
 }
 
 // ============================================================================
-// LOOKS
-// Chooses what the land looks like from its height and steepness.
-// ============================================================================
-
-const FIELDS = { narrowest: 5 }; // pixels to each side (about 150 m)
-
-/** Marks the valley floor, where the Nile brought water and mud: low land that is broad and joined to Memphis.
- * Hollows in the desert and narrow wadis can be just as low, but nothing grows there. @param {Sheet} land @param {(z: number) => number} highestAt of the fields @returns {Sheet} 1 = valley floor */
-function findValley(land, highestAt) {
-  const { width, height } = land;
-  const low = mapSheet(land, (value, spot) => Number(value < highestAt(toWorld(0, Math.floor(spot / land.width)).z)));
-  const core = slide(low, FIELDS.narrowest, lowest).values; // only its broad parts are left
-  const joined = new Float32Array(core.length);
-  const start = toPixel(0, 0);
-  const queue = [Math.round(start.row) * width + Math.round(start.column)];
-  if (!core[queue[0]]) throw new Error('Memphis is not on the valley floor');
-  joined[queue[0]] = 1;
-  for (let spot = queue.pop(); spot !== undefined; spot = queue.pop()) {
-    const column = spot % width;
-    for (const [next, isInside] of /** @type {[number, boolean][]} */ ([
-      [spot - 1, column > 0], [spot + 1, column < width - 1], [spot - width, spot >= width], [spot + width, spot < width * (height - 1)],
-    ])) {
-      if (!isInside || !core[next] || joined[next]) continue;
-      joined[next] = 1;
-      queue.push(next);
-    }
-  }
-  return slide({ ...land, values: joined }, FIELDS.narrowest + 1, highest); // back to its full width
-}
-
-const FLAT = 0.008; // metres up per metre; calmer desert than this becomes a plain
-
-const LARGEST_MOUND = 6; // square kilometres; anything bigger that rises from the fields is a real hill
-
-/** Towns stand on the rubble of older ones, so in the survey they are low mounds in the fields. They rise just above the height where the desert
- * begins, and would become little deserts of their own. This lowers every one that is surrounded by fields back to field height.
- * @param {Sheet} land @param {River} nile @returns {Sheet} */
-function lowerMounds(land, nile) {
-  const { width, height, values } = land;
-  const highest = Array.from({ length: height }, (_, row) => readRiver(nile, toWorld(0, row).z).level + NILE.fieldsAbove);
-  const seen = new Uint8Array(values.length);
-  const out = Float32Array.from(values);
-  let mounds = 0;
-  for (let start = 0; start < values.length; start++) {
-    if (seen[start] || values[start] < highest[Math.floor(start / width)]) continue;
-    // Everything high that hangs together with this spot.
-    const spots = [start];
-    let isSurrounded = true;
-    seen[start] = 1;
-    for (let i = 0; i < spots.length; i++) {
-      const [column, row] = [spots[i] % width, Math.floor(spots[i] / width)];
-      if (!column || !row || column === width - 1 || row === height - 1) {
-        isSurrounded = false; // it goes on outside the picture
-        continue;
-      }
-      for (const next of [spots[i] - 1, spots[i] + 1, spots[i] - width, spots[i] + width]) {
-        if (seen[next] || values[next] < highest[Math.floor(next / width)]) continue;
-        seen[next] = 1;
-        spots.push(next);
-      }
-    }
-    if (!isSurrounded || (spots.length * PIXEL.x * PIXEL.z) / 1e6 > LARGEST_MOUND) continue;
-    mounds++;
-    for (const spot of spots) out[spot] = highest[Math.floor(spot / width)] - 1;
-  }
-  console.log(`${mounds} mounds in the fields lowered`);
-  return { width, height, values: out };
-}
-
-/** @param {Sheet} land @param {River} nile */
-function createPainter(land, nile) {
-  // The valley floor rises to the south, together with the river.
-  const highestAt = (/** @type {number} */ z) => readRiver(nile, z).level + NILE.fieldsAbove;
-  const valley = findValley(land, highestAt);
-  const calm = blur(land, 2);
-  const slope = mapSheet(calm, (_, spot) => {
-    const column = clamp(spot % land.width, 1, land.width - 2);
-    const row = clamp(Math.floor(spot / land.width), 1, land.height - 2);
-    const at = row * land.width + column;
-    return Math.hypot((calm.values[at + 1] - calm.values[at - 1]) / (2 * PIXEL.x), (calm.values[at + land.width] - calm.values[at - land.width]) / (2 * PIXEL.z));
-  });
-  return (/** @type {Spot} */ { x, z }) => {
-    const { column, row } = toPixel(x, z);
-    const height = readSheet(land, column, row);
-    const steep = (readSheet(slope, column, row) * stretchAt(height)) / 1.7; // as it will look in the game
-    if (steep > 0.17) return 'cliff';
-    if (steep > 0.06 && height > highestAt(z)) return 'scarp';
-    if (height < highestAt(z) && readSheet(valley, column, row) > 0.5) return 'floodplain';
-    if (steep < FLAT) return 'flats';
-    return height < 55 ? 'desertEdge' : 'plateau';
-  };
-}
-
-// ============================================================================
 // CHECKING
 // ============================================================================
 
-/** @typedef {{ grid: number, closed?: boolean, look: string, points: (number | string)[][] }} Chain */
+/** @typedef {{ name?: string, grid: number, closed?: boolean, points: number[][] }} Chain */
 
 /** How much the land is stretched at a height. @param {number} height */
 const stretchAt = (height) => /** @type {number[]} */ (DESERT.findLast(([from]) => height >= from) ?? DESERT[0])[1];
@@ -592,7 +488,7 @@ const CHECK = { spacing: 64, side: 32 }; // the land is compared on a 64 m grid,
 
 /** Builds some squares of land and returns their heights. Runs in several threads at once. @param {Uint8Array} file @param {Spot[]} squares */
 async function buildSquares(file, squares) {
-  const terrain = await loadTerrain(file);
+  const terrain = await loadTerrain(file, PLAIN);
   const half = (CHECK.side * CHECK.spacing * SCALE) / 2;
   const built = [];
   for (const { x, z } of squares) {
@@ -603,11 +499,10 @@ async function buildSquares(file, squares) {
   return built;
 }
 
-/** Height of the built land minus height of the picture, in survey metres. The looks are made plain first, so only the curves count.
+/** Height of the built land minus height of the picture, in survey metres.
  * @param {any} source @param {Sheet} land @param {Sheet} away */
 async function measureErrors(source, land, away) {
-  const looks = Object.fromEntries(Object.keys(SOURCE_LOOKS).map((name) => [name, { color: '#808080' }]));
-  const file = await packTerrain(joinSources([{ ...source, looks }]));
+  const file = await packTerrain(joinSources([source]));
   const { spacing, side } = CHECK;
   const far = toWorld(land.width - 1, land.height - 1);
   /** @type {Spot[]} */
@@ -640,9 +535,8 @@ async function measureErrors(source, land, away) {
 
 /** Short extra curves where the land is most wrong. Each follows the direction in which the land changes least,
  * so it runs along a ridge or a valley instead of across it.
- * @param {Awaited<ReturnType<typeof measureErrors>>} errors @param {Sheet} land @param {(spot: Spot) => string} paint
- * @param {Sheet} away @returns {Chain[]} */
-function fixErrors(errors, land, paint, away) {
+ * @param {Awaited<ReturnType<typeof measureErrors>>} errors @param {Sheet} land @param {Sheet} away @returns {Chain[]} */
+function fixErrors(errors, land, away) {
   /** @type {Chain[]} */
   const fixes = [];
   /** @type {Spot[]} */
@@ -669,22 +563,18 @@ function fixErrors(errors, land, paint, away) {
       const change = Math.max(...spots.map((near) => Math.abs(heightAt(near) - middle)));
       if (change < best.change) best = { change, spots };
     }
-    if (best.spots.length) fixes.push(toChain({ spots: best.spots, closed: false }, heightAt, paint));
+    if (best.spots.length) fixes.push(toChain({ spots: best.spots, closed: false }, heightAt));
   }
   return fixes;
 }
 
-/** @param {Line} line @param {(spot: Spot) => number} heightAt @param {(spot: Spot) => string} paint @returns {Chain} */
-function toChain({ spots, closed }, heightAt, paint) {
+/** @param {Line} line @param {(spot: Spot) => number} heightAt @returns {Chain} */
+function toChain({ spots, closed }, heightAt) {
   const round = (/** @type {number} */ value) => Math.round(value / POINT_GRID) * POINT_GRID;
-  const looks = spots.map(paint);
-  // The most common look goes on the chain; only points that differ carry their own.
-  const look = [...new Set(looks)].sort((a, b) => looks.filter((name) => name === b).length - looks.filter((name) => name === a).length)[0];
   return {
-    look,
     grid: POINT_GRID,
     ...(closed ? { closed } : {}),
-    points: spots.map((spot, i) => [round(spot.x), round(spot.z), Math.round(heightAt(spot) * 4) / 4, ...(looks[i] === look ? [] : [looks[i]])]),
+    points: spots.map((spot) => [round(spot.x), round(spot.z), Math.round(heightAt(spot) * 4) / 4]),
   };
 }
 
@@ -702,25 +592,23 @@ async function run() {
   };
   const raw = slideNile(survey, traceNile(survey).nile);
   const { nile, away } = traceNile(raw);
-  const land = blur(lowerMounds(cleanLand(raw, nile), nile), 0.8);
-  const paint = createPainter(land, nile);
+  const land = blur(cleanLand(raw, nile), 0.8);
   const read = (/** @type {Sheet} */ sheet, /** @type {Spot} */ { x, z }) => {
     const { column, row } = toPixel(x, z);
     return readSheet(sheet, column, row);
   };
 
-  const banks = BANKS.flatMap(({ away: distance, rise, look, shortest }) => traceLevel(away, distance)
+  const banks = BANKS.flatMap(({ name, away: distance, rise, shortest }) => traceLevel(away, distance)
     .flatMap((line) => spacePoints(line, shortest))
-    .map((line) => toChain(line, (spot) => readRiver(nile, spot.z).level + rise, () => look)));
+    .map((line) => ({ ...(name && { name }), ...toChain(line, (spot) => readRiver(nile, spot.z).level + rise) })));
   const lines = LEVELS.flatMap((level) => traceLevel(land, level)
     .flatMap((line) => keepParts(line, (spot) => read(away, spot) > NILE.clearance))
     .flatMap((line) => spacePoints(line))
-    .map((line) => toChain(line, () => toBold(level), paint)));
+    .map((line) => toChain(line, () => toBold(level))));
 
   const source = {
     note: 'Made by tools/traceHeightmap.js from Memphis_Region_Heightmap_16bit.png. Tracing again replaces this file: put hand-made terrain in another one. World (0, 0) is Memphis. The Nile and its islands come from the survey, but south of Memphis they lie further east; see slideNile.',
     scale: SCALE,
-    looks: SOURCE_LOOKS,
     styles: SOURCE_STYLES,
     chains: [...banks, ...lines],
     shapes: [{
@@ -738,7 +626,7 @@ async function run() {
     const points = source.chains.reduce((sum, chain) => sum + chain.points.length, 0);
     console.log(`${source.chains.length} curves, ${points} points: typical error ${typical.toFixed(2)} m, 99% within ${sizes[Math.floor(sizes.length * 0.99)].toFixed(1)} m, worst ${sizes.at(-1)?.toFixed(1)} m`);
     if (round === FIX_ROUNDS) break;
-    source.chains.push(...fixErrors(errors, land, paint, away));
+    source.chains.push(...fixErrors(errors, land, away));
   }
 
   // One curve per line keeps the file readable and its Git history small.
@@ -746,7 +634,6 @@ async function run() {
   const text = `{
     "note": ${JSON.stringify(source.note)},
     "scale": ${source.scale},
-    "looks": ${JSON.stringify(source.looks)},
     "styles": ${JSON.stringify(source.styles)},
     "chains": ${list(source.chains)},
     "shapes": ${list(source.shapes)}

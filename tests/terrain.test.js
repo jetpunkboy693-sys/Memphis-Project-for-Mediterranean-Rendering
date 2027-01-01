@@ -1,19 +1,21 @@
 // Terrain tests: packing, curves, chunk borders. Run with: npm test
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DETAIL_LEVELS, PROFILES, TERRAIN } from '../script/config.js';
+import { cutRing, fillBiomes, createBiomeMap } from '../script/biomes.js';
+import { BIOMES, DETAIL_LEVELS, TERRAIN } from '../script/config.js';
 import { buildChunkShape, buildCurves, buildTileIndex, createTerrainSampler, loadTerrain, readTileGround, sampleLink, TILE_QUADS, TILE_SIZE } from '../script/proceduralGenerator.js';
 import { linkTo, openTerrain, REGION_SIZE } from '../script/terrainDecompresser.js';
-import { joinSources, packTerrain, readSource } from '../tools/compilePoints.js';
+import { cutArea, joinSources, packTerrain, readBiomes, readSource } from '../tools/compilePoints.js';
+import { readDrawing, writeDrawing } from '../tools/drawing.js';
 
 // The hilly valley from Day 1. It lives on as a test area with every kind of shape in it.
 const valley = joinSources([await readSource(new URL('./prototypeArea.json', import.meta.url))]);
-const terrain = await loadTerrain(await packTerrain(valley));
+const HILLS = [{ name: 'hills', color: [143, 115, 80], roughness: 0.3 }];
+const terrain = await loadTerrain(await packTerrain(valley), HILLS);
 const { sampler } = terrain;
 await terrain.prepare(0, 0, 5000);
 
-const makePoint = (/** @type {number} */ x, /** @type {number} */ z, /** @type {number} */ y, /** @type {number[]} */ links, color = [10, 20, 30]) =>
-  ({ x, z, y, links, color, roughness: 0.2 });
+const makePoint = (/** @type {number} */ x, /** @type {number} */ z, /** @type {number} */ y, /** @type {number[]} */ links, straight = false) => ({ x, z, y, links, straight });
 
 /** Every region of a packed file, unpacked. @param {Uint8Array} file */
 async function readAll(file) {
@@ -25,30 +27,67 @@ async function readAll(file) {
   }));
 }
 
-test('packing keeps positions, order and shared looks', async () => {
-  const points = [
-    makePoint(-900001, 1200000, -12.5, []),
-    makePoint(-899900, 1200007, 3.5, [], [200, 0, 0]),
-    makePoint(-899700, 1199960, 250, [], [12, 22, 28]), // close enough to share the first look
-  ];
-  const packed = await packTerrain({ curves: [{ points }, { points: points.slice(0, 1) }], styles: [], shapes: [] });
-  assert.equal((await openTerrain(packed)).looks.length, 2);
+test('packing keeps positions, order and straight lines', async () => {
+  const points = [makePoint(-900001, 1200000, -12.5, []), makePoint(-899900, 1200007, 3.5, []), makePoint(-899700, 1199960, 250, [])];
+  const packed = await packTerrain({ curves: [{ points, straight: true }, { points: points.slice(0, 1) }], styles: [], shapes: [] });
   const [{ curves }] = await readAll(packed);
   const place = (/** @type {{ x: number, z: number, y: number }} */ { x, z, y }) => [x, z, y];
   assert.deepEqual(curves.map((curve) => curve.points.map(place)), [points.map(place), [place(points[0])]]);
   assert.deepEqual(curves[0].points.map((point) => point.links), [[1], [0, 2], [1]]);
-  assert.deepEqual(curves[0].points[1].color, [200, 0, 0]);
+  assert.deepEqual(curves.map((curve) => curve.points[0].straight), [true, false]);
 });
 
-test('optional looks survive packing, and cost nothing when unused', async () => {
-  const pack = (/** @type {object} */ look) =>
-    packTerrain({ curves: [{ points: [{ ...makePoint(1, 2, 3, []), ...look }] }], styles: [], shapes: [] });
-  const [{ curves: [{ points: [point] }] }] = await readAll(await pack({ profile: 3, rockiness: 0.6, strata: 0.2 }));
-  assert.deepEqual([point.profile, point.rockiness, point.strata], [3, 0.6, 0.2]);
-  const [{ curves: [{ points: [bare] }] }] = await readAll(await pack({ profile: 0, rockiness: 0, strata: 0 }));
-  assert.ok(!('profile' in bare) && !('rockiness' in bare) && !('strata' in bare));
-  await assert.rejects(pack({ profile: 99 }), /no profile 99/);
-  await assert.rejects(pack({ strata: 2 }), /between 0 and 1/);
+/** A round lake of one biome, as handles. */
+const makeRing = (/** @type {number} */ x, /** @type {number} */ z, /** @type {number} */ radius, count = 24) => Array.from({ length: count }, (_, i) =>
+  ({ x: x + Math.cos((i / count) * Math.PI * 2) * radius, z: z + Math.sin((i / count) * Math.PI * 2) * radius }));
+
+test('biomes come from their drawn outlines, whatever the height, and later ones lie on top', async () => {
+  const [fields, cliff] = ['fields', 'cliff'].map((name) => BIOMES.findIndex((biome) => biome.name === name));
+  const biomes = [{ biome: fields, rings: [makeRing(500, 500, 6000), makeRing(500, 500, 1500)] }, { biome: cliff, rings: [makeRing(-3000, 500, 700)] }];
+  const curves = [{ points: [makePoint(0, 0, 900, [])] }];
+  const land = await loadTerrain(await packTerrain({ curves, styles: [], shapes: [], biomes }));
+  await land.prepare(0, 0, 8000);
+  const { readBiome } = land.biomeMap;
+  assert.equal(readBiome(500, 3500), fields, 'high up, and still fields');
+  assert.equal(readBiome(500, 500), 0, 'a ring in a ring is a hole');
+  assert.equal(readBiome(-3000, 500), cliff);
+  assert.equal(readBiome(500, 7000), 0);
+  // The areas lie in four regions. Where those meet, nothing may show.
+  for (let angle = 0; angle < Math.PI * 2; angle += 0.05) {
+    const at = (/** @type {number} */ radius) => readBiome(500 + Math.cos(angle) * radius, 500 + Math.sin(angle) * radius);
+    assert.ok(at(5850) === fields && at(6050) === 0, `the outline is wrong at ${angle}`);
+  }
+  const { greens } = land.sampler.sampleGrid({ side: 2, spacing: 3000, startX: 500, startZ: 3500 }, true);
+  assert.ok(greens[0] > 200 && greens[2] < 0);
+});
+
+test('an outline cut at a region border stays the same inside', () => {
+  const ring = makeRing(0, 0, 3000);
+  const cut = cutArea(ring, -512, -4000, 8000);
+  const [whole, part] = [ring, cut].map((handles) => createBiomeMap((x, z) => fillBiomes([{ biome: 5, rings: [handles] }], x, z)));
+  for (let z = -3200; z <= 3200; z += 160) for (let x = 0; x <= 3200; x += 160) assert.equal(part.readBiome(x, z), whole.readBiome(x, z), `${x}, ${z}`);
+  let gaps = 0;
+  let last = [NaN, NaN];
+  cutRing(ring, (ax, az, bx, bz) => {
+    if (Math.hypot(ax - last[0], az - last[1]) > 1e-6) gaps++;
+    last = [bx, bz];
+  });
+  assert.equal(gaps, 0, 'the pieces of a ring join');
+});
+
+test('drawings survive a round trip, and Inkscape may change how they are written', () => {
+  const ring = makeRing(100, -200, 400, 12).map(({ x, z }) => ({ x: Math.round(x) + 0, z: Math.round(z) + 0 }));
+  const svg = writeDrawing('test', [{ name: 'fields', color: '#7f9653', shapes: [{ rings: [{ points: ring, closed: true }] }] }], [0, 0, 1, 1]);
+  const [{ rings: [{ points, closed }] }] = readDrawing(svg);
+  assert.ok(closed);
+  assert.deepEqual(points, ring);
+  assert.equal(readBiomes(svg)[0].biome, BIOMES.findIndex(({ name }) => name === 'fields'));
+  const byHand = `<svg><g inkscape:label="fields" transform="translate(1000,0)"><path d="m 0,0 h 800 v 800 c -100,100 -700,100 -800,0 z"/></g>
+    <g inkscape:label="river bank"><path style="stroke-width:30" d="M0 0L500 0"/></g></svg>`;
+  const [area, line] = readDrawing(byHand);
+  assert.ok(area.rings[0].closed && area.rings[0].points.every(({ x, z }) => x > 970 && x < 1830 && z > -30 && z < 920));
+  assert.ok(!line.rings[0].closed && line.width === 30 && line.layer === 'river bank');
+  assert.throws(() => readBiomes(byHand), /river bank/);
 });
 
 test('lines cut at region borders bend exactly like the whole line', async () => {
@@ -71,7 +110,7 @@ test('lines cut at region borders bend exactly like the whole line', async () =>
 });
 
 test('the ground does not depend on which place was built first', async () => {
-  const fresh = await loadTerrain(await packTerrain(valley));
+  const fresh = await loadTerrain(await packTerrain(valley), HILLS);
   const [near] = (await buildChunkShape(fresh, 1, -1)).tiles;
   await buildChunkShape(terrain, -1, 1);
   const [again] = (await buildChunkShape(terrain, 1, -1)).tiles;
@@ -202,14 +241,16 @@ test('every triangle has its own true slope and one colour', async () => {
 test('ground far outside the drawn area is plain desert', async () => {
   await terrain.prepare(4e6, -4e6, 10);
   const far = sampler.sampleHeight(4e6, -4e6);
-  assert.ok(Math.abs(far - TERRAIN.base.height) <= TERRAIN.maxRoughHeight);
+  assert.ok(Math.abs(far - TERRAIN.baseHeight) <= TERRAIN.maxRoughHeight);
 });
+
+const PLAIN = { name: 'plain', color: [10, 20, 30] };
 
 test('ground between two curves slopes evenly, with no rims or dips', () => {
   const line = (/** @type {number} */ x, /** @type {number} */ y) =>
-    ({ points: [-1500, 0, 1500].map((z, i) => ({ ...makePoint(x, z, y, linkTo(i, 3, false)), roughness: 0 })), first: 0, last: 2 });
+    ({ points: [-1500, 0, 1500].map((z, i) => makePoint(x, z, y, linkTo(i, 3, false))), first: 0, last: 2 });
   const pieces = buildCurves([line(-400, 0), line(400, 80)]);
-  const slope = createTerrainSampler(() => pieces);
+  const slope = createTerrainSampler(() => pieces, undefined, [PLAIN]);
   let previous = -1;
   for (let x = -376; x <= 376; x += 16) {
     const height = slope.sampleHeight(x, 40);
@@ -219,12 +260,12 @@ test('ground between two curves slopes evenly, with no rims or dips', () => {
   }
 });
 
-/** Heights along a line that climbs evenly from 0 to 200 m between two curves with the same look. @param {object} look */
-function climbSlope(look) {
+/** Heights along a line that climbs evenly from 0 to 200 m between two curves, in one biome. @param {object} biome */
+function climbSlope(biome) {
   const line = (/** @type {number} */ x, /** @type {number} */ y) =>
-    ({ points: [-1500, 0, 1500].map((z, i) => ({ ...makePoint(x, z, y, linkTo(i, 3, false)), roughness: 0, ...look })), first: 0, last: 2 });
+    ({ points: [-1500, 0, 1500].map((z, i) => makePoint(x, z, y, linkTo(i, 3, false))), first: 0, last: 2 });
   const pieces = buildCurves([line(-400, 0), line(400, 200)]);
-  const slope = createTerrainSampler(() => pieces);
+  const slope = createTerrainSampler(() => pieces, undefined, [{ ...PLAIN, ...biome }]);
   return Array.from({ length: 95 }, (_, i) => slope.sampleHeight(-376 + i * 8, 40));
 }
 
@@ -232,12 +273,11 @@ test('profiles, strata and rockiness change the land, and only where asked', () 
   const plain = climbSlope({});
   const steepest = (/** @type {number[]} */ heights) => Math.max(...heights.slice(1).map((height, i) => height - heights[i]));
   const flatShare = (/** @type {number[]} */ heights) => heights.slice(1).filter((height, i) => Math.abs(height - heights[i]) < 0.8).length / 94;
-  const profileOf = (/** @type {string} */ name) => PROFILES.findIndex((profile) => profile.name === name);
   assert.ok(flatShare(plain) < 0.02 && steepest(plain) < 3);
-  const cliffs = climbSlope({ profile: profileOf('cliffs') });
+  const cliffs = climbSlope({ profile: 'cliffs' });
   assert.ok(flatShare(cliffs) > 0.35, `treads: ${flatShare(cliffs)}`);
   assert.ok(steepest(cliffs) > steepest(plain) * 2.5);
-  assert.ok(flatShare(climbSlope({ profile: profileOf('stepped') })) > 0.35);
+  assert.ok(flatShare(climbSlope({ profile: 'stepped' })) > 0.35);
   const layered = climbSlope({ strata: 1 });
   assert.ok(steepest(layered) > steepest(plain) * 1.6);
   const all = { cliffs, layered, crags: climbSlope({ rockiness: 1 }) };
@@ -246,13 +286,12 @@ test('profiles, strata and rockiness change the land, and only where asked', () 
     // Detail may never drag the land away from its curves.
     assert.ok(heights.every((height, i) => Math.abs(height - plain[i]) < 40), `${name} drifts`);
   }
-  assert.deepEqual(climbSlope({ profile: profileOf('straight') }), plain, 'a straight profile changes lines, not land');
 });
 
 test('dunes are soft hills: never steep, with no sharp crest', () => {
-  const flat = { points: [{ ...makePoint(0, 0, 100, []), roughness: 0, dunes: 1 }], first: 0, last: 0 };
+  const flat = { points: [makePoint(0, 0, 100, [])], first: 0, last: 0 };
   const pieces = buildCurves([flat]);
-  const { heights } = createTerrainSampler(() => pieces).sampleGrid({ side: 401, spacing: 8, startX: -1600, startZ: -1600 });
+  const { heights } = createTerrainSampler(() => pieces, undefined, [{ ...PLAIN, dunes: 1 }]).sampleGrid({ side: 401, spacing: 8, startX: -1600, startZ: -1600 });
   let [lowest, highest] = [Infinity, -Infinity];
   heights.forEach((height, i) => {
     [lowest, highest] = [Math.min(lowest, height), Math.max(highest, height)];
@@ -264,8 +303,8 @@ test('dunes are soft hills: never steep, with no sharp crest', () => {
   assert.ok(highest - lowest > 20, `only ${highest - lowest} m high`);
 });
 
-test('a straight profile gives sharp corners', () => {
-  const corner = [[0, 0], [100, 0], [100, 100]].map(([x, z], i) => ({ ...makePoint(x, z, 0, linkTo(i, 3, false)), profile: 1 }));
+test('a straight line has sharp corners', () => {
+  const corner = [[0, 0], [100, 0], [100, 100]].map(([x, z], i) => makePoint(x, z, 0, linkTo(i, 3, false), true));
   assert.deepEqual(sampleLink(corner, 0, 1, 0.5), [50, 0, 0]);
   assert.deepEqual(sampleLink(corner, 1, 2, 0.5), [100, 50, 0]);
 });

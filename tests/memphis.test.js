@@ -1,20 +1,20 @@
 // Memphis tests: the real terrain.bin that the game ships. Run with: npm test
 import assert from 'node:assert/strict';
-import { readdir, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { CHUNK, DETAIL_LEVELS, GREEN, PLANTS, SHORE } from '../script/config.js';
+import { BIOMES, CHUNK, DETAIL_LEVELS, PLANTS, SHORE } from '../script/config.js';
 import { PLANT_NUMBERS } from '../script/flora.js';
-import { aboveWater, buildChunkShape, grassLeft, isSheet, loadTerrain, TILE_QUADS } from '../script/proceduralGenerator.js';
-import { joinSources, packTerrain, readSource } from '../tools/compilePoints.js';
+import { openPlants } from '../script/plantDecompresser.js';
+import { aboveWater, buildChunkShape, grassLeft, isSheet, loadTerrain, TILE_QUADS, TILE_SIZE } from '../script/proceduralGenerator.js';
+import { packPlants, plantDir, readPlantSources } from '../tools/compilePlants.js';
+import { packTerrain, readAllSources } from '../tools/compilePoints.js';
 
 const terrainDir = new URL('../assets/terrain/', import.meta.url);
 const file = new Uint8Array(await readFile(new URL('terrain.bin', terrainDir)));
 const terrain = await loadTerrain(file);
 
 test('terrain.bin is up to date with its source files', async () => {
-  const names = (await readdir(new URL('source/', terrainDir))).filter((name) => name.endsWith('.json')).sort();
-  const sources = await Promise.all(names.map((name) => readSource(new URL(`source/${name}`, terrainDir))));
-  assert.deepEqual(await packTerrain(joinSources(sources)), file, 'run: npm run points');
+  assert.deepEqual(await packTerrain((await readAllSources()).terrain), file, 'run: npm run points');
 });
 
 test('known places have the right heights', async () => {
@@ -28,9 +28,7 @@ test('known places have the right heights', async () => {
     'desert in the west': [-12000, 500, 117.3, 10], // 88.6 m in the survey
   };
   // Dunes lie on top of the measured land, so leave them out here.
-  const source = await readSource(new URL('source/memphisGiza.json', terrainDir));
-  for (const look of Object.values(source.looks)) look.dunes = 0;
-  const bare = await loadTerrain(await packTerrain(joinSources([source])));
+  const bare = await loadTerrain(file, BIOMES.map((biome) => ({ ...biome, dunes: 0 })));
   for (const [name, [x, z, height, slack]] of Object.entries(places)) {
     await bare.prepare(x, z, 10);
     const found = bare.sampler.sampleHeight(x, z);
@@ -62,58 +60,67 @@ test('the river has a bed under it, dry banks and islands', async () => {
   assert.ok(tiles.every(({ inside }) => !inside), 'water must not push the ground away');
 });
 
-test('plants are the same every time, keep to their places and get rarer away from the river', async () => {
-  const grow = async (/** @type {number} */ x, /** @type {number} */ z) => {
-    const { plants } = await buildChunkShape(terrain, x, z);
-    assert.ok(plants);
-    return plants;
-  };
-  const river = await grow(2, 0);
-  assert.deepEqual(await grow(2, 0), river);
-  const count = (/** @type {{ list: Float32Array }} */ { list }) => list.length / PLANT_NUMBERS;
-  const desert = await grow(-5, 1);
-  assert.ok(count(river) > 2000 && count(desert) > 5 && count(desert) < count(river) / 8, `${count(river)} by the river, ${count(desert)} in the desert`);
-  const kinds = new Set(river.list.filter((_, i) => i % PLANT_NUMBERS === 3));
-  assert.ok(kinds.size >= 9, `only ${kinds.size} kinds`);
-  assert.equal(river.starts.at(-1), count(river));
-  for (let i = 0; i < 300; i++) {
-    const [x, , z, kind] = river.list.subarray(i * PLANT_NUMBERS);
-    for (let n = i + 1; n < 300; n++) {
-      const [otherX, , otherZ, other] = river.list.subarray(n * PLANT_NUMBERS);
-      assert.ok(Math.hypot(x - otherX, z - otherZ) >= PLANTS[kind].room + PLANTS[other].room - 0.01);
-    }
-  }
+const plantFile = openPlants(new Uint8Array(await readFile(new URL('plants.bin', plantDir))));
+/** The plants of a chunk as lists of numbers. @param {number} x @param {number} z */
+async function grow(x, z) {
+  const { plants, tiles } = await buildChunkShape(terrain, x, z, true, plantFile);
+  assert.ok(plants);
+  return { plants, tiles, all: Array.from({ length: plants.list.length / PLANT_NUMBERS }, (_, i) => plants.list.subarray(i * PLANT_NUMBERS, (i + 1) * PLANT_NUMBERS)) };
+}
+
+test('plants.bin is up to date with its drawing', async () => {
+  const { plantings, lines } = await readPlantSources();
+  assert.deepEqual(packPlants(plantings, lines), new Uint8Array(await readFile(new URL('plants.bin', plantDir))), 'run: npm run plants');
+  assert.equal(new Set(PLANTS.map(({ id }) => id)).size, PLANTS.length, 'every plant has its own number');
+  assert.ok(PLANTS.every(({ id }) => id >= 0x1000 && id < 0x10000));
+  assert.throws(() => openPlants(new Uint8Array([1, 2, 3, 4, 5])), /Not a plant/);
 });
 
-test('blobs shrink towards the desert, and grass is gone at the border', async () => {
+test('plants are the same every time, keep apart, and crowd on the banks of the Nile', async () => {
+  const river = await grow(2, 0);
+  assert.deepEqual((await grow(2, 0)).plants, river.plants);
+  const desert = await grow(-5, 1);
+  assert.ok(river.all.length > 1500 && desert.all.length < river.all.length / 8, `${river.all.length} by the river, ${desert.all.length} in the desert`);
+  assert.ok(new Set(river.all.map((plant) => plant[3])).size >= 8);
+  assert.equal(river.plants.starts.at(-1), river.all.length);
+  river.all.slice(0, 300).forEach(([x, , z, kind], i) => {
+    for (const [otherX, , otherZ, other] of river.all.slice(i + 1, 300)) assert.ok(Math.hypot(x - otherX, z - otherZ) >= PLANTS[kind].room + PLANTS[other].room - 0.01);
+  });
+  // How thickly trees stand right on the bank, and in the fields behind it.
+  const trees = river.all.filter(([, , , kind]) => PLANTS[kind].solid);
+  const heights = trees.map(([x, y, z]) => {
+    const [column, row] = [x, z].map((value) => Math.min(CHUNK.tilesPerSide - 1, Math.floor((value + CHUNK.size / 2) / TILE_SIZE)));
+    const { wet } = river.tiles[row * CHUNK.tilesPerSide + column];
+    return wet ? y : Infinity;
+  });
+  assert.ok(heights.filter(Number.isFinite).length > trees.length * 0.5, 'most trees stand near the water');
+  console.log(`${river.all.length} plants in a chunk by the river, ${desert.all.length} in the desert`);
+});
+
+test('a planting only grows where it is drawn, and joins over chunk and region borders', async () => {
+  const id = /** @type {import('../script/config.js').Plant} */ (PLANTS.find(({ name }) => name === 'olive')).id;
+  // An orchard in straight rows on the corner of four regions, which also lies in the middle of a chunk.
+  const ring = [[-300, -300], [300, -300], [300, 300], [-300, 300]].map(([x, z]) => ({ x, z }));
+  const orchard = openPlants(packPlants([{ order: 1, clumps: 0, plants: [[id, 100]] }], [{ planting: 0, isArea: true, width: 0, rings: [ring] }]));
+  const flat = await loadTerrain(await packTerrain({ curves: [{ points: [{ x: 0, z: 0, y: 40 }] }], styles: [], shapes: [] }), [{ name: 'plain', color: [1, 1, 1] }]);
+  const { plants } = await buildChunkShape(flat, 0, 0, true, orchard);
+  assert.ok(plants);
+  const spots = Array.from({ length: plants.list.length / PLANT_NUMBERS }, (_, i) => [plants.list[i * PLANT_NUMBERS], plants.list[i * PLANT_NUMBERS + 2]]);
+  const rounded = (/** @type {number[]} */ [x, z]) => Math.hypot(x, z) < 330; // the curve cuts the corners
+  assert.ok(spots.every(rounded) && spots.length > 1000, `${spots.length} trees`);
+  assert.ok(spots.every(([x, z]) => Math.abs((x / 10 + 1000.5) % 1) < 1e-3 || Math.abs(((x / 10 + 1000.5) % 1) - 1) < 1e-3 && z), 'in rows');
+  assert.equal(new Set(spots.map(String)).size, spots.length, 'no tree grows twice');
+  for (const [sx, sz] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) assert.ok(spots.filter(([x, z]) => x * sx > 0 && z * sz > 0).length > 200, 'all four regions have their share');
+});
+
+test('grass is gone at the border', () => {
   assert.ok(grassLeft(0) === 1 && grassLeft(128) < 0.01 && grassLeft(255) === 0);
-  /** Trees by distance from the desert: how many, and how many others stand within 25 m of them. */
-  const bands = { edge: { trees: 0, others: 0 }, inland: { trees: 0, others: 0 } };
-  for (const [chunkX, chunkZ] of [[-1, -1], [-1, 0], [0, 0], [-1, 1], [3, 0], [-1, -2], [-1, 2], [-1, 3], [3, 3]]) {
-    const { plants } = await buildChunkShape(terrain, chunkX, chunkZ);
-    const start = -CHUNK.size / 2;
-    const { greens, rooms } = terrain.sampler.sampleGrid({ side: 129, spacing: 16, startX: chunkX * CHUNK.size + start, startZ: chunkZ * CHUNK.size + start }, 'full');
-    const trees = Array.from({ length: (plants?.list.length ?? 0) / PLANT_NUMBERS }, (_, i) => /** @type {any} */ (plants).list.subarray(i * PLANT_NUMBERS, (i + 1) * PLANT_NUMBERS)).filter((plant) => PLANTS[plant[3]].solid);
-    for (const [x, , z, kind] of trees) {
-      const spot = Math.round((z - start) / 16) * 129 + Math.round((x - start) / 16);
-      assert.ok(greens[spot] > -16 || PLANTS[kind].grows.grass[0] === 0, `a ${PLANTS[kind].name} stands ${-greens[spot]} m into the desert`);
-      const room = /** @type {Float32Array} */ (rooms)[spot];
-      if (greens[spot] < 0) continue; // the few that stand alone in the desert
-      const band = room < 110 ? bands.edge : room >= GREEN.blobs ? bands.inland : null;
-      if (!band) continue;
-      band.trees++;
-      band.others += trees.filter(([otherX, , otherZ, other]) => other === kind && Math.hypot(x - otherX, z - otherZ) < 25).length - 1;
-    }
-  }
-  const [edge, inland] = [bands.edge, bands.inland].map(({ trees, others }) => others / trees);
-  assert.ok(bands.edge.trees > 5 && edge < 2 && inland > edge * 3, `${edge.toFixed(1)} neighbours at the edge (${bands.edge.trees} trees), ${inland.toFixed(1)} inland`);
-  console.log(`neighbours of the same kind within 25 m: ${edge.toFixed(1)} at the edge, ${inland.toFixed(1)} inland`);
 });
 
 test('towns in the survey leave no little deserts in the fields', async () => {
   for (const [x, z] of [[2552, -692], [-136, 4684], [2744, 7628], [1528, -5364], [760, -7412]]) {
     await terrain.prepare(x, z, 300);
-    const { greens } = terrain.sampler.sampleGrid({ side: 9, spacing: 64, startX: x - 256, startZ: z - 256 }, 'far');
+    const { greens } = terrain.sampler.sampleGrid({ side: 9, spacing: 64, startX: x - 256, startZ: z - 256 }, true);
     assert.ok(greens.every((metres) => metres > 0), `desert in the fields at ${x}, ${z}`);
   }
 });
