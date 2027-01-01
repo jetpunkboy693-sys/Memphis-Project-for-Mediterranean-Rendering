@@ -413,7 +413,7 @@ int findLamp(vec3 spot) {
     vec4 room = lampRooms[i];
     vec3 place = toFrame(lampFrames[i], spot);
     // Half a wall further than the room, so that the opening between two rooms is lit, but never the outside of the house.
-    if (all(greaterThan(place.xz, room.xy - 0.15)) && all(lessThan(place.xz, room.zw + 0.15)) && place.y > lampSpots[i].w - 0.05 && place.y < lampSpots[i].y + 0.72) return i;
+    if (all(greaterThan(place.xz, room.xy - 0.15)) && all(lessThan(place.xz, room.zw + 0.15)) && place.y > lampSpots[i].w - 0.05 && place.y < lampSpots[i].y + 0.84) return i; // up to the floor above
   }
   return -1;
 }

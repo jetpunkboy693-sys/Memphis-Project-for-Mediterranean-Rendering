@@ -1,6 +1,7 @@
 // Street things: streetlights, traffic lights, planters, and what stands in the alleys. Each is a list of blocks around a spot, with its front to +z.
 // detail: 0 = from nearby, 1 = from further away.
 import { createPile, PART, pick, PATTERN, shade } from './blocks.js';
+import { alleySide, alleyWay } from './cityLayout.js';
 import { CITY, HOUSE, INTERIOR, YARD } from './config.js';
 import { addFlowers, CROPS, PIECES } from './furniture.js';
 import { createRandom, lerp } from './shorthands.js';
@@ -87,7 +88,8 @@ function addDumpster(pile, x, z, side, random) {
 }
 
 /** @param {import('./cityLayout.js').Alley} alley @param {number} detail */
-export function buildAlley({ width, depth, isPretty, seed }, detail) {
+export function buildAlley(alley, detail) {
+  const { width, depth, isPretty, reach, seed } = alley;
   const random = createRandom(seed);
   const pile = startPile();
   const half = width / 2;
@@ -110,19 +112,28 @@ export function buildAlley({ width, depth, isPretty, seed }, detail) {
     return pile.blocks;
   }
 
-  // Between two houses: slabs, flowers on both sides, an arch with a climbing plant over the entrance, and a line of small lamps.
-  const way = Math.min(1.7, width - 0.7);
-  pile.add([-way / 2, way / 2, 0, kerb + 0.035, -depth / 2, depth / 2], CITY.sandstone, PATTERN.paving);
-  for (let z = -depth / 2 + 1.2; z < depth / 2 - 1; z += 1.5) for (const side of [-1, 1]) {
-    const x = side * (half - 0.28);
-    if (width < 1.9 || random() < 0.3) continue;
-    if (detail) pile.round(x, kerb, z, 0.24, 0.6, 'ball', YARD.greens[1], PATTERN.leaves);
-    else if (random() < 0.6) addFlowers(pile, x, kerb, z, lerp(1.1, 1.5, random()), random);
-    else {
-      const size = lerp(0.2, 0.3, random());
-      pile.round(x, kerb, z, size, size * 1.6, 'ball', shade(INTERIOR.leaf, lerp(0.95, 1.2, random())), PATTERN.leaves);
-      for (let i = 0; i < 4; i++) pile.blossom(x + Math.cos(i * 2.1) * size * 0.9, kerb + size * (0.9 + i * 0.2), z + Math.sin(i * 2.1) * size * 0.9, 0.09, pick(INTERIOR.blossoms, random), 0.9);
+  // Between two houses: a path from the sidewalk, green on both sides, an arch with a climbing plant over the entrance, and a line of small lamps.
+  // Bushes and trees stand here too; those are real plants, see cityLayout.js.
+  const way = alleyWay(alley);
+  // Just below the sidewalk, which covers the end of the path.
+  pile.add([-way / 2, way / 2, 0, kerb - 0.005, -depth / 2, depth / 2 + reach + 0.3], CITY.sandstone, PATTERN.paving);
+  for (const side of [-1, 1]) for (let z = -depth / 2 + 0.5; z < depth / 2 - 0.5; z += detail ? 1.3 : 0.62) {
+    const edge = side * alleySide(alley, side, z); // metres from the middle to the plot
+    const x = side * (edge + 0.2);
+    if (edge + 0.2 < way / 2 + 0.25) continue;
+    if (detail) {
+      pile.round(x, kerb, z, 0.3, 0.55, 'ball', YARD.greens[1], PATTERN.leaves);
+      continue;
     }
+    const chance = random();
+    if (chance < 0.22) addFlowers(pile, x, kerb, z, lerp(1, 1.45, random()), random);
+    else if (chance < 0.52) {
+      const size = lerp(0.2, 0.32, random());
+      pile.round(x, kerb - 0.04, z, size, size * 1.7, 'ball', shade(INTERIOR.leaf, lerp(0.95, 1.2, random())), PATTERN.leaves);
+      for (let i = 0; i < 5; i++) pile.blossom(x + Math.cos(i * 1.4) * size * 0.85, kerb + size * (0.8 + i * 0.17), z + Math.sin(i * 1.4) * size * 0.85, 0.085, pick(INTERIOR.blossoms, random), 0.9);
+    } else pick(CROPS.slice(2), random)(pile, x, kerb - 0.02, z, random);
+    // A second row in front of it, where the alley is wide.
+    if (edge > way / 2 + 0.75 && random() < 0.75) CROPS[2](pile, side * (edge - 0.3), kerb - 0.02, z + 0.3, random);
   }
   const [front, high, wood] = [depth / 2 - 1.1, kerb + 2.45, pick(INTERIOR.woods, random)];
   for (const side of [-1, 1]) pile.round(side * (half - 0.16), kerb, front, 0.06, 2.45, 'pole', wood, PATTERN.wood, { solid: true });

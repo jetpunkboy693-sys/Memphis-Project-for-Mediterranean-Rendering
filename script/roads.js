@@ -258,9 +258,9 @@ const NUMBERS = 8; // x, y, z, kind, metres along the street, metres to the righ
 
 /** One corner: its NUMBERS, and how much nearer its own street is than any other one. @typedef {{ numbers: number[], own: number }} Corner */
 
-/** All streets, sidewalks, kerbs and green ground of a city as triangles. @param {Network} network @param {(x: number, z: number) => number} depthOfGreen metres that a spot lies inside the green ground beside winding streets; below 0 is outside
+/** All streets, sidewalks, kerbs and green ground of a city as triangles. @param {Network} network @param {(x: number, z: number) => number} depthOfGround metres that a spot lies inside the green ground beside winding streets and in the blocks of a grid; below 0 is outside
  * @param {{ x0: number, x1: number, z0: number, z1: number }} area that could have green ground */
-export function paveStreets({ nodes, edges, half, walk, findRoad }, depthOfGreen, area) {
+export function paveStreets({ nodes, edges, half, walk, findRoad }, depthOfGround, area) {
   /** @type {number[]} */
   const out = [];
   /** Keeps the part of a shape that its own street is nearest to, and cuts it into triangles. @param {Corner[]} corners */
@@ -351,7 +351,7 @@ export function paveStreets({ nodes, edges, half, walk, findRoad }, depthOfGreen
   // --- Green ground beside winding streets. It slopes down to the land at its edge ---
   const GRID = 4;
   for (let z = Math.floor(area.z0 / GRID) * GRID; z < area.z1; z += GRID) for (let x = Math.floor(area.x0 / GRID) * GRID; x < area.x1; x += GRID) {
-    const spots = [[x, z], [x, z + GRID], [x + GRID, z + GRID], [x + GRID, z]].map(([atX, atZ]) => ({ x: atX, z: atZ, depth: depthOfGreen(atX, atZ) }));
+    const spots = [[x, z], [x, z + GRID], [x + GRID, z + GRID], [x + GRID, z]].map(([atX, atZ]) => ({ x: atX, z: atZ, depth: depthOfGround(atX, atZ) }));
     if (spots.every(({ depth }) => depth <= 0)) continue;
     const corners = spots.map(({ x: atX, z: atZ, depth }) => {
       const { away } = findRoad(atX, atZ);

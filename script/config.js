@@ -311,7 +311,7 @@ export const CITY = {
   // Blocks between grid streets: how many cells wide they can be, and how deep each row of houses and the alley between the two rows are.
   grid: { across: [10, 14], row: 4, alley: 1, houses: [3, 3, 4, 4, 5] },
   // Winding streets: widths and depths of the plots along them, in cells. gap: metres between two plots, which become small alleys with flowers. ground: metres of green beyond the sidewalk.
-  winding: { houses: [3, 3, 4], depths: [3, 3, 4], gap: [1.6, 4.5], ground: 20, step: 2.5 },
+  winding: { houses: [3, 3, 4], depths: [3, 3, 4], gap: [2.4, 5], ground: 20, step: 2.5 },
   roundabout: { radius: 6, chance: 0.14 }, // radius: of the middle of its road
   lights: { every: 24, high: 4.6, arm: 1.25, reach: 11, power: 1.5, most: 12, color: [255, 212, 140] }, // streetlights. most: that can shine at the same time, the nearest first
   signals: { seconds: 14, yellow: 0.14, back: 1.2 }, // traffic lights: a whole round, the share of it that is yellow, and metres they stand from the corner
@@ -340,7 +340,7 @@ export const HOUSE = {
   screens: 0.3, // share of the windows with a reed screen instead of shutters
   stairs: { long: 2, landing: 1, wide: 1.1, steps: 8, rail: 0.9 }, // one flight
   frame: 0.1, merlons: 0.85,
-  dark: [44, 34, 28], glass: [176, 208, 214], wood: [150, 104, 62], gold: [222, 176, 84],
+  dark: [44, 34, 28], glass: [176, 208, 214], pane: [104, 146, 176], wood: [150, 104, 62], gold: [222, 176, 84], // pane: windows from further away
   goods: [[232, 170, 60], [196, 72, 48], [128, 148, 74], [236, 206, 120], [150, 60, 66]],
 };
 // What makes a house look lived in from outside; see yards.js. Metres, and shares of the houses that have something.
@@ -373,9 +373,9 @@ export const INTERIOR = {
   lit: 0.7, // share of the windows that have light behind them at night
   // Lamps are off by day. power: how bright they make a room. fade: how quickly that gets less with distance. most: lamps that can shine at the same time, the nearest first.
   light: { power: 1.5, fade: 0.07, most: 24 },
-  // Shadows of furniture and people, away from the lamp. most: things in one room that throw one. room: brightness of a room by day, where the sun does not reach. day: what is left of that in a shadow.
+  // Shadows of furniture and people, away from the lamp. most: things in one room that throw one. room: brightness of a room by day, as a share of the light from all around; the sun itself never reaches in. day: what is left of that in a shadow.
   // night: share of the lamp's light that still gets there. block: they are drawn in squares of this size, in metres.
-  shadow: { most: 24, room: 0.98, day: 0.66, night: 0.22, block: 0.0625 },
+  shadow: { most: 24, room: 1.3, day: 0.66, night: 0.22, block: 0.0625 },
 };
 
 // Day and night. The sun rises in the east at 6 and sets in the west at 18; the moon stands opposite it.

@@ -298,7 +298,7 @@ if (isMiddle) vTint = POLLEN;`,
 };
 const LAMP_COLOR = colorOf(INTERIOR.lamp);
 /** Light on everything in a city: shadows outside, lamps and the shadows of furniture in rooms, streetlights. Rays are only sent where they can change something:
- * rooms are always in the shade, and what looks away from the sun gets no light from it anyway. */
+ * rooms are always in the shade, so there only the light from all around counts, never the sun itself; and what looks away from the sun gets no light from it anyway. */
 const ADD_LIGHT = `vec3 spotNow = vAway + cameraPosition;
 vec3 sideNow = inverseTransformDirection(normal, viewMatrix);
 int lamp = dot(vAway, vAway) < ${toGlsl((CITY.insideUntil + 16) ** 2)} ? findLamp(spotNow) : -1;
@@ -306,7 +306,8 @@ if (lamp >= 0) {
   vec3 place = toFrame(lampFrames[lamp], spotNow);
   vec3 side = turnTo(lampFrames[lamp], sideNow);
   bool isDark = isShaded(lamp, place, side);
-  gl_FragColor.rgb *= isDark ? ${toGlsl(INTERIOR.shadow.day * INTERIOR.shadow.room)} : ${toGlsl(INTERIOR.shadow.room)};
+  // Two walls of a corner differ a little, so that the corner shows.
+  gl_FragColor.rgb = reflectedLight.indirectDiffuse * (0.95 + 0.1 * abs(side.x)) * (isDark ? ${toGlsl(INTERIOR.shadow.day * INTERIOR.shadow.room)} : ${toGlsl(INTERIOR.shadow.room)});
   gl_FragColor.rgb += diffuseColor.rgb * lampLight(lamp, place, side) * (isDark ? ${toGlsl(INTERIOR.shadow.night)} : 1.0);
 } else {
   if (dot(sideNow, SUN) > 0.0) gl_FragColor.rgb *= shadowAt(spotNow);
@@ -423,7 +424,7 @@ vec3 drawStreet() {
   // Green ground: grass, with some trodden earth close to the street.
   float green = clamp((beside - 2.0) / 13.0, 0.0, 1.0);
   float chance = speck(spot / 2.0, 518u) * 0.5 + speck(spot / 0.5, 519u) * 0.3 + speck(spot / 8.0, 521u) * 0.2;
-  bool isGrass = chance < 0.52 + green * 0.6;
+  bool isGrass = chance < 0.68 + green * 0.5;
   return addTufts(addAllBlots(isGrass ? ${colorOf(YARD.lawn)} : ${colorOf(YARD.earth)}, 1.0), spot, blur, isGrass ? 0.14 : 0.07);
 }`,
     color_fragment: 'diffuseColor.rgb *= drawStreet();',

@@ -8,7 +8,7 @@ import { openBuildings } from '../script/buildingDecompresser.js';
 import { buildHouse, colorGap, STYLES } from '../script/buildings.js';
 import { createCities } from '../script/cities.js';
 import { BLOCK, openCities } from '../script/cityDecompresser.js';
-import { collide, fromCity, layOutCity, listCityPlants, placeAt, toCity } from '../script/cityLayout.js';
+import { collide, fromCity, alleyWay, layOutCity, listCityPlants, placeAt, placeFrom, toCity } from '../script/cityLayout.js';
 import { CHUNK, CITY, HOUSE, INTERIOR, PHYSICS, PLANTS } from '../script/config.js';
 import { createWedge, findHidden, isInView, lookAround, OUTSIDE, turnView } from '../script/culling.js';
 import { PLANT_NUMBERS } from '../script/flora.js';
@@ -18,6 +18,7 @@ import { buildChunkShape, loadTerrain, readTileGround, TILE_SIZE } from '../scri
 import { bendLine, PAVING, PAVING_NUMBERS, paveStreets, spotOnEdge } from '../script/roads.js';
 import { furnishRooms } from '../script/rooms.js';
 import { createRandom } from '../script/shorthands.js';
+import { buildAlley } from '../script/streetThings.js';
 import { createWorldOrigin } from '../script/worldOrigin.js';
 import { buildingDir, packBuildings, readBuildingSources } from '../tools/compileBuildings.js';
 import { cityDir, packCities, readCitySources } from '../tools/compileCities.js';
@@ -267,9 +268,32 @@ test('no plot lies on a street or on another plot, and each takes whole cells', 
   });
 });
 
+test('alleys between winding houses reach the sidewalk and are full of plants, but the path stays free', () => {
+  const between = memphis.road / 2 + memphis.sidewalk;
+  const pretty = layout.alleys.filter(({ isPretty }) => isPretty);
+  let plants = 0;
+  for (const alley of pretty) {
+    const way = alleyWay(alley);
+    for (const x of [-0.5, 0, 0.5]) {
+      const end = placeAt(alley, x * way, alley.depth / 2 + alley.reach + 0.3);
+      assert.ok(network.findRoad(end.x, end.z).away < between, 'a gap between an alley and the sidewalk');
+    }
+    for (const { x, z } of layout.greenery) {
+      const own = placeFrom(alley, x, z);
+      if (Math.abs(own.z) > alley.depth / 2 || Math.abs(own.x) > alley.width) continue;
+      plants++;
+      assert.ok(Math.abs(own.x) > way / 2 + 0.2, 'a plant on the path');
+    }
+    const blocks = buildAlley(alley, 0);
+    assert.ok(blocks.filter(({ profile }) => profile === BLOSSOM_BLOCK).length > 15, 'hardly any flowers');
+    assert.ok(blocks.every(({ x0, x1, y0, y1, solid }) => !solid || y1 < CITY.kerb || y0 > 2 || x0 > way / 2 || x1 < -way / 2));
+  }
+  assert.ok(plants > pretty.length * 5, `${plants} plants in ${pretty.length} alleys`);
+});
+
 test('street triangles look up, kerbs look at the street, and nothing is paved twice', () => {
   const { bounds } = layout;
-  const numbers = paveStreets(network, layout.depthOfGreen, { x0: bounds.x0 - 40, x1: bounds.x1 + 40, z0: bounds.z0 - 40, z1: bounds.z1 + 40 });
+  const numbers = paveStreets(network, layout.depthOfGround, { x0: bounds.x0 - 40, x1: bounds.x1 + 40, z0: bounds.z0 - 40, z1: bounds.z1 + 40 });
   let asphalt = 0;
   for (let i = 0; i < numbers.length; i += PAVING_NUMBERS * 3) {
     const [a, b, c] = [0, 1, 2].map((corner) => numbers.slice(i + corner * PAVING_NUMBERS, i + corner * PAVING_NUMBERS + 3));

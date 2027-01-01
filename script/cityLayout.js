@@ -13,12 +13,13 @@ import { clamp, createRandom, lerp, smooth } from './shorthands.js';
 /** A thing that is turned: its front looks to +z before that. @typedef {{ x: number, z: number, turn: number }} Stand */
 /** cells: how many cells of the grid it takes, along the street and away from it. special: number of a special building, or -1. seed: for everything about its house. @typedef {Stand & { width: number, depth: number, cells: number[], special: number, seed: number }} Lot */
 /** @typedef {Stand & { width: number, depth: number, seed: number }} Garden */
-/** isPretty: along a winding street, with flowers instead of dumpsters. It runs along its own z. @typedef {Stand & { width: number, depth: number, isPretty: boolean, seed: number }} Alley */
+/** isPretty: along a winding street, with flowers instead of dumpsters. It runs along its own z, with its entrance at +z.
+ * sides: x of the plots on its left and right at its far end, and then the same at its entrance. reach: metres from its entrance to the sidewalk. @typedef {Stand & { width: number, depth: number, isPretty: boolean, sides: number[], reach: number, seed: number }} Alley */
 /** It lies along its own x. plants: 16-bit numbers of its tree and its two bushes. @typedef {Stand & { plants: number[], random: number }} Planter */
 /** phase: 0 or 1; streets that cross have different ones. @typedef {Stand & { phase: number }} Signal */
 /** A tree or bush that stands by itself. @typedef {{ x: number, z: number, id: number, size: number, random: number }} Greenery */
 /** blocks: the paved ground between grid streets. @typedef {{ network: import('./roads.js').Network, blocks: Rect[], lots: Lot[], gardens: Garden[], alleys: Alley[], planters: Planter[], lights: Stand[], signals: Signal[], greenery: Greenery[], radius: number, bounds: Rect,
- *   depthOfGreen: (x: number, z: number) => number, depthAt: (x: number, z: number) => number, groundAt: (x: number, z: number) => number | null }} Layout */
+ *   depthOfGround: (x: number, z: number) => number, depthAt: (x: number, z: number) => number, groundAt: (x: number, z: number) => number | null }} Layout */
 
 /** @type {WeakMap<City, Layout>} */
 const known = new WeakMap();
@@ -132,7 +133,7 @@ function createLayout({ road, sidewalk, seed, trees, shrubs, grids, bends }) {
       continue;
     }
     const deep = CITY.grid.row * cell;
-    alleys.push({ ...middle, turn: Math.PI / 2, width: CITY.grid.alley * cell, depth: x1 - x0, isPretty: false, seed: seedOf(2000 + alleys.length) });
+    alleys.push({ ...middle, turn: Math.PI / 2, width: CITY.grid.alley * cell, depth: x1 - x0, isPretty: false, sides: [], reach: 0, seed: seedOf(2000 + alleys.length) });
     for (const looks of [-1, 1]) {
       const z = looks > 0 ? z1 - deep / 2 : z0 + deep / 2;
       const turn = looks > 0 ? 0 : Math.PI;
@@ -149,7 +150,7 @@ function createLayout({ road, sidewalk, seed, trees, shrubs, grids, bends }) {
       for (const part of parts) {
         const wide = Math.abs(part);
         const x = x0 + (at + wide / 2) * cell;
-        if (wide === 1) alleys.push({ x, z, turn: 0, width: cell, depth: deep, isPretty: true, seed: seedOf(2000 + alleys.length) });
+        if (wide === 1) alleys.push({ x, z, turn, width: cell, depth: deep, isPretty: true, sides: [-cell / 2, cell / 2, -cell / 2, cell / 2], reach: 0, seed: seedOf(2000 + alleys.length) });
         else if (wide === 2) gardens.push({ x, z, turn, width: cell * 2, depth: deep, seed: seedOf(1000 + gardens.length) });
         else lots.push({ x, z, turn, width: wide * cell, depth: deep, cells: [wide, CITY.grid.row], special: part < 0 ? special : -1, seed: seedOf(lots.length) });
         at += wide;
@@ -189,7 +190,30 @@ function createLayout({ road, sidewalk, seed, trees, shrubs, grids, bends }) {
       if (before) {
         const [a, b] = [before, lot].map((own, i) => placeAt(own, ((i ? -1 : 1) * -side * own.width) / 2, own.depth / 2 - 2));
         const open = Math.hypot(a.x - b.x, a.z - b.z);
-        if (open > 1.3 && open < 9) alleys.push({ ...placeAt({ x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, turn: averageTurn(before.turn, lot.turn) }, 0, -3), turn: averageTurn(before.turn, lot.turn), width: open, depth: 10, isPretty: true, seed: seedOf(2000 + alleys.length) });
+        if (open > 1.3 && open < 9) {
+          const turn = averageTurn(before.turn, lot.turn);
+          const stand = { ...placeAt({ x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, turn }, 0, -3), turn };
+          const length = 10;
+          // The two plots are turned a little differently, so the alley gets wider or narrower towards its end.
+          const [one, two] = [before, lot].map((own, i) => {
+            const [near, far] = [own.depth / 2, own.depth / 2 - length].map((z) => {
+              const spot = placeAt(own, ((i ? -1 : 1) * -side * own.width) / 2, z);
+              return placeFrom(stand, spot.x, spot.z);
+            });
+            return [-length / 2, length / 2].map((z) => lerp(near.x, far.x, (z - near.z) / (far.z - near.z)));
+          });
+          const [left, right] = one[1] < two[1] ? [one, two] : [two, one];
+          // The houses stand a bit back from a bend, and the path has to cross that too.
+          const reach = Math.max(...[-0.8, 0, 0.8].map((x) => {
+            let more = 0;
+            for (; more < 6; more += 0.1) {
+              const spot = placeAt(stand, x, length / 2 + more);
+              if (findRoad(spot.x, spot.z).away < between - 0.05) break;
+            }
+            return more;
+          }));
+          alleys.push({ ...stand, width: open, depth: length, isPretty: true, sides: [left[0], right[0], left[1], right[1]], reach, seed: seedOf(2000 + alleys.length) });
+        }
       }
       before = lot;
       along += width + lerp(narrowest, widest, random());
@@ -253,6 +277,8 @@ function createLayout({ road, sidewalk, seed, trees, shrubs, grids, bends }) {
   // --- The green ground beside winding streets, with trees between the houses ---
   const { ground } = CITY.winding;
   const depthOfGreen = (/** @type {number} */ x, /** @type {number} */ z) => between + ground - findRoad(x, z, null, true).away;
+  /** The same, with the blocks of the grid. Their sidewalks cut it off. @param {number} x @param {number} z */
+  const depthOfGround = (x, z) => (blocks.some(({ x0, x1, z0, z1 }) => x > x0 - 4 && x < x1 + 4 && z > z0 - 4 && z < z1 + 4) ? 9 : depthOfGreen(x, z));
   /** @type {Greenery[]} */
   const greenery = [];
   for (const edge of built) for (const side of [-1, 1]) for (let along = 6; along < edge.length - 6; along += 6.5) {
@@ -266,6 +292,27 @@ function createLayout({ road, sidewalk, seed, trees, shrubs, grids, bends }) {
     greenery.push({ x: spot.x, z: spot.z, id, size, random: own });
   }
 
+  // --- Bushes along both sides of every pretty alley, and a tree where there is room for one. streetThings.js puts flowers between them ---
+  for (const alley of alleys) {
+    if (!alley.isPretty || !trees.length || !shrubs.length) continue;
+    const own = createRandom(alley.seed ^ 0x6b43);
+    const way = alleyWay(alley);
+    const hasTree = Math.min(alley.sides[1] - alley.sides[0], alley.sides[3] - alley.sides[2]) > 3.6;
+    const treeSide = own() < 0.5 ? -1 : 1;
+    for (const side of [-1, 1]) for (let z = -alley.depth / 2 + 1; z < alley.depth / 2 - 1.6; z += 1.9) {
+      const at = z + own() * 0.5;
+      const edge = alleySide(alley, side, at);
+      const isTree = hasTree && side === treeSide && z < -alley.depth / 2 + 1.5;
+      const x = isTree ? side * (way / 2 + 0.6) : edge - side * 0.05;
+      if (side * x < way / 2 + 0.3) continue;
+      const put = (/** @type {number} */ atX, /** @type {boolean} */ isBig) => greenery.push({ ...placeAt(alley, atX, at), id: pick(isBig ? trees : shrubs, own), size: isBig ? lerp(0.5, 0.65, own()) : lerp(0.5, 0.8, own()), random: own() });
+      put(x, isTree);
+      // In a wide alley there is room for more between the path and the edge, and for a second tree across from the first.
+      const free = edge - way / 2;
+      if (!isTree && free > 1.3) put(side * (way / 2 + lerp(0.55, free - 0.6, own())), free > 1.7 && side !== treeSide && Math.abs(z) < 1.2);
+    }
+  }
+
   // --- How far it all reaches ---
   const spots = network.edges.flatMap(({ points }) => points);
   const bounds = { x0: Math.min(0, ...spots.map(({ x }) => x)), x1: Math.max(0, ...spots.map(({ x }) => x)), z0: Math.min(0, ...spots.map(({ z }) => z)), z1: Math.max(0, ...spots.map(({ z }) => z)) };
@@ -274,7 +321,7 @@ function createLayout({ road, sidewalk, seed, trees, shrubs, grids, bends }) {
   const marks = network.edges.flatMap((edge) => Array.from({ length: Math.ceil(edge.length / 12) + 1 }, (_, i) => ({ ...spotOnEdge(edge, (edge.length * i) / Math.ceil(edge.length / 12)), isBend: edge.isBend })));
 
   return {
-    network, blocks, lots, gardens, alleys, planters, lights, signals, greenery, radius, bounds, depthOfGreen,
+    network, blocks, lots, gardens, alleys, planters, lights, signals, greenery, radius, bounds, depthOfGround,
     depthAt(x, z) {
       let best = -Infinity;
       for (const { x0, x1, z0, z1 } of blocks) best = Math.max(best, Math.min(x - x0, x1 - x, z - z0, z1 - z) + between);
@@ -293,6 +340,11 @@ function createLayout({ road, sidewalk, seed, trees, shrubs, grids, bends }) {
     },
   };
 }
+
+/** x of the plot beside an alley. @param {Alley} alley @param {number} side -1 = left, 1 = right @param {number} z along the alley */
+export const alleySide = ({ sides, depth }, side, z) => lerp(sides[side > 0 ? 1 : 0], sides[side > 0 ? 3 : 2], clamp((z + depth / 2) / depth, 0, 1));
+/** Width of the path through a pretty alley. @param {Alley} alley */
+export const alleyWay = ({ sides, width }) => clamp(Math.min(sides[1] - sides[0], sides[3] - sides[2], width - 0.5), 0.8, 1.6);
 
 /** The direction halfway between two. @param {number} a @param {number} b */
 const averageTurn = (a, b) => Math.atan2(Math.sin(a) + Math.sin(b), Math.cos(a) + Math.cos(b));
