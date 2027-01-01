@@ -121,7 +121,7 @@ export function buildAlley({ width, depth, isPretty, seed }, detail) {
     else {
       const size = lerp(0.2, 0.3, random());
       pile.round(x, kerb, z, size, size * 1.6, 'ball', shade(INTERIOR.leaf, lerp(0.95, 1.2, random())), PATTERN.leaves);
-      for (let i = 0; i < 4; i++) pile.round(x + Math.cos(i * 2.1) * size * 0.8, kerb + size * (0.7 + i * 0.2), z + Math.sin(i * 2.1) * size * 0.8, 0.05, 0.07, 'bowl', pick(INTERIOR.blossoms, random));
+      for (let i = 0; i < 4; i++) pile.blossom(x + Math.cos(i * 2.1) * size * 0.9, kerb + size * (0.9 + i * 0.2), z + Math.sin(i * 2.1) * size * 0.9, 0.09, pick(INTERIOR.blossoms, random), 0.9);
     }
   }
   const [front, high, wood] = [depth / 2 - 1.1, kerb + 2.45, pick(INTERIOR.woods, random)];
@@ -132,7 +132,7 @@ export function buildAlley({ width, depth, isPretty, seed }, detail) {
   for (let i = 0; i <= bunches; i++) {
     const x = lerp(-half + 0.1, half - 0.1, i / bunches);
     pile.round(x, high - 0.16 - Math.abs(x) * 0.16 + random() * 0.12, front + (random() - 0.5) * 0.2, lerp(0.26, 0.38, random()), lerp(0.34, 0.5, random()), 'ball', shade(INTERIOR.leaf, lerp(0.9, 1.15, random())), PATTERN.leaves);
-    if (!detail) for (const offZ of [-0.24, 0.24]) pile.round(x + (random() - 0.5) * 0.2, high + random() * 0.2, front + offZ, 0.06, 0.08, 'bowl', blossom);
+    if (!detail) for (const offZ of [-0.24, 0.24]) pile.blossom(x + (random() - 0.5) * 0.2, high - Math.abs(x) * 0.16 + random() * 0.2, front + offZ * 1.4, 0.11, blossom, 1);
   }
   if (detail) return pile.blocks;
   for (let i = 1; i < 6; i++) {

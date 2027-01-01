@@ -1,6 +1,7 @@
-// Blocks: what every building is made of, in any style. There are two shared shapes, and both are only ever stretched, turned and coloured by numbers:
+// Blocks: what every building is made of, in any style. There are three shared shapes, and all are only ever stretched, turned and coloured by numbers:
 // - a cube, for walls, floors and furniture. Its top may be wider or narrower than its foot (flare), and it may slope like an awning (lean).
 // - a round one with 8 sides, for pots, columns, cushions and lamps. A profile says how wide it is at each height.
+// - a blossom: a flat square with 4 to 6 triangles around it.
 // Everything here is in a building's own metres: its front looks to +z, and its middle is at (0, 0). cities.js draws it. No three.js here.
 
 /** What the graphics card draws on a block; see cityMaterial.js. */
@@ -18,10 +19,12 @@ export const PROFILES = {
 const PROFILE_NUMBERS = Object.fromEntries(Object.keys(PROFILES).map((name, number) => [name, number]));
 
 /** From x0 to x1, y0 to y1 and z0 to z1. solid: nobody can walk through it. extra: one more number for the pattern. flare: metres its top reaches further out than its foot, on every side.
- * lean: metres its far edge (+z) hangs lower than the near one. profile: -1 for a cube, or a number from PROFILES. part: a PART, or the number of the room it stands in.
+ * lean: metres its far edge (+z) hangs lower than the near one. profile: a number from PROFILES, CUBE_BLOCK for a cube, or BLOSSOM_BLOCK. part: a PART, or the number of the room it stands in.
  * @typedef {{ x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, color: number[], pattern: number, solid: boolean, extra: number, flare: number, lean: number, profile: number, part: number }} Block */
 /** @typedef {{ solid?: boolean, extra?: number, flare?: number, lean?: number }} Options */
 /** Seen from above. @typedef {{ x0: number, x1: number, z0: number, z1: number }} Rect */
+
+export const [CUBE_BLOCK, BLOSSOM_BLOCK] = [-1, -2];
 
 /** Blocks that stand in no room: walls and floors, and what is outside. Both are drawn apart from the rooms; see culling.js. */
 export const PART = { shell: -1, outside: -2 };
@@ -40,7 +43,13 @@ export function createPile() {
     /** @param {number[]} box x0, x1, y0, y1, z0, z1 @param {number[]} color 0-255 @param {number} [pattern] @param {Options} [options] */
     add([x0, x1, y0, y1, z0, z1], color, pattern = PATTERN.plain, { solid = false, extra = 0, flare = 0, lean = 0 } = {}) {
       if (x1 - x0 < 0.004 || y1 - y0 < 0.004 || z1 - z0 < 0.004) return;
-      blocks.push({ x0, x1, y0, y1, z0, z1, color, pattern, solid, extra, flare, lean, profile: -1, part: this.part });
+      blocks.push({ x0, x1, y0, y1, z0, z1, color, pattern, solid, extra, flare, lean, profile: CUBE_BLOCK, part: this.part });
+    },
+    /** A flower that looks up and a bit to one side. Its petals, and which way it looks, follow from where it grows. @param {number} x @param {number} y @param {number} z its middle @param {number} radius @param {number[]} color of the petals
+     * @param {number} [tilt] how far it looks to the side: 0 = straight up, 1.5 = like a flower on a wall */
+    blossom(x, y, z, radius, color, tilt = 0.6) {
+      const chance = Math.abs(Math.sin(x * 127.1 + z * 311.7 + y * 74.7) * 43758.5) % 1;
+      blocks.push({ x0: x - radius, x1: x + radius, y0: y - radius, y1: y + radius, z0: z - radius, z1: z + radius, color, pattern: PATTERN.plain, solid: false, extra: 4 + Math.floor(chance * 3) + ((chance * 7919) % 1) * 0.99, flare: 0, lean: tilt, profile: BLOSSOM_BLOCK, part: this.part });
     },
     /** Something round that stands at a spot. @param {number} x @param {number} y its foot @param {number} z @param {number} radius @param {number} high @param {keyof typeof PROFILES} profile @param {number[]} color
      * @param {number} [pattern] @param {Options} [options] */

@@ -14,7 +14,7 @@ import { lerp } from './shorthands.js';
 /** size: how much room it takes, and how high it is. place: where it likes to stand. isFlat: people walk over it, so it may lie in their way. fits: for walls only: narrower versions, if the first does not fit.
  * @typedef {{ size: { wide: number, deep: number, high: number }, place: 'corner' | 'wall' | 'middle', isFlat?: boolean, build: (maker: Maker, wide: number) => void }} Piece */
 
-const { woods, jars, cloths, linen, stone, clay, water, ember, pot, leaf, blossoms, pollen } = INTERIOR;
+const { woods, jars, cloths, linen, stone, clay, water, ember, pot, leaf, blossoms } = INTERIOR;
 const solid = { solid: true };
 
 // ============================================================================
@@ -32,8 +32,7 @@ export function addFlowers(pile, x, y, z, size, random) {
     const [outX, outZ, tall] = [Math.cos(angle) * 0.1 * size, Math.sin(angle) * 0.1 * size, lerp(0.46, 0.72, random()) * size];
     const thin = 0.011 * size;
     pile.add([x + outX - thin, x + outX + thin, y + 0.4 * size, y + tall, z + outZ - thin, z + outZ + thin], leaf);
-    pile.round(x + outX, y + tall - 0.02 * size, z + outZ, 0.058 * size, 0.07 * size, 'bowl', blossom);
-    pile.round(x + outX, y + tall + 0.04 * size, z + outZ, 0.024 * size, 0.03 * size, 'pole', pollen);
+    pile.blossom(x + outX, y + tall, z + outZ, 0.105 * size, blossom);
   }
 }
 
@@ -345,7 +344,7 @@ export const CROPS = [
     const [tall, blossom] = [lerp(0.25, 0.42, random()), pick(blossoms, random)];
     pile.round(x, y, z, 0.1, 0.14, 'ball', YARD.greens[1], PATTERN.leaves);
     pile.round(x, y + 0.1, z, 0.013, tall - 0.08, 'pole', leaf);
-    pile.round(x, y + tall, z, 0.07, 0.08, 'bowl', blossom);
+    pile.blossom(x, y + tall + 0.02, z, 0.13, blossom);
   },
   (pile, x, y, z, random) => { // onions: thin leaves
     for (let i = 0; i < 3; i++) pile.round(x + (random() - 0.5) * 0.14, y, z + (random() - 0.5) * 0.14, 0.02, lerp(0.2, 0.36, random()), 'vase', YARD.greens[2]);
