@@ -2,6 +2,7 @@
 // They stand on the ground's own triangles, so they always touch it. Where they stand follows from the place in the world.
 import * as THREE from 'three';
 import { CHUNK } from './config.js';
+import { LAWN_COLOR } from './lawns.js';
 import { grassLeft } from './proceduralGenerator.js';
 import { createRandom } from './shorthands.js';
 
@@ -10,12 +11,12 @@ const STEP = 3; // metres the camera moves before the things are chosen again
 /** One kind of thing. density: how many per square metre on a triangle. nearest: things closer than this are left out.
  * highestEye: seen from higher up, there are none. shape: the triangles of one of them.
  * shadow: a second, flat shape that is drawn at the same places, for things closer than shadowReach.
- * isGreen: it does not grow in the desert.
+ * isGreen: it does not grow in the desert. perMetre: how many grow per square metre of a lawn in a city.
  * range: the distances at which one thing comes and goes, from its own random number. Without it, all go at the radius.
  * @typedef {{ shape: { positions: number[], normals: number[] }, material: THREE.Material, most: number, radius: number, nearest: number, highestEye: number,
  *   shadow?: { shape: { positions: number[], normals: number[] }, material: THREE.Material },
  *   shadowReach?: number, isGreen?: boolean, range?: (value: number) => number[],
- *   sink: number, density: (facet: import('./chunkManager.js').Facet) => number }} Kind */
+ *   perMetre?: number, sink: number, density: (facet: import('./chunkManager.js').Facet) => number }} Kind */
 
 /** @param {ArrayLike<number>} values @param {number[]} corners @param {number} u @param {number} v */
 const lerp3 = (values, [a, b, c], u, v) => values[a] * (1 - u - v) + values[b] * u + values[c] * v;
@@ -112,15 +113,16 @@ function createField({ shape, material, shadow, shadowReach = 0, range, most, ra
 }
 
 /** @param {THREE.Scene} scene @param {ReturnType<typeof import('./worldOrigin.js').createWorldOrigin>} origin
- * @param {ReturnType<typeof import('./chunkManager.js').createChunkManager>} chunkManager @param {Kind[]} kinds */
-export function createScatter(scene, origin, chunkManager, kinds) {
+ * @param {ReturnType<typeof import('./chunkManager.js').createChunkManager>} chunkManager @param {Kind[]} kinds
+ * @param {ReturnType<typeof import('./cities.js').createCities>} cities */
+export function createScatter(scene, origin, chunkManager, kinds, cities) {
   const fields = kinds.map((kind, number) => ({ ...createField(kind), kind, salt: number * 7907,
     /** Things spread lately, by tile and triangle. They go when their tile does. @type {WeakMap<object, Map<number, Float32Array>>} */
     known: new WeakMap() }));
   scene.add(...fields.flatMap(({ meshes }) => meshes)); // chosen again on every origin move, so no tracking is needed
 
   const last = new THREE.Vector3(Infinity, 0, 0);
-  let lastVersion = -1;
+  let lastVersion = '';
   /** @type {import('./culling.js').Wedge | null} */
   let lastWedge = null;
   origin.register(() => last.setX(Infinity));
@@ -129,9 +131,10 @@ export function createScatter(scene, origin, chunkManager, kinds) {
     fields,
     /** @param {THREE.Vector3} eye the camera, local @param {import('./culling.js').Wedge} wedge what it can see */
     update(eye, wedge) {
-      if (lastVersion === chunkManager.getVersion() && last.distanceTo(eye) < STEP && lastWedge && !wedge.differs(lastWedge)) return;
+      const version = `${chunkManager.getVersion()},${cities.shown.size}`;
+      if (lastVersion === version && last.distanceTo(eye) < STEP && lastWedge && !wedge.differs(lastWedge)) return;
       lastWedge = wedge;
-      lastVersion = chunkManager.getVersion();
+      lastVersion = version;
       last.copy(eye);
       const under = chunkManager.getGround(eye.x, eye.z);
       for (const { known, kind, salt, fill } of fields) {
@@ -149,6 +152,8 @@ export function createScatter(scene, origin, chunkManager, kinds) {
             const { color, marks } = tile.mesh.geometry.attributes;
             add(things, color.array, own * 3, marks.array[own * 4 + 3], chunkX * CHUNK.size, chunkZ * CHUNK.size);
           });
+          const { perMetre } = kind;
+          if (perMetre) cities.visitLawns(eye, kind.radius + STEP, perMetre, String(salt), (things, shiftX, shiftZ) => add(things, LAWN_COLOR, 0, 255, shiftX, shiftZ));
         }, wedge);
       }
     },

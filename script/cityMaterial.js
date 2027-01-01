@@ -2,9 +2,9 @@
 // from the place on the block and a few sums. Every pattern fades once it gets smaller than a pixel of the screen, which stops shimmering.
 import * as THREE from 'three';
 import { PATTERN, PROFILES } from './blocks.js';
-import { CITY, HOUSE, INTERIOR, LIGHT, STONE, YARD } from './config.js';
+import { CITY, GREEN, HOUSE, INTERIOR, LIGHT, STONE, YARD } from './config.js';
 import { casterUniforms, LAMP_CODE, ROOM_SHADOW_CODE } from './light.js';
-import { BLOTS_FRAGMENT, makeSolid, SHADOW_FRAGMENT, toGlsl, windTime } from './renderer.js';
+import { BLOTS_FRAGMENT, DITHER_CODE, DRAWN_GRASS, makeSolid, SHADOW_FRAGMENT, toGlsl, windTime } from './renderer.js';
 import { PAVING } from './roads.js';
 import { CUBE_CODE } from './shapes.js';
 import { FIRST_GLYPH, GLYPH_COUNT, LOGO, logoPicture } from './logos.js';
@@ -21,7 +21,11 @@ export const openDoors = { value: Array.from({ length: CITY.doors.most }, () => 
 // ============================================================================
 
 /** Patterns that blocks and streets share. spot: metres along a surface. blur: how many metres of it one pixel of the screen covers. */
-const SHARED_PATTERNS = `float speck(vec2 spot, uint kind) { return float(scramble(uvec2(ivec2(floor(spot))), kind) & 255u) / 255.0; }
+const SHARED_PATTERNS = `${DITHER_CODE}
+${DRAWN_GRASS}
+// A lawn: the same colour and the same waving blades as the fields; real ones grow on it near the camera (lawns.js).
+vec3 addLawn() { return drawGrass(addAllBlots(${colorOf(GREEN.colors.field)}, 1.0), 1.0); }
+float speck(vec2 spot, uint kind) { return float(scramble(uvec2(ivec2(floor(spot))), kind) & 255u) / 255.0; }
 // Shows a pattern from nearby and leaves it out from far away.
 float fadeOut(float blur, float size) { return 1.0 - smoothstep(size * 0.35, size * 1.1, blur); }
 // Everything has at least a little grain.
@@ -58,7 +62,6 @@ flat varying vec3 vHalf;
 flat varying vec3 vTint;
 flat varying vec2 vPattern;
 flat varying float vFront;
-uniform float windTime;
 uniform sampler2D signText;
 uniform sampler2D logoPicture;
 const vec3 INKS[${Object.keys(INKS).length}] = vec3[](${Object.values(INKS).map(colorOf)});
@@ -124,7 +127,11 @@ vec3 addPattern(vec3 color) {
     // Level stripes, as on headcloths and collars: gold and blue, or two shades of one colour. extra: how high one is.
     bool isSecond = fract(vInside.y / (vPattern.y * 2.0)) < 0.5;
     vec3 second = color.r > color.b * 4.0 && color.g > 0.3 ? vec3(0.012, 0.04, 0.2) : color * 0.45;
-    return mix(mix(color, second, 0.5), isSecond ? second : color, fadeOut(blur, vPattern.y * 1.6));
+    // From further away, two stripes become one, and dither decides where: so a headcloth is striped at any distance.
+    float level = clamp(log2(max(fwidth(vInside.y) * 1.7 / vPattern.y, 1.0)), 0.0, 4.0);
+    float wide = vPattern.y * 2.0 * exp2(floor(level) + (smoothstep(0.42, 0.58, fract(level)) > ditherAt() ? 1.0 : 0.0));
+    isSecond = fract(vInside.y / wide) < 0.5;
+    return mix(mix(color, second, 0.5), isSecond ? second : color, fadeOut(fwidth(vInside.y), vPattern.y * 14.0));
   }
   if (pattern == ${PATTERN.glyphs}) {
     // Rows of hieroglyphs. extra: metres that one takes; 10 more = painted in blue, red and gold instead of carved.
@@ -135,12 +142,24 @@ vec3 addPattern(vec3 color) {
     vec2 cell = vec2(at.x / size, (at.y + vHalf.y) / size);
     vec2 number = floor(cell);
     vec2 inside = fract(cell);
-    float shows = fadeOut(blur, size * 0.16);
     vec3 far = color * (isPainted ? 0.9 : 0.93);
-    if (inside.y < 0.045) return mix(far, isPainted ? GOLD * 0.9 : color * 0.72, shows); // a line between two rows
+    // They stay readable as signs from far away: once their dots are smaller than a pixel, squares of 2, 4 and 8 dots stand for them, dithered by how much of each is drawn.
+    float shows = fadeOut(blur, size * 0.75);
+    float coarse = exp2(clamp(ceil(log2(max(blur * ${toGlsl(LOGO)} / (size * 0.86), 1.0))), 0.0, 3.0));
+    if (inside.y < 0.045 * max(1.0, coarse * 0.7)) return mix(far, isPainted ? GOLD * 0.9 : color * 0.72, shows); // a line between two rows
     int glyph = ${FIRST_GLYPH} + int(speck(number + vec2(vHalf.x * 3.0, vHalf.z * 5.0), 540u) * ${toGlsl(GLYPH_COUNT - 0.01)});
     ivec2 dot1 = ivec2(clamp((inside - vec2(0.08, 0.1)) / 0.86, 0.0, 0.999) * ${toGlsl(LOGO)});
     float cut = texelFetch(logoPicture, ivec2(dot1.x, glyph * ${LOGO} + ${LOGO - 1} - dot1.y), 0).a;
+    if (coarse > 1.5) {
+      int wide = int(coarse);
+      ivec2 square = dot1 / wide;
+      float drawn = 0.0;
+      for (int i = 0; i < 9; i++) {
+        ivec2 at2 = min(square * wide + ivec2(i % 3, i / 3) * max(wide / 3, 1), ivec2(${LOGO - 1}));
+        drawn += texelFetch(logoPicture, ivec2(at2.x, glyph * ${LOGO} + ${LOGO - 1} - at2.y), 0).a / 9.0;
+      }
+      cut = drawn > mix(0.3, 0.62, ditherAt()) ? 1.0 : 0.0;
+    }
     float above = texelFetch(logoPicture, ivec2(max(dot1.x - 1, 0), glyph * ${LOGO} + max(${LOGO - 2} - dot1.y, 0)), 0).a;
     float tone = speck(number, 541u);
     vec3 paint = tone < 0.45 ? vec3(0.03, 0.09, 0.3) : tone < 0.72 ? vec3(0.34, 0.05, 0.03) : GOLD * 0.7;
@@ -215,7 +234,20 @@ vec3 addPattern(vec3 color) {
   if (pattern == ${PATTERN.tiles}) return addGrain(addSlabs(color, spot, blur, 0.5), spot, blur);
   if (pattern == ${PATTERN.paving}) return addGrain(addSlabs(color, spot, blur, 0.8), spot, blur);
   if (pattern == ${PATTERN.earth}) return addTufts(color, spot, blur, 0.07);
-  if (pattern == ${PATTERN.lawn}) return addTufts(color, spot, blur, 0.16);
+  if (pattern == ${PATTERN.lawn}) return addLawn();
+  if (pattern == ${PATTERN.face}) {
+    // A face painted on flat stone, as on the PS1: brows, eyes and a mouth. extra: height of the chin. One metre is one face.
+    vec2 at = vec2(abs(vInside.x), vInside.y - vPattern.y);
+    if (vFacing.z < 0.6) return addGrain(color, spot, blur);
+    vec2 eye = abs(at - vec2(0.17, 0.6));
+    float show = fadeOut(blur, 0.16);
+    vec3 drawn = color;
+    if (abs(at.y - 0.735) < 0.024 && at.x > 0.05 && at.x < 0.31) drawn = color * 0.42;
+    else if (eye.x < 0.12 && eye.y < 0.055 && eye.x * 0.5 + eye.y < 0.075) drawn = eye.x < 0.036 ? color * 0.2 : eye.y > 0.03 ? color * 0.4 : color * 1.25;
+    else if (at.x > 0.28 && at.x < 0.36 && abs(at.y - 0.6) < 0.014) drawn = color * 0.42;
+    else if (at.x < 0.13 && abs(at.y - 0.235) < 0.035) drawn = abs(at.y - 0.235) < 0.009 ? color * 0.4 : color * 0.66;
+    return addGrain(mix(color, drawn, show), spot, blur);
+  }
   if (pattern == ${PATTERN.leaves}) return addTufts(color, spot * 2.4, blur * 2.4, 0.26);
   if (pattern == ${PATTERN.cloth}) {
     // Broad stripes, from one short side to the other. 9 = none.
@@ -435,6 +467,42 @@ ${BLOCK_END}
 if (isMiddle) vTint = POLLEN;`,
   project_vertex: PULL,
 };
+/** lookInside: what shows behind a window that has no real room: its back wall with a shelf, its floor and ceiling, and something that stands in it, all as far away as they would be.
+ * at, size: the spot on the pane from its middle, and half its size, in metres. way: where the eye looks, to the right, up and into the room. */
+const ROOM_BEHIND = `vec3 lookInside(vec2 at, vec2 size, vec3 way, float own) {
+  vec3 low = vec3(-size.x - 0.7, -size.y - 0.85, 0.0);
+  vec3 high = vec3(size.x + 0.7, size.y + 0.45, 3.4);
+  way += vec3(0.0001);
+  vec3 reach = (mix(low, high, step(0.0, way)) - vec3(at, 0.0)) / way;
+  float far = min(reach.x, min(reach.y, reach.z));
+  vec3 hit = vec3(at, 0.0) + way * far;
+  vec3 wall = own < 0.33 ? vec3(0.62, 0.42, 0.24) : own < 0.66 ? vec3(0.5, 0.5, 0.38) : vec3(0.6, 0.34, 0.26);
+  vec3 color = wall * 0.8;
+  if (far == reach.y) color = way.y < 0.0 ? vec3(0.2, 0.09, 0.045) : vec3(0.72, 0.62, 0.46);
+  else if (far == reach.z) {
+    color = wall;
+    // A shelf with books and jars, or a picture.
+    vec2 shelf = vec2(hit.x + own * 0.8 - 0.4, hit.y - low.y - 1.0);
+    if (fract(own * 7.0) < 0.6) {
+      if (abs(shelf.x) < 0.8 && shelf.y > 0.0 && shelf.y < 1.2) {
+        float row = floor(shelf.y / 0.4);
+        float book = float(scramble(uvec2(ivec2(floor(shelf.x / 0.11), row)), 560u) & 255u) / 255.0;
+        color = fract(shelf.y / 0.4) < 0.13 ? vec3(0.16, 0.07, 0.03) : fract(shelf.y / 0.4) < 0.5 + 0.45 * book ? mix(vec3(0.45, 0.07, 0.05), vec3(0.05, 0.16, 0.36), step(0.5, fract(book * 5.0))) : vec3(0.06, 0.03, 0.02);
+      }
+    } else if (abs(shelf.x) < 0.5 && abs(shelf.y - 0.6) < 0.36) color = max(abs(shelf.x) / 0.5, abs(shelf.y - 0.6) / 0.36) > 0.84 ? vec3(0.6, 0.35, 0.08) : vec3(0.1, 0.25, 0.34);
+  }
+  // A table with a lamp on it, or a tall plant, in the middle of the room.
+  float depth = 1.9 / max(way.z, 0.05);
+  vec2 mid = at + way.xy * depth - vec2(fract(own * 13.0) - 0.5, low.y);
+  if (depth < far) {
+    if (fract(own * 3.0) < 0.5) {
+      if (abs(mid.x) < 0.6 && (abs(mid.y - 0.78) < 0.04 || (abs(mid.x) > 0.5 && mid.y < 0.78))) color = vec3(0.26, 0.12, 0.05);
+      else if (abs(mid.x - 0.2) < 0.13 && mid.y > 1.0 && mid.y < 1.2) color = vec3(0.95, 0.75, 0.4);
+    } else if (abs(mid.x) < 0.14 && mid.y < 0.4) color = vec3(0.4, 0.17, 0.08);
+    else if (length(vec2(mid.x, (mid.y - 0.95) * 0.7)) < 0.4 && fract(floor(mid.x * 11.0) * 0.37 + floor(mid.y * 9.0) * 0.61) > 0.25) color = vec3(0.07, 0.2, 0.06);
+  }
+  return color * (1.0 - 0.1 * hit.z);
+}`;
 const LAMP_COLOR = colorOf(INTERIOR.lamp);
 /** Light on everything in a city: shadows outside, lamps and the shadows of furniture in rooms, streetlights. Rays are only sent where they can change something:
  * rooms are always in the shade, so there only the light from all around counts, never the sun itself; and what looks away from the sun gets no light from it anyway. */
@@ -473,7 +541,8 @@ ${LAMP_CODE}
 ${ROOM_SHADOW_CODE}
 uniform float dayShare;
 ${FLOODLIGHT}
-${BLOCK_PATTERNS}`,
+${BLOCK_PATTERNS}
+${ROOM_BEHIND}`,
   color_fragment: `int kind = int(vPattern.x + 0.5);
 if (kind == ${PATTERN.net}) {
   // Meshes: only the threads are there. From far away, a few pixels stand for all of them.
@@ -495,7 +564,23 @@ diffuseColor.rgb *= addPattern(kind == ${PATTERN.wall} || kind == ${PATTERN.eart
   int shown = time < ${toGlsl(0.5 - CITY.signals.yellow)} ? 2 : time < 0.5 ? 1 : 0;
   gl_FragColor.rgb = shown == int(mod(vPattern.y + 0.5, 3.0)) ? vTint * 2.2 : gl_FragColor.rgb * 0.3;
 } else if (kind == ${PATTERN.window}) {
-  gl_FragColor.rgb = mix(gl_FragColor.rgb, ${LAMP_COLOR} * (0.8 + 0.3 * vInside.y / vHalf.y), vPattern.y < ${toGlsl(INTERIOR.lit)} ? 0.9 * lampPower : 0.0);
+  vec3 outwards = inverseTransformDirection(normal, viewMatrix);
+  vec3 look1 = normalize(vAway);
+  vec3 way = vec3(dot(look1, normalize(vec3(outwards.z, 0.0, -outwards.x) + vec3(0.00001))), look1.y, max(-dot(look1, outwards), 0.02));
+  // A thin block is one pane. Domes and roofs of glass are divided into panes of their own.
+  bool isPane = min(vHalf.x, vHalf.z) < 0.3;
+  vec2 size = isPane ? (vFacing.x > vFacing.z ? vHalf.zy : vHalf.xy) : vec2(1.2, 1.5);
+  vec2 along = vFacing.x > vFacing.z ? vPlace.zy : vPlace.xy;
+  vec2 at = isPane ? (vFacing.x > vFacing.z ? vec2(-vFront * vInside.z, vInside.y) : vec2(vFront * vInside.x, vInside.y)) : mod(along, size * 2.0) - size;
+  float own = isPane ? fract(vPattern.y * 7.31 + 0.13) : speck(along / (size * 2.0), 561u);
+  float onScreen = max(fwidth(along.x), fwidth(along.y));
+  vec3 behind = mix(vec3(0.36, 0.25, 0.15), lookInside(at, size, way, own), fadeOut(onScreen, 1.1));
+  // By day the sky shines in the glass, more of it the lower one looks along it; at night the lamps behind it do.
+  float mirror = mix(0.3, 0.75, pow(1.0 - way.z, 3.0)) + 0.25 * smoothstep(40.0, 220.0, length(vAway));
+  vec3 byDay = mix(behind * 0.75 * dayShare, gl_FragColor.rgb, min(mirror, 0.85));
+  float lit = vPattern.y < ${toGlsl(INTERIOR.lit)} ? lampPower : 0.0;
+  gl_FragColor.rgb = mix(byDay, (behind * 1.5 + 0.16) * ${LAMP_COLOR} * 1.15, 0.92 * lit);
+  if (!isPane && min(size.x - abs(at.x), size.y - abs(at.y)) < 0.09) gl_FragColor.rgb = GOLD * (0.25 + 0.6 * dayShare);
 } else if (kind == ${PATTERN.screen}) {
   vec2 up = vFacing.x > vFacing.z ? vec2(-vFront * vInside.z / vHalf.z, vInside.y / vHalf.y) : vec2(vFront * vInside.x / vHalf.x, vInside.y / vHalf.y);
   gl_FragColor.rgb = vPattern.y > 8.5 ? vTint * 1.5 : drawScreen(up) * 1.4; // above 8: a plain lit screen
@@ -533,12 +618,15 @@ export const createTaperMaterial = () => makeSolid(new THREE.MeshLambertMaterial
 // SCULPTURES
 // ============================================================================
 
+/** Metres from which a sculpture has lost its finest parts: the first number, and the second for every metre of its size. */
+export const SCULPTURE_FINE = [12, 16];
 /** place: where a copy stands in the city, and its size. spin: how it is turned, as a quaternion. paint: number of its colour, its pattern and the pattern's extra number in hundredths. */
 const sculptureVertex = (/** @type {number} */ colors) => ({
   common: `attribute vec4 place;
 attribute vec4 spin;
 attribute vec4 paint;
 uniform vec3 paints[${colors}];
+flat varying float vFine; // share of a fine part that shows
 varying vec3 vPlace;
 varying vec3 vAway;
 varying vec3 vInside;
@@ -559,7 +647,8 @@ vAway = (modelMatrix * vec4(transformed, 1.0)).xyz - cameraPosition;
 vChunk = ivec2(0);
 vHalf = vec3(2.0);
 vTint = paints[int(paint.x + 0.5)];
-vPattern = vec2(paint.y, paint.z / 100.0);`,
+vPattern = vec2(paint.y, paint.z / 100.0);
+vFine = paint.w < 0.5 ? 1.0 : 1.0 - smoothstep(0.55, 1.0, length(vAway) / (${toGlsl(SCULPTURE_FINE[0])} + place.w * ${toGlsl(SCULPTURE_FINE[1])}));`,
   project_vertex: PULL,
 });
 /** Gold and polished stone catch the light of the sky, the sun and the lamp of a room. */
@@ -576,7 +665,7 @@ const SCULPTURE_SHINE = `{
 /** For sculptures: one flat shade on each of their faces; see sculptures.js. @param {number[][]} palette */
 export const createSculptureMaterial = (palette) => makeSolid(new THREE.MeshLambertMaterial(), 'city sculpture', {
   uniforms: { ...uniforms, paints: { value: palette.map((color) => new THREE.Vector3(...toLinear(color))) } }, vertex: sculptureVertex(palette.length), solid: ['normal', 'fog'],
-  fragment: { ...BLOCK_FRAGMENT, opaque_fragment: `bool isIndoors = dot(vAway, vAway) < ${toGlsl((CITY.insideUntil + 30) ** 2)} && findLamp(vAway + cameraPosition) >= 0;\n${BLOCK_FRAGMENT.opaque_fragment}\n${SCULPTURE_SHINE}` },
+  fragment: { ...BLOCK_FRAGMENT, common: `${BLOCK_FRAGMENT.common}\nflat varying float vFine;`, color_fragment: `if (ditherAt() >= vFine) discard;\n${BLOCK_FRAGMENT.color_fragment}`, opaque_fragment: `bool isIndoors = dot(vAway, vAway) < ${toGlsl((CITY.insideUntil + 30) ** 2)} && findLamp(vAway + cameraPosition) >= 0;\n${BLOCK_FRAGMENT.opaque_fragment}\n${SCULPTURE_SHINE}` },
 });
 
 /** For flowers. */
@@ -607,7 +696,7 @@ if (int(vPattern.x + 0.5) == ${PATTERN.pool}) {
   float wave = ripple(vPlace.xz);
   float line = abs(wave) < 0.16 ? 1.0 - 0.85 * smoothstep(0.06, 0.3, max(fwidth(vPlace.x), fwidth(vPlace.z))) : 0.0; // hardly any glitter from far away
   gl_FragColor.rgb = reflectedLight.indirectDiffuse * 1.2 + reflectedLight.directDiffuse * 0.8 + vec3(0.55, 0.62, 0.62) * line * (0.15 + 0.6 * dayShare);
-  gl_FragColor.a = 0.52 + 0.2 * line;
+  gl_FragColor.a = 0.74 + 0.16 * line;
 }`,
   },
 });
@@ -690,7 +779,7 @@ vec3 drawStreet() {
   float green = clamp((beside - 2.0) / 13.0, 0.0, 1.0);
   float chance = speck(spot / 2.0, 518u) * 0.5 + speck(spot / 0.5, 519u) * 0.3 + speck(spot / 8.0, 521u) * 0.2;
   bool isGrass = chance < 0.68 + green * 0.5;
-  return addTufts(addAllBlots(isGrass ? ${colorOf(YARD.lawn)} : ${colorOf(YARD.earth)}, 1.0), spot, blur, isGrass ? 0.14 : 0.07);
+  return isGrass || beside > 1.2 ? addLawn() : addTufts(addAllBlots(${colorOf(YARD.earth)}, 1.0), spot, blur, 0.07);
 }`,
     color_fragment: 'diffuseColor.rgb *= drawStreet();',
     opaque_fragment: ADD_LIGHT,

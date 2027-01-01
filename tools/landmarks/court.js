@@ -1,6 +1,6 @@
 // The Supreme Court of Aegypt: a temple of justice. People climb wide steps between two seated kings, walk through a row of sixteen columns, cross the Great Hall and stand in the courtroom,
 // where nine chairs wait behind a raised bench under the wings of Maat.
-import { addCornice, addFrieze } from './mall.js';
+import { addCornice, addFrieze, addWing, furnishOffice } from './mall.js';
 
 const BASE = 3.2; // metres; the floor of everything inside
 
@@ -21,8 +21,8 @@ export const COURT = {
 
     // --- The terrace, in three steps, and the great stairs ---
     box([-34, 34, 0.1, 1.2, -36, 11], 'marbleDark', { pattern: 'marble', solid: true, floor: true, level: 2 });
-    box([-32.5, 32.5, 1.2, 2.2, -34.5, 9.6], 'marble', { pattern: 'marble', solid: true, floor: true, level: 2 });
-    box([-17.5, 17.5, 1.2, BASE - 0.05, -34, 13.2], 'marble', { pattern: 'marble', solid: true, floor: true, level: 2 });
+    box([-32.5, 32.5, 0.1, 2.2, -34.5, 9.6], 'marble', { pattern: 'marble', solid: true, floor: true, level: 2 });
+    for (const [half, z0, z1] of [[15.2, -34, 3.8], [17.5, 3.8, 13.2]]) box([-half, half, 0.1, BASE - 0.05, z0, z1], 'marble', { pattern: 'marble', solid: true, floor: true, level: 2 });
     steps([-13, 13, 0.17, BASE - 0.05, 13.2, 21.8], 'marble');
     for (const x of [-4.4, 4.4]) { // rails in the middle of the stairs
       for (let i = 0; i < 5; i++) round(x, 0.5 + (4 - i) * 0.62, 14 + i * 1.8, 0.05, 1, 'pole', 'gold', { pattern: 'metal' });
@@ -57,8 +57,8 @@ export const COURT = {
     // --- The great block behind it, with the Great Hall and the courtroom ---
     const hall = room([-14, 14, -7, 3.4], BASE, 14, { floor: 'floorRed', lamp: 7, ceiling: 'night' });
     const court = room([-14, 14, -32, -7.6], BASE, 15, { floor: 'floorBlue', lamp: 7.6, ceiling: 'sky' });
-    wall('x', 4, 1, [-14.6, 14.6, BASE - 0.1, 17], hall, -1, [['arch', 0, 4, 0.1, 7.1], ['tall', -8.5, 2.4, 2, 9.5], ['tall', 8.5, 2.4, 2, 9.5]], { thick: 0.6 });
-    wall('x', -7, 1, [-14.6, 14.6, BASE - 0.1, 17], court, hall, [['arch', 0, 3.4, 0.1, 5.6]], { thick: 0.6 });
+    wall('x', 4, 1, [-14.6, 14.6, BASE - 0.1, 17], hall, -1, [['doors', 0, 4, 0.1, 7.1], ['tall', -8.5, 2.4, 2, 9.5], ['tall', 8.5, 2.4, 2, 9.5]], { thick: 0.6 });
+    wall('x', -7, 1, [-14.6, 14.6, BASE - 0.1, 17], court, hall, [['doors', 0, 3.4, 0.1, 5.6]], { thick: 0.6 });
     wall('x', -32.6, -1, [-14.6, 14.6, BASE - 0.1, 17], court, -1, [], { thick: 0.6 });
     for (const side of [-1, 1]) {
       wall('z', side * 14.6, side, [-7.6, 4, BASE - 0.1, 17], hall, -1, [], { thick: 0.6 });
@@ -72,17 +72,15 @@ export const COURT = {
     // --- Wings with offices: lower, with lit windows, statues in niches, and a garden in front ---
     for (const side of [-1, 1]) {
       const [x0, x1] = side > 0 ? [15.4, 31] : [-31, -15.4];
-      box([x0, x1, 2.1, 12, -30, 2], 'marble', { pattern: 'marble', solid: true, level: 2 });
+      const wing = addWing(building, [x0, x1, -30, 2], [2.3, 9.3, 12], { front: [side * 19.2, side * 27.2], [side > 0 ? 'right' : 'left']: [-23.8, -16.8, -9.8, -2.8], size: [1.8, 1.2, 6.2] });
+      furnishOffice(building, wing, 2.3, [x0 + 0.7, x1 - 0.7, -29.4, 1.4]);
+      box([x0, x1, 11.6, 12, -30, 2], 'marbleDark', { level: 2 });
       addFrieze(building, [x0, x1, -30, 2], 9.6, 11, 'marble', 1.3);
       addCornice(building, [x0, x1, -30, 2], 12, 1.1);
-      for (const x of [19.2, 27.2]) use('litWindow', side * x, 3.3, 2, 0.85);
       use('standingKing', side * 23.2, 2.2, 3.6, 1.02);
       box([side * 23.2 - 1.5, side * 23.2 + 1.5, 2.2, 9.3, 2, 2.14], 'blue', { level: 1 });
-      for (let i = 0; i < 4; i++) {
-        box([side * 31 - 0.12, side * 31 + 0.12, 3.6, 8.4, -25 + i * 7, -22.6 + i * 7], 'sky', { pattern: 'window', extra: 0.45, level: 2 });
-        box([side * 31 - 0.2, side * 31 + 0.2, 8.4, 8.8, -25.4 + i * 7, -22.2 + i * 7], 'blue', { level: 1 });
-      }
-      box([side * 25 - 6.6, side * 25 + 6.6, 1.2, 1.62, 11.5, 13.7], 'marbleDark', { pattern: 'marble', level: 1, solid: true });
+      for (let i = 0; i < 4; i++) box([side * 31.1 - 0.2, side * 31.1 + 0.2, 8.75, 9.1, -25.2 + i * 7, -22.4 + i * 7], 'blue', { level: 1 });
+      box([side * 25 - 6.6, side * 25 + 6.6, 0.1, 1.62, 11.3, 13.7], 'marbleDark', { pattern: 'marble', level: 1, solid: true });
       box([side * 25 - 6.3, side * 25 + 6.3, 1.3, 1.68, 11.8, 13.4], 'earth', { pattern: 'earth', level: 1 });
       for (const x of [20, 29.2]) use('banner', side * x, 3.2, -30.16, 0.1);
     }

@@ -23,7 +23,7 @@ export const MUSEUM = {
     const gallery = room([-17, 17, -37, -21.6], BASE, 9.6, { floor: 'marbleDark', pattern: 'marble', lamp: 7.6, ceiling: 'sky' });
     const passage = room([-10, 10, -21, -12.6], BASE, 8, { floor: 'floorBlue', lamp: 4.4, ceiling: 'cream' });
     const low = BASE - 0.1;
-    wall('x', 5.6, 1, [-10.6, 10.6, low, 18], entrance, -1, [['arch', 0, 4.4, 0.1, 6.4], ['tall', -7, 2.2, 1.4, 9], ['tall', 7, 2.2, 1.4, 9]], red);
+    wall('x', 5.6, 1, [-10.6, 10.6, low, 18], entrance, -1, [['doors', 0, 4.2, 0.1, 6.4], ['tall', -7, 2.2, 1.4, 9], ['tall', 7, 2.2, 1.4, 9]], red);
     wall('x', -12, 1, [-10.6, 10.6, low, 18], passage, entrance, [['arch', 0, 5, 0.1, 5.6]], inner);
     wall('x', -21, 1, [-17.6, 17.6, low, 10.4], gallery, passage, [['arch', 0, 5, 0.1, 5.6]], inner);
     wall('x', -37.6, -1, [-17.6, 17.6, low, 10.6], gallery, -1, [['tall', -12, 2.4, 2, 6.6], ['tall', 12, 2.4, 2, 6.6]], red);
@@ -45,7 +45,7 @@ export const MUSEUM = {
       box([x0, x1, 10.2, 10.5, -21.6, 3.6], 'marbleDark', { level: 2 });
       if (side < 0) for (const x of [-17.5, -25, -32.5, -40]) {
         box([x - 1.6, x + 1.6, BASE, 8.2, 3.6, 3.74], 'blue', { level: 1 });
-        use(x === -25 || x === -40 ? 'maat' : 'standingKing', x, BASE - 0.05, 4.8, x === -25 || x === -40 ? 0.5 : 0.95);
+        use(x === -25 || x === -40 ? 'falcon' : 'standingKing', x, BASE - 0.05, x === -25 || x === -40 ? 5 : 4.8, x === -25 || x === -40 ? 1.5 : 0.95);
       }
       use('banner', side * 14.2, 2.4, 3.62, 0.6);
       box([side * 30 - 15.5, side * 30 + 15.5, 0.1, 0.95, 8.4, 10.4], 'marbleDark', { pattern: 'marble', level: 1, solid: true });

@@ -4,8 +4,6 @@
 /** @typedef {import('./kit.js').Color} Color */
 /** skin: face and body. cloth: headcloth and kilt. trim: collars and bands. line: brows, eyelids and lips. eye: the white of the eyes. @typedef {{ skin: Color, cloth: Color, trim: Color, line: Color, eye: Color, lips: Color }} Look */
 
-/** Carved from one block: only the depth of the cuts is darker. @type {Look} */
-const LIMESTONE = { skin: 'stone', cloth: 'stone', trim: 'stoneDark', line: 'stoneShade', eye: 'stoneDark', lips: 'stoneDark' };
 /** @type {Look} */
 const GRANITE = { skin: 'rose', cloth: 'rose', trim: 'roseDark', line: 'roseDark', eye: 'redstone', lips: 'roseDark' };
 /** Painted, as they once were. @type {Look} */
@@ -56,23 +54,22 @@ function addChest({ cut }, { skin, trim, line }, hip, shoulder) {
 
 /** In the order of their numbers. @type {Record<string, (stone: Stone) => void>} */
 export const SCULPTURES = {
-  /** 5.9 m long and 3.2 m high, after the one that lies in Memphis: smooth flanks, folded hind legs, and a calm face. */
-  sphinx(stone) {
-    const { cut, solid } = stone;
-    const look = LIMESTONE;
-    cut('x', 'lion', 'stone', [[-0.74, -0.35, 0.86, 2.25, 0.86, 0.34], [-0.62, -0.35, 0.86, 2.25, 0.86, 0.14], [-0.4, -0.35, 0.86, 2.25, 0.86], [0.4, -0.35, 0.86, 2.25, 0.86], [0.62, -0.35, 0.86, 2.25, 0.86, 0.14], [0.74, -0.35, 0.86, 2.25, 0.86, 0.34]]);
-    // The chest rises out of the body towards the neck.
-    cut('y', 'bevel', 'stone', [[0.1, 0, 1.35, 0.66, 0.52], [0.8, 0, 1.3, 0.72, 0.62], [1.3, 0, 1.2, 0.66, 0.58], [1.72, 0, 1.08, 0.5, 0.46], [1.96, 0, 1.0, 0.34, 0.34]]);
-    // Hind legs: a folded thigh, one face inside the other, and a long foot.
-    cut('x', 'haunch', 'stone', [[0.5, -1.72, 0.68, 0.98, 0.7], [0.82, -1.72, 0.68, 0.98, 0.7, 0.03], [0.95, -1.72, 0.68, 0.98, 0.7, 0.14], [1.01, -1.72, 0.66, 0.98, 0.7, 0.3]], { pair: true });
-    cut('z', 'bevel', 'stone', [[-1.6, 0.86, 0.15, 0.2, 0.15], [-0.72, 0.86, 0.15, 0.2, 0.15], [-0.5, 0.86, 0.13, 0.2, 0.13, 0.02], [-0.42, 0.86, 0.12, 0.2, 0.12, 0.07]], { pair: true });
-    // Forelegs that lie flat, with a shoulder, a wrist and a paw of four toes.
-    cut('x', 'bevel', 'stone', [[0.4, 0.95, 0.74, 0.68, 0.74], [0.7, 0.95, 0.72, 0.68, 0.72, 0.05], [0.8, 0.95, 0.68, 0.68, 0.68, 0.16], [0.84, 0.95, 0.66, 0.68, 0.66, 0.28]], { pair: true });
-    cut('z', 'bevel', 'stone', [[1.0, 0.54, 0.34, 0.25, 0.34], [1.9, 0.54, 0.27, 0.23, 0.27], [2.55, 0.54, 0.23, 0.21, 0.22], [2.68, 0.54, 0.25, 0.27, 0.24], [3.0, 0.54, 0.22, 0.27, 0.21], [3.1, 0.54, 0.16, 0.26, 0.16, 0.04]], { pair: true });
-    for (const [x, reach] of [[0.345, 3.1], [0.475, 3.17], [0.605, 3.17], [0.735, 3.1]]) cut('z', 'bevel', 'stone', [[2.8, x, 0.15, 0.058, 0.15], [reach, x, 0.14, 0.058, 0.14], [reach + 0.05, x, 0.12, 0.05, 0.1, 0.02]], { pair: true, fine: true });
-    // The tail curls around the right thigh.
-    cut('z', 'bevel', 'stoneDark', [[-2.5, 0.98, 0.1, 0.08, 0.08], [-1.9, 1.06, 0.1, 0.08, 0.08], [-1.0, 1.1, 0.1, 0.08, 0.08], [-0.8, 1.1, 0.11, 0.11, 0.1], [-0.6, 1.1, 0.1, 0.06, 0.05]], { fine: true });
-    addHead(stone, look, 2.02, 1.18, 0.96, { lappets: 0.62 });
+  /** 5.9 m long and 3.2 m high, after the one that lies in Memphis. Few big faces, as on the PS1 (the user's wish): of its head, 8 show from the front, and eyes and mouth are painted on them. */
+  sphinx({ cut, solid }) {
+    cut('x', 'plainLion', 'stone', [[-0.72, -0.35, 0.86, 2.25, 0.86, 0.2], [-0.5, -0.35, 0.86, 2.25, 0.86], [0.5, -0.35, 0.86, 2.25, 0.86], [0.72, -0.35, 0.86, 2.25, 0.86, 0.2]]);
+    cut('y', 'box', 'stone', [[0.1, 0, 1.45, 0.62, 0.5], [1.0, 0, 1.3, 0.72, 0.62], [2.0, 0, 1.05, 0.36, 0.36]]); // chest
+    cut('x', 'plainHaunch', 'stone', [[0.5, -1.72, 0.68, 0.95, 0.68], [0.98, -1.72, 0.66, 0.95, 0.66, 0.16]], { pair: true });
+    cut('z', 'box', 'stone', [[-1.7, 0.84, 0.14, 0.2, 0.14], [-0.45, 0.84, 0.11, 0.18, 0.11]], { pair: true });
+    cut('z', 'box', 'stone', [[0.7, 0.54, 0.5, 0.27, 0.5], [2.1, 0.54, 0.25, 0.23, 0.25], [3.1, 0.54, 0.19, 0.25, 0.19]], { pair: true });
+    for (const x of [0.46, 0.62]) cut('z', 'box', 'stoneShade', [[2.95, x, 0.18, 0.014, 0.16], [3.115, x, 0.17, 0.014, 0.15]], { pair: true, fine: true }); // between the toes
+    // The head: three faces of cloth, and out of them comes the face, inset once.
+    const chin = 2.02;
+    cut('z', 'plainNemes', 'stone', [[0.7, 0, chin + 0.42, 0.7, 0.78, 0.16], [1.1, 0, chin + 0.42, 0.76, 0.84], [1.36, 0, chin + 0.44, 0.72, 0.8, 0.04]], { pattern: 'stripes', extra: 0.07 });
+    cut('z', 'plainFace', 'stone', [[1.2, 0, chin + 0.45, 0.46, 0.47], [1.58, 0, chin + 0.45, 0.46, 0.47, 0.06]], { pattern: 'face', extra: chin });
+    cut('y', 'ridge', 'stone', [[chin + 0.36, 0, 1.63, 0.08, 0.1], [chin + 0.7, 0, 1.56, 0.04, 0.05]]); // the nose: two sides and its foot
+    cut('z', 'box', 'stoneDark', [[1.3, 0, chin + 0.91, 0.44, 0.07], [1.58, 0, chin + 0.9, 0.38, 0.05]]);
+    cut('z', 'box', 'stoneDark', [[1.5, 0, chin + 1.08, 0.07, 0.15], [1.64, 0, chin + 1.1, 0.05, 0.12]]);
+    cut('y', 'box', 'stoneDark', [[chin - 0.56, 0, 1.66, 0.06, 0.06], [chin + 0.04, 0, 1.5, 0.1, 0.08]]);
     solid([-0.95, 0.95, 0, 1.3, -2.6, 1.5]);
     solid([-0.85, 0.85, 0, 0.55, 1.5, 3.15]);
     solid([-0.7, 0.7, 1.3, 3.2, 0.65, 1.7]);

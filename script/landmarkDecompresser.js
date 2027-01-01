@@ -5,7 +5,7 @@
 import { createNumberCoder } from './bitPacker.js';
 import { codeList, codeText } from './terrainDecompresser.js';
 
-export const LANDMARKS_MAGIC = [0x4d, 0x50, 0x4c, 0x33]; // "MPL3"
+export const LANDMARKS_MAGIC = [0x4d, 0x50, 0x4c, 0x34]; // "MPL4"
 const STEP = 0.01; // metres; thin things such as glass need it
 
 /** What an item is. From `round` on it is a round shape, with its number in PROFILES added. */
@@ -17,7 +17,7 @@ export const ITEM = { box: 0, taper: 1, group: 2, steps: 3, sculpture: 4, round:
  * @typedef {{ shape: number, x: number, y: number, z: number, wide: number, high: number, deep: number, inX: number, inZ: number, color: number, pattern: number, extra: number, room: number, isSolid: boolean, isFloor: boolean, level: number,
  *   turn: number, yaw: number, text: string, ink: number, rows: { count: number, x: number, y: number, z: number }[], mirror: number }} Item */
 /** lampY: height of its lamp. lamp: 0 = a golden chandelier, 1 = bright panels on the ceiling, 2 = a hanging shade, 3 = none to be seen. hole: where stairs come up through its floor: x0, x1, z0, z1, or nothing. floor, ceiling: numbers in the palette. @typedef {{ x0: number, x1: number, z0: number, z1: number, base: number, top: number, lampY: number, lamp: number, hole: number[], floor: number, floorPattern: number, ceiling: number }} LandmarkRoom */
-/** kind: door = can be opened, gate = always shut, tall = a high window, arch = open, shop = one big pane of glass, sash = a window of a home. @typedef {{ from: number, to: number, low: number, high: number, kind: 'door' | 'gate' | 'tall' | 'arch' | 'shop' | 'sash' }} LandmarkOpening */
+/** kind: door = can be opened, gate = always shut, tall = a high window, arch = open, shop = one big pane of glass, sash = a window of a home, doors = two wings that open together, with glass over them. @typedef {{ from: number, to: number, low: number, high: number, kind: 'door' | 'gate' | 'tall' | 'arch' | 'shop' | 'sash' | 'doors' }} LandmarkOpening */
 /** As in housePlan.js. @typedef {{ along: 'x' | 'z', at: number, sign: number, from: number, to: number, low: number, top: number, thick: number, inner: number, outer: number, color: number, pattern: number, openings: LandmarkOpening[] }} LandmarkWall */
 /** bodies: boxes that fill it from inside, for shadows and for hiding what lies behind: x0, x1, y1, z0, z1. pits: holes in the ground: x0, x1, z0, z1, the height of their floor, and of the water in them (at or below the floor: none). spots: where somebody can press E: x, y, z, what happens there (a number from SPOTS), and which of its texts.
  * reach: metres from which its rooms and then its details are drawn. @typedef {{ width: number, depth: number, top: number, reach: number[], rooms: LandmarkRoom[], walls: LandmarkWall[], items: Item[], bodies: number[][], pits: number[][], spots: number[][], texts: string[] }} Landmark */
@@ -25,7 +25,7 @@ export const ITEM = { box: 0, taper: 1, group: 2, steps: 3, sculpture: 4, round:
 
 /** What can happen where somebody presses E. locked: a gate that stays shut. */
 export const SPOTS = /** @type {const} */ (['read', 'locked']);
-export const OPENINGS = /** @type {const} */ (['door', 'gate', 'tall', 'arch', 'shop', 'sash']);
+export const OPENINGS = /** @type {const} */ (['door', 'gate', 'tall', 'arch', 'shop', 'sash', 'doors']);
 /** What each number is about, so that the packer can learn from the numbers of the same sort before it. */
 const SORT = { count: 0, shape: 1, place: 2, size: 3, color: 4, pattern: 5, flag: 6, room: 7, letter: 8, row: 9, wall: 10, inset: 11, face: 12 };
 

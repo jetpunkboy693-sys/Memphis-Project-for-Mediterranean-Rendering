@@ -394,10 +394,9 @@ vec3 addBorder(vec3 color) {
   return max(vec3(0.0), color + vec3(${toLinear(GREEN.colors.field).map((channel, c) => toGlsl(channel - toLinear(GREEN.colors.desert)[c]))}) * (greenShare(bled) - greenShare(metresGreen(vDryCorner))));
 }`;
 
-const GRASS_FRAGMENT = `${WIND_CODE}
-vec3 addGrass(vec3 color) {
-  float thick = vMarks.w * greenShare(bled - 4.0);
-  if (thick < 0.02) return color;
+/** drawGrass: waving blades on the ground, for everything too far away for real ones. Needs DITHER_CODE and BLOTS_FRAGMENT. */
+export const DRAWN_GRASS = `${WIND_CODE}
+vec3 drawGrass(vec3 color, float thick) {
   float away = length(vAway);
   // Dithered as well: each pixel is either ground between real blades or drawn grass, never a mix.
   float share = ditherAt() < smoothstep(${toGlsl(GRASS.pattern[0])}, ${toGlsl(GRASS.pattern[1])}, away) ? 1.0 : 0.0;
@@ -431,6 +430,11 @@ vec3 addGrass(vec3 color) {
   float strength = mix(1.0, 0.45, smoothstep(150.0, 2500.0, away)); // calmer near the horizon
   shade = mix(1.0, shade, strength) * (1.0 + 0.07 * push); // and gusts roll over the whole field
   return color * mix(1.0, shade, thick * share);
+}`;
+const GRASS_FRAGMENT = `${DRAWN_GRASS}
+vec3 addGrass(vec3 color) {
+  float thick = vMarks.w * greenShare(bled - 4.0);
+  return thick < 0.02 ? color : drawGrass(color, thick);
 }`;
 
 // ----------------------------------------------------------------------------

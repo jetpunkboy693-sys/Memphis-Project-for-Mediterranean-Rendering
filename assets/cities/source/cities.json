@@ -26,12 +26,16 @@
       ],
       "sites": [
         { "landmark": "National Mall" },
-        { "landmark": "Supreme Court of Aegypt", "x": 0, "z": -93 },
-        { "landmark": "Parliament of Aegypt", "x": -251, "z": 0, "turn": 90 },
-        { "landmark": "Palace of the Pharaoh", "x": 261, "z": 0, "turn": 270 },
-        { "landmark": "National Museum of Aegypt", "x": 0, "z": 93, "turn": 180 },
-        { "landmark": "National Bank of Aegypt", "x": -96, "z": -89 },
-        { "landmark": "National Library", "x": 96, "z": -89 }
+        { "landmark": "Supreme Court of Aegypt", "x": 0, "z": -92.5 },
+        { "landmark": "Parliament of Aegypt", "x": -250.5, "z": 0, "turn": 90 },
+        { "landmark": "Palace of the Pharaoh", "x": 260.5, "z": 0, "turn": 270 },
+        { "landmark": "National Museum of Aegypt", "x": 0, "z": 92.5, "turn": 180 },
+        { "landmark": "National Bank of Aegypt", "x": -96, "z": -88.5 },
+        { "landmark": "National Library", "x": 96, "z": -88.5 },
+        { "landmark": "corner paving", "x": -218.5, "z": -56 },
+        { "landmark": "corner paving", "x": -218.5, "z": 56 },
+        { "landmark": "corner paving", "x": 218.5, "z": -56 },
+        { "landmark": "corner paving", "x": 218.5, "z": 56 }
       ]
     },
     {

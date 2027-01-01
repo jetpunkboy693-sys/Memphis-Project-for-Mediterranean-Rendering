@@ -97,6 +97,7 @@ vTint = tint.rgb * ${toGlsl(GRASS.brightness)} * (0.76 + up * (0.42 + 0.2 * frac
     shadowReach: GRASS.shadow.reach,
     highestEye: GRASS.highestEye,
     sink: 0.03,
+    perMetre: density * 0.9,
     density: ({ tile, own }) => density * (tile.mesh.geometry.attributes.marks.array[own * 4 + 3] / 255),
   };
 }
