@@ -147,8 +147,10 @@ const LOOPS = {
   wind(random) { // the graphics of the wind decide how strong it blows; here is only the air
     const count = toCount(SOUNDS.loop);
     const long = count + toCount(1);
-    const [deep, middle] = [makeNoise(long, 50, 260, random), makeNoise(long, 180, 900, random)];
-    return level(closeLoop(deep.map((value, i) => value + middle[i] * 0.55), count), 0.12);
+    // A light breeze: soft air without any deep notes, which would sound like a storm. It swells and nearly fades away.
+    const [air, high] = [makeNoise(long, 420, 1500, random), makeNoise(long, 1300, 3600, random)];
+    const [swell, other] = [makeSwell(count, 2, random), makeSwell(count, 3, random)];
+    return level(closeLoop(air.map((value, i) => value + high[i] * 0.3), count).map((value, i) => value * (0.3 + 0.5 * swell[i] + 0.35 * other[i])), 0.12);
   },
   leaves(random) { // grass and leaves that brush against each other
     const count = toCount(SOUNDS.loop * 0.83);
@@ -293,8 +295,8 @@ export function createSounds() {
       for (const [name, strength] of Object.entries(strengths)) {
         const loop = loops[name];
         if (!loop) continue; // still being made
-        loop.gain.gain.setTargetAtTime(strength * SOUNDS[/** @type {'wind'} */ (name)], audio.currentTime, 0.25);
-        if (name === 'wind') loop.filter.frequency.setTargetAtTime(lerp(220, 1100, strength), audio.currentTime, 0.4); // strong gusts sound brighter
+        loop.gain.gain.setTargetAtTime(strength * SOUNDS[/** @type {'wind'} */ (name)], audio.currentTime, name === 'wind' ? 0.8 : 0.25); // a breeze comes and goes slowly
+        if (name === 'wind') loop.filter.frequency.setTargetAtTime(lerp(900, 2600, strength), audio.currentTime, 0.9); // gusts sound a little brighter
       }
       if (!ground || speed < 0.4) {
         walked = SOUNDS.stride[0] * 0.6; // the first step comes soon

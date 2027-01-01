@@ -56,7 +56,7 @@ export function createSurroundings(player, chunkManager) {
       const ground = !under || !isOnFoot ? null : under.isStreet ? 'street' : under.depth > 0.04 ? 'water' : under.depth > -0.9 ? 'mud' : under.grass > 0.15 ? 'grass' : 'sand';
       return {
         water: now.water,
-        hearing: { wind: 0.25 + 0.75 * gust, leaves: now.grass * gust ** 2, river: now.water ** 2, sand: now.sand * (0.2 + 0.8 * gust ** 2), ground, speed },
+        hearing: { wind: 0.1 + 0.9 * gust ** 1.6, leaves: now.grass * gust ** 2, river: now.water ** 2, sand: now.sand * (0.2 + 0.8 * gust ** 2), ground, speed },
       };
     },
   };
