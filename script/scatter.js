@@ -65,8 +65,8 @@ function createField({ shape, material, shadow, shadowReach = 0, range, most, ra
   return {
     meshes,
     /** Only takes things that can show before the next choice. @param {THREE.Vector3} eye
-     * @param {(add: (things: Float32Array, colors: ArrayLike<number>, color: number, grass: number, shiftX: number, shiftZ: number) => void) => void} collect */
-    fill(eye, collect) {
+     * @param {(add: (things: Float32Array, colors: ArrayLike<number>, color: number, grass: number, shiftX: number, shiftZ: number) => void) => void} collect @param {import('./culling.js').Wedge} wedge what the camera can see */
+    fill(eye, collect, wedge) {
       let count = 0;
       let withShadow = 0; // these come first in the list, so their shadows are simply its first part
       const furthest = (radius + STEP) ** 2;
@@ -76,7 +76,7 @@ function createField({ shape, material, shadow, shadowReach = 0, range, most, ra
         for (let at = 0; at < things.length && count < most; at += 4) {
           const [x, z] = [things[at] + shiftX, things[at + 2] + shiftZ];
           const awaySq = (x - eye.x) ** 2 + (z - eye.z) ** 2;
-          if (awaySq > furthest || awaySq < closest) continue;
+          if (awaySq > furthest || awaySq < closest || wedge.isOut(x - eye.x, z - eye.z, STEP + 1.5)) continue;
           if (range) {
             const [from, until] = range(things[at + 3]);
             if (awaySq > (until + STEP) ** 2 || awaySq < Math.max(0, from - STEP) ** 2) continue;
@@ -121,13 +121,16 @@ export function createScatter(scene, origin, chunkManager, kinds) {
 
   const last = new THREE.Vector3(Infinity, 0, 0);
   let lastVersion = -1;
+  /** @type {import('./culling.js').Wedge | null} */
+  let lastWedge = null;
   origin.register(() => last.setX(Infinity));
 
   return {
     fields,
-    /** @param {THREE.Vector3} eye the camera, local */
-    update(eye) {
-      if (lastVersion === chunkManager.getVersion() && last.distanceTo(eye) < STEP) return;
+    /** @param {THREE.Vector3} eye the camera, local @param {import('./culling.js').Wedge} wedge what it can see */
+    update(eye, wedge) {
+      if (lastVersion === chunkManager.getVersion() && last.distanceTo(eye) < STEP && lastWedge && !wedge.differs(lastWedge)) return;
+      lastWedge = wedge;
       lastVersion = chunkManager.getVersion();
       last.copy(eye);
       const under = chunkManager.getGround(eye.x, eye.z);
@@ -146,7 +149,7 @@ export function createScatter(scene, origin, chunkManager, kinds) {
             const { color, marks } = tile.mesh.geometry.attributes;
             add(things, color.array, own * 3, marks.array[own * 4 + 3], chunkX * CHUNK.size, chunkZ * CHUNK.size);
           });
-        });
+        }, wedge);
       }
     },
   };

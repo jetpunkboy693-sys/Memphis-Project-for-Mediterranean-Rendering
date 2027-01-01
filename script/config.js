@@ -297,6 +297,85 @@ export const BLOTS = [
   { pixel: 8, amount: 0.5 },
 ];
 
+// Cities: streets, sidewalks and what stands on them. Metres; colours are 0-255. Which streets and buildings a city has is in assets/cities/source. See cityLayout.js.
+export const CITY = {
+  cell: 4, // the grid that buildings are mapped to: a house takes 3 x 4 of these, for example
+  kerb: 0.15, // the sidewalk lies this much above the street
+  kerbWide: 0.22,
+  sink: 0.15, // the ground under a city lies this much below its streets
+  shoulder: 6, // the land stays level for this far around it, and then turns back into itself over `blend` metres
+  blend: 55,
+  depthPull: 0.003, // the same as for shapes: keeps distant ground from poking through
+  // Blocks between grid streets: how many cells wide they can be, and how deep each row of houses and the alley between the two rows are.
+  grid: { across: [10, 14], row: 4, alley: 1, houses: [3, 3, 4, 4, 5] },
+  // Winding streets: widths and depths of the plots along them, in cells. gap: metres between two plots, which become small alleys with flowers. ground: metres of green beyond the sidewalk.
+  winding: { houses: [3, 3, 4], depths: [3, 3, 4], gap: [1.6, 4.5], ground: 20, step: 2.5 },
+  roundabout: { radius: 6, chance: 0.14 }, // radius: of the middle of its road
+  lights: { every: 24, high: 4.6, arm: 1.25, reach: 11, power: 1.5, most: 12, color: [255, 212, 140] }, // streetlights. most: that can shine at the same time, the nearest first
+  signals: { seconds: 14, yellow: 0.14, back: 1.2 }, // traffic lights: a whole round, the share of it that is yellow, and metres they stand from the corner
+  dumpsters: 13, // metres between two in an alley, about
+  // reach: metres from which a door can be opened. seconds: that it takes. most: doors that can be open at the same time. shutsAt: metres from the player at which it falls shut.
+  doors: { reach: 2.1, seconds: 0.45, most: 8, shutsAt: 30 },
+  insideUntil: 20, // furniture is only drawn in houses this near, and only in rooms that show through a window or door
+  nearWall: 1.3, // metres from a house at which the camera starts to see things right in front of it (VIEW.close)
+  roomsUntil: 30, // houses this near have rooms; up to detailUntil they have windows; further off they are plain shapes
+  detailUntil: 120,
+  adjacent: 38, // metres: while somebody is indoors, houses further away than this are not drawn
+  asphalt: [56, 54, 56], sandstone: [232, 200, 140], kerbColor: [206, 142, 78], lineColor: [222, 190, 112], planterColor: [222, 150, 76], soil: [122, 92, 62], iron: [52, 60, 62], dumpster: [[62, 104, 92], [70, 92, 128], [126, 86, 58]],
+  garden: { path: 2.2, edge: 1.6, treeSize: 1 },
+  // Flush with the sidewalk. Room for a tree in the middle and a bush on each side.
+  planter: { every: 12, long: 3, wide: 1.15, high: 0.025, rim: 0.13, fromKerb: 0.4, fromCorner: 9, bushAt: 1, treeSize: 0.62, bushSize: 0.6 },
+};
+
+// The core of the building engine: sizes that all styles share, in metres. See housePlan.js.
+export const HOUSE = {
+  kerb: CITY.kerb, ground: CITY.kerb + 0.15, // the floor downstairs is one step above the yard
+  storey: 3, slab: 0.22, wall: 0.28, inner: 0.2, parapetWall: 0.2,
+  margin: 0.55, setback: 0.7, // to the sides and the front of the plot
+  room: 4.5, hallDeep: 4.9, // a room is at least this big; the hall is deeper, because the stairs are in it
+  door: [1.2, 2.3], terraceDoor: [1, 2.12], passage: [1, 2.15], shopWindow: [0.8, 1.95], // wide and high; for the shop: from and to
+  sideWindows: 0.7, // share of the walls beside and behind a house that have windows
+  screens: 0.3, // share of the windows with a reed screen instead of shutters
+  stairs: { long: 2, landing: 1, wide: 1.1, steps: 8, rail: 0.9 }, // one flight
+  frame: 0.1, merlons: 0.85,
+  dark: [44, 34, 28], glass: [176, 208, 214], wood: [150, 104, 62], gold: [222, 176, 84],
+  goods: [[232, 170, 60], [196, 72, 48], [128, 148, 74], [236, 206, 120], [150, 60, 66]],
+};
+// What makes a house look lived in from outside; see yards.js. Metres, and shares of the houses that have something.
+export const YARD = {
+  earth: [204, 168, 118], lawn: [134, 154, 88], soil: [112, 82, 56], greens: [[116, 156, 74], [84, 124, 58], [132, 164, 96]], tomato: [206, 70, 48],
+  bed: { deep: 1.15, long: [3.2, 6], high: 0.4, spacing: 0.44 }, // raised garden beds
+  awnings: 0.6, // over front doors; shops always have one over their window
+  beams: 1.1, // metres between two beam ends
+  worn: 0.4, // chance that a wall has a place where its plaster came off
+  terrace: { washing: 0.25, lounge: 0.55, doves: 0.68, pots: 0.3 }, // what a part of a terrace holds, as limits for one random number. The first part always has washing
+  tint: 0.05, // how much the walls of two houses of one kind differ
+  repainted: 0.45, // share of the houses whose owners chose one of these for their door and shutters
+  paints: [[74, 112, 150], [86, 134, 118], [150, 70, 54], [178, 132, 62], [112, 88, 126], [98, 120, 76]],
+};
+
+// What is inside: colours, lamps and shadows. Which furniture a room gets is in rooms.js, and how each piece is made in furniture.js.
+export const INTERIOR = {
+  // A floor is only used where its colour lies at least floorGap away from that of the walls.
+  floors: [
+    { color: [166, 92, 62], pattern: /** @type {const} */ ('tiles') }, { color: [122, 82, 54], pattern: /** @type {const} */ ('wood') }, { color: [122, 134, 140], pattern: /** @type {const} */ ('tiles') },
+    { color: [150, 104, 68], pattern: /** @type {const} */ ('wood') }, { color: [104, 124, 112], pattern: /** @type {const} */ ('tiles') },
+  ],
+  floorGap: 75,
+  woods: [[156, 108, 66], [128, 84, 52], [176, 132, 84]],
+  jars: [[186, 104, 66], [214, 178, 128], [92, 116, 136], [150, 72, 52]],
+  cloths: [[168, 54, 48], [58, 92, 142], [196, 140, 58], [92, 118, 76], [134, 74, 110]],
+  linen: [228, 214, 184], stone: [196, 182, 158], water: [96, 148, 166], clay: [176, 116, 78], ember: [255, 132, 52], pot: [70, 62, 60],
+  leaf: [88, 128, 62], blossoms: [[222, 84, 92], [238, 190, 76], [176, 128, 206], [238, 232, 224]], pollen: [240, 206, 96],
+  lamp: [255, 206, 122],
+  lit: 0.7, // share of the windows that have light behind them at night
+  // Lamps are off by day. power: how bright they make a room. fade: how quickly that gets less with distance. most: lamps that can shine at the same time, the nearest first.
+  light: { power: 1.5, fade: 0.07, most: 24 },
+  // Shadows of furniture and people, away from the lamp. most: things in one room that throw one. day: brightness that is left in one by day, when light comes from everywhere.
+  // night: share of the lamp's light that still gets there. block: they are drawn in squares of this size, in metres.
+  shadow: { most: 24, day: 0.6, night: 0.22, block: 0.0625 },
+};
+
 // Day and night. The sun rises in the east at 6 and sets in the west at 18; the moon stands opposite it.
 // Each time of day has its own light. sunHeight: from -1 to 1, how high the sun stands when that light is at its fullest; it fades in between.
 // The day itself uses LIGHT, SKY and FOG. Nights are blue, never black.
@@ -333,7 +412,9 @@ export const PHYSICS = {
   airControl: 3,
   stepDown: 0.6, // a drop bigger than this is a fall
   step: 1 / 60,
-  body: 0.28, // metres around the player that trunks stay out of
+  body: 0.28, // metres around the player that trunks and walls stay out of
+  tall: 1.95, // metres; what hangs higher is over the player's head
+  stepUp: 0.2, // metres; what is lower is simply stepped on
   swimAt: 1.25, // metres of water in which the player starts to float
   wading: 0.5, // share of the speed that is left in water that deep
 };
@@ -364,6 +445,9 @@ export const PLAYER_VIEW = {
   clearance: 0.4, // the camera stays this far above the ground
   keepAround: 64, // land this close to the player is always drawn, also where the camera does not look yet
 };
+
+// The line of text for what the player can do. top: pixels from the top of the 240. opacity: a little see-through.
+export const PROMPT = { top: 176, opacity: 0.72, door: 'Press [E] to interact' };
 
 // The sun: the same cube as the rocks, but huge, far away and glowing. It stands where LIGHT.sun says.
 // radius: degrees, bigger than the real one. sides: brightness of its three sides. spin: turns per second. Colours are 0-255.
@@ -426,6 +510,7 @@ export const CRT = { scanline: 0.13, vignette: { dark: 0.3, from: 0.6, to: 1.5 }
 export const VIEW = {
   fov: 62,
   near: 0.5,
+  close: 0.08, // instead of near, right beside a wall: or the camera would look through it. Not used everywhere, because distant things flicker with it
   far: 6000, // must stay below chunk size x loadRadius minus swapMargin, or the edge shows
 };
 

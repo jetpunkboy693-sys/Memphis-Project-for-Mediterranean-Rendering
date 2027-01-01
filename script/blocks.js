@@ -1,0 +1,90 @@
+// Blocks: what every building is made of, in any style. There are two shared shapes, and both are only ever stretched, turned and coloured by numbers:
+// - a cube, for walls, floors and furniture. Its top may be wider or narrower than its foot (flare), and it may slope like an awning (lean).
+// - a round one with 8 sides, for pots, columns, cushions and lamps. A profile says how wide it is at each height.
+// Everything here is in a building's own metres: its front looks to +z, and its middle is at (0, 0). cities.js draws it. No three.js here.
+
+/** What the graphics card draws on a block; see cityMaterial.js. */
+export const PATTERN = {
+  plain: 0, wall: 1, bricks: 2, bands: 3, merlons: 4, tiles: 5, wood: 6, cloth: 7, laundry: 8, window: 9, glass: 10, door: 11, glow: 12, signal: 13,
+  bread: 14, water: 15, leaves: 16, metal: 17, reed: 18, rug: 19, earth: 20, lawn: 21, paving: 22, street: 23,
+};
+
+/** How wide the round shape is at five heights from its foot to its top, as shares of its radius. The order is the number that the graphics card gets. */
+export const PROFILES = {
+  pole: [1, 1, 1, 1, 1], jar: [0.55, 0.96, 1, 0.66, 0.5], bowl: [0.42, 0.74, 0.92, 1, 1], pot: [0.66, 0.76, 0.85, 0.93, 1], cushion: [0.74, 1, 1, 0.96, 0.66],
+  dome: [1, 0.95, 0.82, 0.55, 0.12], vase: [0.5, 0.95, 0.72, 0.34, 0.5], plate: [0.6, 0.86, 1, 1, 0.94], papyrus: [0.72, 0.82, 0.76, 0.7, 1.15], basket: [0.78, 0.92, 1, 0.94, 1.04],
+  ball: [0.45, 0.92, 1, 0.86, 0.4], lampshade: [1, 0.92, 0.8, 0.66, 0.5],
+};
+const PROFILE_NUMBERS = Object.fromEntries(Object.keys(PROFILES).map((name, number) => [name, number]));
+
+/** From x0 to x1, y0 to y1 and z0 to z1. solid: nobody can walk through it. extra: one more number for the pattern. flare: metres its top reaches further out than its foot, on every side.
+ * lean: metres its far edge (+z) hangs lower than the near one. profile: -1 for a cube, or a number from PROFILES. part: a PART, or the number of the room it stands in.
+ * @typedef {{ x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, color: number[], pattern: number, solid: boolean, extra: number, flare: number, lean: number, profile: number, part: number }} Block */
+/** @typedef {{ solid?: boolean, extra?: number, flare?: number, lean?: number }} Options */
+/** Seen from above. @typedef {{ x0: number, x1: number, z0: number, z1: number }} Rect */
+
+/** Blocks that stand in no room: walls and floors, and what is outside. Both are drawn apart from the rooms; see culling.js. */
+export const PART = { shell: -1, outside: -2 };
+
+export const shade = (/** @type {number[]} */ color, /** @type {number} */ by) => color.map((channel) => Math.min(255, channel * by));
+/** One of a list, by chance. @template T @param {T[]} list @param {() => number} random */
+export const pick = (list, random) => list[Math.floor(random() * list.length)];
+
+/** Collects blocks. */
+export function createPile() {
+  /** @type {Block[]} */
+  const blocks = [];
+  return {
+    blocks,
+    part: PART.shell, // of the blocks that are added next
+    /** @param {number[]} box x0, x1, y0, y1, z0, z1 @param {number[]} color 0-255 @param {number} [pattern] @param {Options} [options] */
+    add([x0, x1, y0, y1, z0, z1], color, pattern = PATTERN.plain, { solid = false, extra = 0, flare = 0, lean = 0 } = {}) {
+      if (x1 - x0 < 0.004 || y1 - y0 < 0.004 || z1 - z0 < 0.004) return;
+      blocks.push({ x0, x1, y0, y1, z0, z1, color, pattern, solid, extra, flare, lean, profile: -1, part: this.part });
+    },
+    /** Something round that stands at a spot. @param {number} x @param {number} y its foot @param {number} z @param {number} radius @param {number} high @param {keyof typeof PROFILES} profile @param {number[]} color
+     * @param {number} [pattern] @param {Options} [options] */
+    round(x, y, z, radius, high, profile, color, pattern = PATTERN.plain, { solid = false, extra = 0 } = {}) {
+      blocks.push({ x0: x - radius, x1: x + radius, y0: y, y1: y + high, z0: z - radius, z1: z + radius, color, pattern, solid, extra, flare: 0, lean: 0, profile: PROFILE_NUMBERS[profile], part: this.part });
+    },
+  };
+}
+/** @typedef {ReturnType<typeof createPile>} Pile */
+
+// ============================================================================
+// WALLS
+// ============================================================================
+
+/** A hole in a wall, in metres along it and up from its foot. @typedef {{ from: number, to: number, low: number, high: number, kind: 'door' | 'window' | 'shop' | 'passage' }} Opening */
+/** One face of a wall. along: the axis it runs along. at: where it stands. sign: which way it looks. @typedef {{ along: 'x' | 'z', at: number, sign: number, from: number, to: number, openings: Opening[] }} Face */
+
+/** A box on a face: from and to along it, low and high, and from near to far metres away from it. Below 0 is inside the wall.
+ * @param {Pick<Face, 'along' | 'at' | 'sign'>} face @param {number} from @param {number} to @param {number} low @param {number} high @param {number} near @param {number} far */
+export function onFace({ along, at, sign }, from, to, low, high, near, far) {
+  const [a, b] = sign > 0 ? [at + near, at + far] : [at - far, at - near];
+  return along === 'x' ? [from, to, low, high, a, b] : [a, b, low, high, from, to];
+}
+
+/** A spot on a face: x and z. @param {Pick<Face, 'along' | 'at' | 'sign'>} face @param {number} middle along it @param {number} away metres from it */
+export const spotOnFace = ({ along, at, sign }, middle, away) => (along === 'x' ? { x: middle, z: at + sign * away } : { x: at + sign * away, z: middle });
+
+/** Builds a wall around its openings, behind a face. @param {Pile} pile @param {Face} face @param {number} thick @param {number} low @param {number} high @param {number[]} color @param {number} pattern */
+export function addWall(pile, face, thick, low, high, color, pattern) {
+  const part = (/** @type {number} */ from, /** @type {number} */ to, /** @type {number} */ bottom, /** @type {number} */ top) => pile.add(onFace(face, from, to, bottom, top, -thick, 0), color, pattern, { solid: true });
+  let done = face.from;
+  for (const { from, to, low: sill, high: top } of [...face.openings].sort((a, b) => a.from - b.from)) {
+    part(done, from, low, high);
+    part(from, to, low, low + sill);
+    part(from, to, low + top, high);
+    done = to;
+  }
+  part(done, face.to, low, high);
+}
+
+/** What is left of a floor around a hole. @param {number[]} floor x0, x1, y0, y1, z0, z1 @param {Rect | null} hole */
+export const cutHole = ([x0, x1, y0, y1, z0, z1], hole) => (hole ? [
+  [x0, hole.x0, y0, y1, z0, z1], [hole.x1, x1, y0, y1, z0, z1], [hole.x0, hole.x1, y0, y1, z0, hole.z0], [hole.x0, hole.x1, y0, y1, hole.z1, z1],
+] : [[x0, x1, y0, y1, z0, z1]]);
+
+/** Do two places overlap? @param {Rect} a @param {Rect} b */
+export const overlaps = (a, b) => a.x0 < b.x1 && a.x1 > b.x0 && a.z0 < b.z1 && a.z1 > b.z0;
