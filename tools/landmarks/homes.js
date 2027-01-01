@@ -117,9 +117,9 @@ const FLATS = {
       if (floor < 3) {
         const x = isEven ? 6.4 : 5;
         steps([x, x + 1.3, low, top, -2.8, 2], 'marble', { pattern: 'wall', room: stairs, turn: isEven ? 0 : 2 });
-        for (let i = 0; i < 9; i++) {
+        for (let i = 0; i < 7; i++) {
           const z = isEven ? 1.9 - i * 0.56 : -2.7 + i * 0.56;
-          box([6.33, 6.38, low + 0.1 + i * 0.35, low + 1.3 + i * 0.37, z - 0.03, z + 0.03], 'dark', { pattern: 'metal', room: stairs });
+          box([6.33, 6.38, low + 0.1 + i * 0.35, low + 1.2 + i * 0.35, z - 0.03, z + 0.03], 'dark', { pattern: 'metal', room: stairs });
         }
       } else box([5, 6.35, low, low + 1, -2.86, -2.8], 'dark', { pattern: 'net', extra: 0.12, solid: true, room: stairs });
       if (floor) box(floor % 2 ? [6.34, 6.4, low, low + 0.95, -2, 2] : [6.3, 6.36, low, low + 0.95, -2.8, 1.2], 'wood', { pattern: 'wood', solid: true, room: stairs });
@@ -157,15 +157,17 @@ const FLATS = {
 };
 
 /** A house of one floor: a living room with the kitchen, a bedroom behind it, and stairs beside it up to the terrace. What its owner lives from comes with `more`.
- * @param {{ name: string, wide: number, deep: number, wall: Color, band: Color, door: Color, left: number, back?: number, trees?: Source['trees'], more: (building: Building, house: { x0: number, x1: number, z0: number, z1: number, roof: number }) => void }} plan left: x of its left wall @returns {Source} */
-const createHome = ({ name, wide, deep, wall: color, band, door, left, back = -deep / 2 + 1, trees, more }) => {
+ * @param {{ name: string, wide: number, deep: number, wall: Color, band: Color, door: Color, left: number, back?: number, basin?: number[], trees?: Source['trees'], more: (building: Building, house: { x0: number, x1: number, z0: number, z1: number, roof: number }) => void }} plan left: x of its left wall. basin: x0, x1, z0, z1 of water in its yard @returns {Source} */
+const createHome = ({ name, wide, deep, wall: color, band, door, left, back = -deep / 2 + 1, basin, trees, more }) => {
   const [x0, x1, z0, z1, roof] = [left, left + 8, back, back + 9.4, 3.5];
   return {
     name, area: [-wide / 2, wide / 2, -deep / 2, deep / 2], top: 10, reach: [32, 140], bodies: [[x0, x1, roof, z0, z1]], trees,
     build(building) {
       const { box, round, steps, room, wall, use } = building;
       const [base, thick] = [0.3, 0.32];
-      box([-wide / 2, wide / 2, 0, 0.17, -deep / 2, deep / 2], 'earth', { pattern: 'earth', level: 2 });
+      const yard = [-wide / 2, wide / 2, -deep / 2, deep / 2];
+      const [a0, a1, b0, b1] = basin ?? [0, 0, 0, 0];
+      for (const [a, b, c, d] of basin ? [[yard[0], a0, yard[2], yard[3]], [a1, yard[1], yard[2], yard[3]], [a0, a1, yard[2], b0], [a0, a1, b1, yard[3]]] : [yard]) box([a, b, 0, 0.17, c, d], 'earth', { pattern: 'earth', level: 2 });
       box([x0 + 1.4, x0 + 3, 0.1, 0.2, z1, deep / 2], 'paving', { pattern: 'paving', level: 2 });
       const style = /** @type {const} */ ({ thick, color, pattern: 'wall' });
       const middle = z0 + 4;
@@ -202,7 +204,7 @@ const createHome = ({ name, wide, deep, wall: color, band, door, left, back = -d
 };
 
 const FISHER = createHome({
-  name: 'fisher house', wide: 22, deep: 18, wall: 'sky', band: 'linen', door: 'blue', left: -10.4,
+  name: 'fisher house', wide: 22, deep: 18, wall: 'sky', band: 'linen', door: 'blue', left: -10.4, basin: [1.4, 10.2, -5, 6.6],
   trees: [{ at: [9.4, -7.4, 0.2], plant: 'date palm', size: 0.8 }],
   more({ box, round, oval, taper, pit, sign }, { roof, x0, z1 }) {
     // A basin with a jetty, a reed boat, nets to dry, barrels full of fish, and fish on a line.

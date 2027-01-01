@@ -124,11 +124,13 @@ export function buildLandmark(place, { palette, groups, landmarks, sculptures })
       }
     }
     if (!level) for (const { x0, x1, z0, z1, base, top: high, hole, floor, floorPattern, ceiling } of areas) {
-      // A little under the walls, or a line of daylight would show along them.
-      for (const part of cutHole([x0 - 0.1, x1 + 0.1, base - (hole.length ? 0.1 : 0.3), base, z0 - 0.1, z1 + 0.1], toRect(hole))) pile.add(part, palette[floor], floorPattern);
+      // A little under the walls, or a line of daylight would show along them. Where two rooms lie above each other, the floor and the ceiling share the slab between them.
+      const covers = (/** @type {typeof areas[0]} */ other) => other.x0 < x1 && other.x1 > x0 && other.z0 < z1 && other.z1 > z0;
+      const [isUpstairs, isBelow] = [areas.some((other) => covers(other) && other.top < base && other.top > base - 0.5), areas.some((other) => covers(other) && other.base > high && other.base < high + 0.5)];
+      for (const part of cutHole([x0 - 0.1, x1 + 0.1, base - (isUpstairs ? 0.1 : 0.3), base, z0 - 0.1, z1 + 0.1], toRect(hole))) pile.add(part, palette[floor], floorPattern);
       // Stairs also go through the ceiling, if the room above has a hole.
       const above = areas.find((other) => other.hole.length && Math.abs(other.base - high) < 0.6 && other.hole[0] > x0 - 0.3 && other.hole[1] < x1 + 0.3 && other.hole[2] > z0 - 0.3 && other.hole[3] < z1 + 0.3);
-      for (const part of cutHole([x0 - 0.1, x1 + 0.1, high, high + 0.2, z0 - 0.1, z1 + 0.1], toRect(above?.hole ?? []))) pile.add(part, palette[ceiling], PATTERN.plain);
+      for (const part of cutHole([x0 - 0.1, x1 + 0.1, high, high + (isBelow ? 0.09 : 0.2), z0 - 0.1, z1 + 0.1], toRect(above?.hole ?? []))) pile.add(part, palette[ceiling], PATTERN.plain);
     }
     for (const item of items) {
       if (item.level < level) continue;
@@ -166,7 +168,7 @@ export function buildLandmark(place, { palette, groups, landmarks, sculptures })
   }
 
   const rooms = areas.map(({ x0, x1, z0, z1, base, top: high, lampY, lamp }, number) => ({
-    number, type: /** @type {const} */ ('landmark'), area: { x0, x1, z0, z1 }, base, top: high, lamp: { x: (x0 + x1) / 2, y: lampY, z: (z0 + z1) / 2, power: Math.min(3.2, Math.max(1, ((x1 - x0) * (z1 - z0)) / 60) * (lamp === 1 ? 1.5 : 1)) },
+    number, type: /** @type {const} */ ('landmark'), area: { x0, x1, z0, z1 }, base, top: high, lamp: { x: (x0 + x1) / 2, y: lampY, z: (z0 + z1) / 2, power: Math.min(3.2, Math.max(1, ((x1 - x0) * (z1 - z0)) / 60) * (lamp === 1 ? 1.15 : 1)) },
   }));
   /** @type {import('./culling.js').Portal[]} */
   const portals = walls.flatMap((wall) => wall.openings.flatMap(({ from, to, low, high, kind }) => {

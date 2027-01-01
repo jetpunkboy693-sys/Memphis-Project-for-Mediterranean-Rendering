@@ -18,8 +18,8 @@ export const MUSEUM = {
     const red = /** @type {const} */ ({ thick: 0.6, color: 'rose', pattern: 'marble' });
     const inner = /** @type {const} */ ({ thick: 0.6, color: 'cream', pattern: 'plain' });
     const entrance = room([-10, 10, -12, 5], BASE, 16, { floor: 'floorBlue', lamp: 9, ceiling: 'sky' });
-    const kings = room([-43, -10.6, -21, 3], BASE, 8.6, { floor: 'night', lamp: 4.6, ceiling: 'dark' });
-    const gods = room([10.6, 43, -21, 3], BASE, 8.6, { floor: 'floorRed', lamp: 4.6, ceiling: 'cream' });
+    const kings = room([-43, -10.6, -21, 3], BASE, 8.5, { floor: 'night', lamp: 4.6, ceiling: 'dark' });
+    const gods = room([10.6, 43, -21, 3], BASE, 8.5, { floor: 'floorRed', lamp: 4.6, ceiling: 'cream' });
     const gallery = room([-17, 17, -37, -21.6], BASE, 9.6, { floor: 'marbleDark', pattern: 'marble', lamp: 5.4, ceiling: 'sky' });
     const passage = room([-10, 10, -21, -12.6], BASE, 8, { floor: 'floorBlue', lamp: 4.4, ceiling: 'cream' });
     const low = BASE - 0.1;
@@ -40,7 +40,7 @@ export const MUSEUM = {
       // White stripes of stone on the red walls, painted cornices, and niches with statues.
       const [x0, x1] = at(10.8, 43.6);
       for (const y of [2.6, 4.4, 6.2, 8]) if (side < 0) box([x0, x1, y, y + 0.4, 3.58, 3.66], 'marble', { level: 1 });
-      addFrieze(building, [x0, x1, -21.6, 3.6], 8.9, 10, 'linen', 11);
+      addFrieze(building, [x0, x1, -21.4, 3.6], 9.1, 10, 'linen', 10.9);
       addCornice(building, [x0, x1, -21.6, 3.6], 10.4, 1.2);
       box([x0, x1, 10.2, 10.5, -21.6, 3.6], 'marbleDark', { level: 2 });
       if (side < 0) for (const x of [-17.5, -25, -32.5, -40]) {
@@ -60,7 +60,7 @@ export const MUSEUM = {
     addCornice(building, [-10.6, 10.6, -12.6, 5.6], 18.4, 1.5);
     taper([-8, 8, 20, 25, -10, 3], 5, 5, 'glass', { pattern: 'window', extra: 0.4, level: 2 });
     sign([-9.6, 9.6, 10.9, 13, 5.6, 5.82], 'National Museum', 'blue', { ink: 'gold' });
-    use('wings', 0, 13.6, 5.7, 1.7);
+    use('wings', 0, 13.5, 6.3, 1.2);
     use('column', 4.2, BASE - 0.05, 8.6, 0.88, { mirror: 'x', rows: [[2, 4.4, 0, 0]] });
     box([-10, 10, 10.4, 10.9, 5.6, 9.6], 'marbleDark', { pattern: 'marble', level: 2 });
     box([-17.8, 17.8, 10.5, 11, -37.8, -21.4], 'marbleDark', { level: 2 });

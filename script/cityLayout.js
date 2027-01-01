@@ -357,7 +357,7 @@ function createLayout({ road, sidewalk, seed, trees, shrubs, grids, bends, sites
   const { ground } = CITY.winding;
   const depthOfGreen = (/** @type {number} */ x, /** @type {number} */ z) => between + ground - findRoad(x, z, null, true).away;
   /** The same, with the blocks of the grid. Their sidewalks cut it off. @param {number} x @param {number} z */
-  const depthOfGround = (x, z) => (places.some((own) => depthIn(own, x, z) > 2.5) ? -9 : blocks.some(({ x0, x1, z0, z1 }) => x > x0 - 4 && x < x1 + 4 && z > z0 - 4 && z < z1 + 4) ? 9 : depthOfGreen(x, z));
+  const depthOfGround = (x, z) => (places.some((own) => depthIn(own, x, z) > 0.3) ? -9 : blocks.some(({ x0, x1, z0, z1 }) => x > x0 - 4 && x < x1 + 4 && z > z0 - 4 && z < z1 + 4) ? 9 : depthOfGreen(x, z));
   /** @type {Greenery[]} */
   const greenery = [];
   for (const edge of built) for (const side of [-1, 1]) for (let along = 6; along < edge.length - 6; along += 6.5) {

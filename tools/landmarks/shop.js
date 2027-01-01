@@ -6,13 +6,13 @@ import { logoOf } from '../../script/logos.js';
 /** @typedef {import('./kit.js').Building} Building */
 /** x0, x1, z0, z1: the big room, and its floor, ceiling and number. front: z of the outer face of the front. half: x of the outer side walls. roof: how high the flat roof lies. @typedef {{ x0: number, x1: number, z0: number, z1: number, base: number, top: number, room: number, front: number, half: number, back: number, roof: number }} Shell */
 /** wide, deep: of the plot. high: of the room. stock: how deep the room behind is, or 0. front: openings as in kit.js: kind, middle, width, low, high. sides: the same for the right side. lining: colour and pattern of the walls inside. sign: what stands over the front; {braces} take the name of a store.
- * @typedef {{ name: string, store: import('../../script/names.js').Store, logo?: number, wide: number, deep: number, yard?: number, high?: number, parapet?: number, wall: Color, wallPattern?: 'wall' | 'plain' | 'bricks' | 'marble' | 'tiles' | 'metal' | 'wood', trim: Color, floor: Color, floorPattern?: 'tiles' | 'wood' | 'marble' | 'plain', lining: Color, liningPattern?: 'tiles' | 'plain' | 'wood' | 'bricks', stock?: number, light?: 'panels' | 'shade' | 'chandelier',
+ * @typedef {{ name: string, store: import('../../script/names.js').Store, logo?: number, wide: number, deep: number, yard?: number, high?: number, parapet?: number, wall: Color, wallPattern?: 'wall' | 'plain' | 'bricks' | 'marble' | 'tiles' | 'metal' | 'wood', trim: Color, floor: Color, floorPattern?: 'tiles' | 'wood' | 'marble' | 'plain', lining: Color, liningPattern?: 'tiles' | 'plain' | 'wood' | 'bricks', stock?: number, light?: 'panels' | 'shade' | 'chandelier', ceiling?: Color,
  *   front: any[], sides?: any[], sign?: { text: string, ink: import('../../script/signs.js').Ink, board: Color, wide: number, high?: number } | null, isBare?: boolean, trees?: import('./kit.js').Source['trees'], more?: (building: Building, shell: Shell) => void }} Shop */
 
 const BASE = 0.3;
 
 /** @param {Shop} shop @returns {import('./kit.js').Source} */
-export function createShop({ name, store, logo = 0, wide, deep, yard = 2.8, high = 3.3, parapet = 0.9, wall: color, wallPattern = 'wall', trim, floor, floorPattern = 'tiles', lining, liningPattern = 'plain', stock = 2.6, light = 'panels', front: openings, sides = [], sign: board, isBare = false, trees = [], more }) {
+export function createShop({ name, store, logo = 0, wide, deep, yard = 2.8, high = 3.3, parapet = 1, wall: color, wallPattern = 'wall', trim, floor, floorPattern = 'tiles', lining, liningPattern = 'plain', stock = 2.6, light = 'panels', ceiling = 'steel', front: openings, sides = [], sign: board, isBare = false, trees = [], more }) {
   const [half, front, back] = [wide / 2 - 0.5, deep / 2 - yard, -deep / 2 + 0.5];
   const roof = BASE + high + 0.3;
   const top = roof + parapet;
@@ -24,7 +24,7 @@ export function createShop({ name, store, logo = 0, wide, deep, yard = 2.8, high
       const middle = stock ? back + thick + stock : back + thick;
       box([-wide / 2, wide / 2, 0, 0.17, -deep / 2, deep / 2], 'paving', { pattern: 'paving', level: 2 });
       box([-half + 0.05, half - 0.05, 0.1, BASE - 0.02, back + 0.05, front - 0.05], trim, { level: 1 });
-      const main = room([-half + thick, half - thick, middle + 0.2, front - thick], BASE, BASE + high, { floor, pattern: floorPattern, lamp: light === 'shade' ? high - 0.9 : high - 0.25, ceiling: 'cream', light });
+      const main = room([-half + thick, half - thick, middle + 0.2, front - thick], BASE, BASE + high, { floor, pattern: floorPattern, lamp: light === 'shade' ? high - 0.9 : high - 0.25, ceiling, light });
       const style = { thick, color, pattern: wallPattern };
       wall('x', front, 1, [-half, half, BASE, top], main, -1, openings, style);
       wall('z', half, 1, [back, front, BASE, top], main, -1, sides, style);
@@ -55,7 +55,7 @@ export function createShop({ name, store, logo = 0, wide, deep, yard = 2.8, high
       }
       // --- The front ---
       if (board) {
-        const { text, ink, board: own, wide: long, high: tall = 0.72 } = board;
+        const { text, ink, board: own, wide: long, high: tall = 0.86 } = board;
         const y = BASE + high - 0.12;
         box([-long / 2 - 0.08, long / 2 + 0.08, y - 0.08, y + tall + 0.08, front, front + 0.1], trim, { level: 2 });
         sign([-long / 2, long / 2, y, y + tall, front + 0.08, front + 0.18], text, own, { ink });

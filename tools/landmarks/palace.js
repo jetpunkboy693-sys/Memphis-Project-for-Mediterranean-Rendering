@@ -83,7 +83,7 @@ export const PALACE = {
     box([-1.1, 1.1, seat + 1.1, seat + 4, -46, -45.5], 'gold', { pattern: 'glyphs', extra: 10.7, ...inHall });
     box([1, 1.3, seat + 1.1, seat + 1.9, -45.6, -43.8], 'gold', { pattern: 'metal', mirror: 'x', ...inHall });
     round(0, seat + 3.8, -45.8, 0.8, 1.5, 'ball', 'gold', { pattern: 'metal', ...inHall });
-    use('wings', 0, seat + 6, -47.6, 2.6, inHall);
+    use('wings', 0, seat + 6, -47.2, 1.8, inHall);
     box([-7, 7, seat + 0.1, 17, -48, -47.86], 'blue', { pattern: 'glyphs', extra: 11.5, ...inHall });
     use('falcon', 3.6, seat, -44.6, 1.35, { ...inHall, mirror: 'x' });
     use('jackal', 8.6, BASE, -41.5, 1.3, { ...inHall, mirror: 'x' });

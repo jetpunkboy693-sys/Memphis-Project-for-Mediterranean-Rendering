@@ -99,7 +99,7 @@ export const COURT = {
     use('column', -5.2, BASE, -5, 1.04, { ...inHall, mirror: 'x' });
     box([-14, 14, 12.2, 13.4, -7, -6.9], 'blue', { pattern: 'glyphs', extra: 11.2, ...inHall });
     sign([-5, 5, 9.4, 10.6, -7, -6.9], 'Supreme Court', 'blue', { ink: 'gold', ...inHall });
-    use('wings', 0, 11, -6.85, 0.9, inHall);
+    use('wings', 0, 11, -6.4, 0.9, inHall);
     for (const side of [-1, 1]) {
       use('coffin', side * 8.7, BASE + 0.4, -5.4, 1.25, inHall);
       box([side * 8.7 - 0.9, side * 8.7 + 0.9, BASE, BASE + 0.4, -6.2, -4.6], 'basalt', { pattern: 'marble', solid: true, ...inHall });
@@ -148,11 +148,11 @@ export const COURT = {
     box([-1.5, 1.5, BASE + 1.1, BASE + 1.9, -31.9, -29.4], 'basalt', { pattern: 'marble', ...inCourt });
     box([-6.4, 6.4, BASE + 1.1, BASE + 10.6, -32, -31.88], 'blue', { ...inCourt });
     box([-6.2, 6.2, BASE + 9.2, BASE + 10.4, -31.9, -31.84], 'gold', { pattern: 'glyphs', extra: 11.1, ...inCourt });
-    use('column', -7.4, BASE + 1.1, -31.1, 1.02, { ...inCourt, mirror: 'x' });
+    use('column', -7.4, BASE + 1.1, -30.6, 1.02, { ...inCourt, mirror: 'x' });
     for (const side of [-1, 1]) {
       use('scales', side * 11.9, BASE, -24.6, 1.25, inCourt);
       use('falcon', side * 12.2, BASE, -29.4, 1.3, inCourt);
-      use('banner', side * 10.9, BASE + 3.4, -31.95, 0.7, inCourt);
+      use('banner', side * 10.9, BASE + 3.4, -31.7, 0.7, inCourt);
       box([side * 13.95 - 0.06, side * 13.95 + 0.06, BASE + 0.1, BASE + 1.3, -32, -7.6], 'wood', { pattern: 'wood', ...inCourt });
       box([side * 13.93 - 0.08, side * 13.93 + 0.08, BASE + 5.4, BASE + 6.9, -31.8, -7.8], 'marble', { pattern: 'glyphs', extra: 11.4, ...inCourt });
       for (const z of [-10, -14.5, -19.5, -24.5]) use('torch', side * 13.85, BASE + 2.6, z, 1.2, { ...inCourt, turn: side > 0 ? 3 : 1 });

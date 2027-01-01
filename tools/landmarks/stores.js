@@ -5,7 +5,7 @@ import { addAwning, createShop } from './shop.js';
 /** @typedef {import('./kit.js').Color} Color */
 
 const BAKERY = createShop({
-  name: 'bakery', store: 'bakery', wide: 13, deep: 15, wall: 'ochre', trim: 'crust', floor: 'floorRed', lining: 'cream', stock: 3, light: 'shade',
+  name: 'bakery', store: 'bakery', wide: 13, deep: 15, wall: 'ochre', trim: 'crust', floor: 'floorRed', lining: 'cream', ceiling: 'cream', stock: 3, light: 'shade',
   front: [['door', 0, 1.3, 0, 2.3], ['shop', -3.4, 3.4, 0.7, 2.35], ['shop', 3.4, 3.4, 0.7, 2.35]], sign: { text: '{bakery}', ink: 'cream', board: 'bronze', wide: 7.6 },
   more(building, { x0, x1, z0, z1, base, room, front, half, back, roof }) {
     const { box, taper, round, oval, sign, use } = building;
@@ -66,11 +66,11 @@ const CONVENIENCE = createShop({
     use('fridge', x0 + 0.56, base, z0 + 0.02, 1.02, { ...o, rows: [[9, 1.02, 0, 0]] });
     sign([x0 + 0.2, x0 + 4.2, base + 2.3, base + 2.8, z0 + 0.02, z0 + 0.08], 'Cold drinks', 'blue', { ink: 'cream', ...o });
     // The counter beside the door, with sweets, a grill and papers.
-    use('counter', x1 - 1.9, base, 2.2, 1, { ...o, turn: 3 });
-    use('counter', x1 - 1.9, base, 4.2, 1, { ...o, turn: 3 });
-    use('till', x1 - 1.95, base + 1, 3.4, 1, { ...o, turn: 3 });
-    for (let i = 0; i < 5; i++) round(x1 - 2.1, base + 1, 1.5 + i * 0.28, 0.09, 0.2, 'jar', /** @type {const} */ (['red', 'yellow', 'pink', 'green', 'orange'])[i], o);
-    use('bottles', x1 - 0.03, base, 3.2, 1, { ...o, turn: 3 });
+    use('counter', x1 - 1.9, base, 1.4, 1, { ...o, turn: 3 });
+    use('counter', x1 - 1.9, base, 3.4, 1, { ...o, turn: 3 });
+    use('till', x1 - 1.95, base + 1, 2.9, 1, { ...o, turn: 3 });
+    for (let i = 0; i < 5; i++) round(x1 - 2.1, base + 1, 0.7 + i * 0.28, 0.09, 0.2, 'jar', /** @type {const} */ (['red', 'yellow', 'pink', 'green', 'orange'])[i], o);
+    use('bottles', x1 - 0.03, base, 2.6, 1, { ...o, turn: 3 });
     box([x0 + 0.03, x0 + 0.4, base, base + 1.5, 1.4, 4.2], 'dark', { pattern: 'metal', solid: true, ...o }); // magazines
     for (let row = 0; row < 3; row++) for (let i = 0; i < 6; i++) box([x0 + 0.38, x0 + 0.44, base + 0.25 + row * 0.42, base + 0.58 + row * 0.42, 1.5 + i * 0.45, 1.84 + i * 0.45], /** @type {const} */ (['red', 'sky', 'yellow', 'cream', 'purple', 'leaf', 'orange'])[(row * 2 + i) % 7], o);
     box([-4.9, -3.3, base, base + 0.05, z1 - 1, z1 - 0.3], 'dark', { pattern: 'cloth', extra: 9, ...o });
@@ -330,7 +330,7 @@ const BUTCHER = createShop({
 });
 
 const LIQUOR = createShop({
-  name: 'liquor store', store: 'liquor', logo: 1, wide: 13, deep: 15, wall: 'bronze', wallPattern: 'wood', trim: 'gold', floor: 'wood', floorPattern: 'wood', lining: 'crust', liningPattern: 'wood', light: 'shade',
+  name: 'liquor store', store: 'liquor', logo: 1, wide: 13, deep: 15, wall: 'bronze', wallPattern: 'wood', trim: 'gold', floor: 'wood', floorPattern: 'wood', lining: 'crust', liningPattern: 'wood', ceiling: 'bronze', light: 'shade',
   front: [['door', 0, 1.3, 0, 2.3], ['shop', -3.5, 3.6, 0.8, 2.35], ['shop', 3.5, 3.6, 0.8, 2.35]], sign: { text: '{liquor}', ink: 'gold', board: 'night', wide: 8 },
   more(building, { x0, x1, z0, z1, base, room, front, half, roof }) {
     const { box, round, sign, use } = building;
@@ -339,7 +339,7 @@ const LIQUOR = createShop({
     box([-0.95, 0.95, 0.1, 1, front + 0.02, front + 0.14], 'bronze', { pattern: 'wood' });
     for (const x of [-half + 0.3, -1.25, 1.25, half - 0.3]) box([x - 0.16, x + 0.16, 0.17, 3.2, front, front + 0.16], 'dark', { pattern: 'wood', level: 1 });
     // Bottles up to the ceiling on both sides, jars and barrels, and a table to taste at.
-    use('bottles', x0 + 0.03, base, z0 + 1.7, 1, { ...o, turn: 1, rows: [[4, 0, 0, 2.02]] });
+    use('bottles', x0 + 0.03, base, z0 + 1.7, 1, { ...o, turn: 1, rows: [[3, 0, 0, 2.02]] });
     use('bottles', x1 - 0.03, base, z0 + 2.6, 1, { ...o, turn: 3, rows: [[3, 0, 0, 2.02]] });
     use('bottles', -2.6, base, z0 + 0.02, 1, { ...o, rows: [[2, 2.02, 0, 0]] });
     use('counter', -2.6, base, z0 + 2.2, 1, { ...o, rows: [[2, 2.02, 0, 0]] });
@@ -367,7 +367,7 @@ const LIQUOR = createShop({
 });
 
 const ARCADE = createShop({
-  name: 'arcade', store: 'arcade', logo: 1, wide: 17, deep: 18, high: 3.7, parapet: 1.5, wall: 'purple', wallPattern: 'plain', trim: 'turquoise', floor: 'night', floorPattern: 'tiles', lining: 'night', stock: 2.4,
+  name: 'arcade', store: 'arcade', logo: 1, wide: 17, deep: 18, high: 3.7, parapet: 1.5, wall: 'purple', wallPattern: 'plain', trim: 'turquoise', floor: 'night', floorPattern: 'tiles', lining: 'night', ceiling: 'night', stock: 2.4,
   front: [['door', 0, 1.6, 0, 2.4], ['shop', -4.6, 4.4, 0.6, 2.6], ['shop', 4.6, 4.4, 0.6, 2.6]], sign: { text: '{arcade}', ink: 'neon', board: 'night', wide: 9.6, high: 1.25 },
   more(building, { x0, x1, z0, z1, base, top, room, front, half, roof }) {
     const { box, round, sign, use } = building;
@@ -450,15 +450,15 @@ const CAFE = createShop({
     for (let row = 0; row < 2; row++) round(-4.4, base + 1.55 + row * 0.5, z0 + 0.2, 0.07, 0.16 + row * 0.1, row ? 'jar' : 'pole', row ? 'turquoise' : 'white', { rows: [[14, 0.42, 0, 0]], ...o });
     for (const side of [-1, 1]) {
       const wallX = side > 0 ? x1 : x0;
-      box([Math.min(wallX, wallX - side * 0.7), Math.max(wallX, wallX - side * 0.7), base, base + 0.44, -0.4, 3.6], 'green', { pattern: 'cloth', extra: 9, solid: true, ...o });
-      box([Math.min(wallX, wallX - side * 0.2), Math.max(wallX, wallX - side * 0.2), base + 0.44, base + 1, -0.4, 3.6], 'green', { pattern: 'cloth', extra: 9, ...o });
-      for (const z of [0.5, 2.6]) {
+      box([Math.min(wallX, wallX - side * 0.7), Math.max(wallX, wallX - side * 0.7), base, base + 0.44, -1.7, 2.4], 'green', { pattern: 'cloth', extra: 9, solid: true, ...o });
+      box([Math.min(wallX, wallX - side * 0.2), Math.max(wallX, wallX - side * 0.2), base + 0.44, base + 1, -1.7, 2.4], 'green', { pattern: 'cloth', extra: 9, ...o });
+      for (const z of [-0.8, 1.4]) {
         use('table', wallX - side * 1.25, base, z, 1, o);
         use('seat', wallX - side * 1.95, base, z, 1, { ...o, turn: side > 0 ? 1 : 3 });
         round(wallX - side * 1.25, base + 0.77, z, 0.06, 0.18, 'vase', 'blue', o);
         round(wallX - side * 1.25, base + 0.93, z, 0.08, 0.1, 'ball', 'red', o);
       }
-      box([side > 0 ? x1 - 0.06 : x0 + 0.03, side > 0 ? x1 - 0.03 : x0 + 0.06, base + 1.5, base + 2.5, 1, 2.2], 'green', { pattern: 'logo', extra: logoOf('cafe', side > 0 ? 2 : 1), ...o });
+      box([side > 0 ? x1 - 0.06 : x0 + 0.03, side > 0 ? x1 - 0.03 : x0 + 0.06, base + 1.5, base + 2.5, -0.3, 0.9], 'green', { pattern: 'logo', extra: logoOf('cafe', side > 0 ? 2 : 1), ...o });
     }
   },
 });

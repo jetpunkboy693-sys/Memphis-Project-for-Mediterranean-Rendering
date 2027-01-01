@@ -11,7 +11,7 @@ export const BANK = {
   build(building) {
     const { box, taper, round, steps, sign, use, room, wall, plaque, spot } = building;
     box([-36, 36, 0, 0.17, -34, 28], 'paving', { pattern: 'paving', level: 2 });
-    box([-25, 25, 0.1, BASE - 0.05, -29, 9], 'basalt', { pattern: 'marble', solid: true, floor: true, level: 2 });
+    box([-26, 26, 0.1, BASE - 0.05, -29, 9], 'basalt', { pattern: 'marble', solid: true, floor: true, level: 2 });
     steps([-10, 10, 0.17, BASE - 0.05, 9, 13.4], 'marble');
     const stone = /** @type {const} */ ({ thick: 0.6, color: 'marble', pattern: 'marble' });
     const hall = room([-20, 20, -12, 3], BASE, 13.4, { floor: 'marbleDark', pattern: 'marble', lamp: 6.4, ceiling: 'blue' });
@@ -26,10 +26,10 @@ export const BANK = {
     }
     // --- Outside: walls that lean like those of a fortress, six columns of granite, and a pyramid of gold on the roof ---
     for (const side of [-1, 1]) {
-      taper([side * 21.6 - 2.4, side * 21.6 + 2.4, 0.1, 17.4, 1.4, 6.6], 0.7, 0.7, 'marble', { pattern: 'marble', solid: true, level: 2 });
-      box([side * 21.6 - 2, side * 21.6 + 2, 17.4, 18, 1.8, 6.2], 'gold', { level: 2 });
-      use('falcon', side * 21.6, 18, 4, 1.2);
-      box([side * 21.6 - 1.3, side * 21.6 + 1.3, 3, 13, 5.9, 6.64], 'rose', { pattern: 'glyphs', extra: 1.3, level: 1 });
+      taper([side * 22.6 - 2.4, side * 22.6 + 2.4, 0.1, 17.4, 1.4, 6.6], 0.7, 0.7, 'marble', { pattern: 'marble', solid: true, level: 2 });
+      box([side * 22.6 - 2, side * 22.6 + 2, 17.4, 18, 1.8, 6.2], 'gold', { level: 2 });
+      use('falcon', side * 22.6, 18, 4, 1.2);
+      box([side * 22.6 - 1.3, side * 22.6 + 1.3, 3, 13, 5.7, 6.4], 'rose', { pattern: 'glyphs', extra: 1.3, level: 1 });
       use('jackal', side * 13.2, 0.15, 12, 1.9);
       for (let i = 0; i < 4; i++) { // false doors along the sides
         box([side * 20.6 - 0.16, side * 20.6 + 0.16, 3, 10.4, -23.6 + i * 3.6, -21.4 + i * 3.6], 'rose', { pattern: 'marble', level: 1 });
@@ -64,7 +64,7 @@ export const BANK = {
       for (let i = 0; i < 4; i++) use('rope', side * 9.6 - 3.9 + i * 1.95, BASE, -5.6, 1.3, h);
       use('standingKing', side * 18, BASE, -9.6, 1.1, { ...h });
       use('bench', side * 17.6, BASE, 1.4, 1.1, { ...h, turn: 2 });
-      use('column', side * 4, BASE, -10.9, 1.14, { ...h });
+      use('column', side * 4, BASE, -10.4, 1.14, { ...h });
       // A desk to write at.
       box([side * 9 - 1.4, side * 9 + 1.4, BASE + 0.95, BASE + 1.05, -2, -1], 'wood', { pattern: 'wood', solid: true, ...h });
       box([side * 9 - 1.1, side * 9 + 1.1, BASE, BASE + 0.95, -1.7, -1.3], 'rose', { pattern: 'marble', ...h });

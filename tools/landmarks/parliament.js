@@ -43,7 +43,7 @@ export const PARLIAMENT = {
     box([-1.8, 1.8, BASE + 1.1, BASE + 1.9, -17.8, -17.72], 'gold', { pattern: 'glyphs', extra: 10.8, ...inside });
     box([-0.9, 0.9, BASE + 1.4, BASE + 4.6, -20.6, -20.2], 'red', { pattern: 'cloth', extra: 9, ...inside });
     box([-1, 1, BASE + 4.6, BASE + 4.9, -20.7, -20.1], 'gold', { pattern: 'metal', ...inside });
-    use('wings', 0, 11.4, -22.8, 2.4, inside);
+    use('wings', 0, 11.4, -22.3, 1.6, inside);
     box([-15.9, 15.9, 8, 10, -23, -22.9], 'marble', { pattern: 'glyphs', extra: 11.6, ...inside });
     for (const x of [7.5, 10.5]) use('banner', x, BASE + 1, -22.95, 0.45, { ...inside, mirror: 'x' });
     use('column', 14.6, BASE, -21.4, 1.3, { ...inside, mirror: 'x', rows: [[4, 0, 0, 7.4]] });

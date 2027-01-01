@@ -290,6 +290,18 @@ export const PLACES = [
   { name: 'National Mall, from above', x: 250, z: -330, y: 92, yaw: 0, pitch: -0.3 },
   { name: 'National Mall, between the sphinxes', x: 180, z: -470, y: 23.4, yaw: -1.57, pitch: 0.06 },
   { name: 'Supreme Court', x: 250, z: -505, y: 23.4, yaw: 0, pitch: 0.2 },
+  { name: 'Supreme Court, inside', x: 250, z: -574, y: 26.4, yaw: 0, pitch: 0.06 },
+  { name: 'Parliament of Aegypt', x: 62, z: -470, y: 24, yaw: 1.57, pitch: 0.16 },
+  { name: 'Palace of the Pharaoh', x: 440, z: -470, y: 24, yaw: -1.57, pitch: 0.16 },
+  { name: 'National Museum of Aegypt', x: 250, z: -428, y: 24, yaw: 3.14, pitch: 0.14 },
+  { name: 'National Bank of Aegypt', x: 154, z: -516, y: 23.4, yaw: 0, pitch: 0.16 },
+  { name: 'National Library', x: 346, z: -516, y: 23.4, yaw: 0, pitch: 0.16 },
+  { name: 'Building Row, from above', x: 790, z: 115, y: 48, yaw: 0.25, pitch: -0.35 },
+  { name: 'Building Row: iPear and its neighbours', x: 781, z: 71, y: 20.9, yaw: 0, pitch: 0.05 },
+  { name: 'Building Row: arcade and 11-7', x: 842, z: 72, y: 21, yaw: 0, pitch: 0.05 },
+  { name: 'Building Row: cafe and bakery', x: 724, z: 70, y: 20.9, yaw: 0, pitch: 0.05 },
+  { name: 'Building Row: flats and craftsmen', x: 680, z: 70, y: 21.2, yaw: 0, pitch: 0.06 },
+  { name: 'Building Row: market and courts', x: 546, z: 64, y: 20.9, yaw: 0, pitch: 0.02 },
   { name: '4,000 km away (test)', x: 4e6, z: -4e6, y: 330, yaw: 0, pitch: -0.12 },
 ];
 
