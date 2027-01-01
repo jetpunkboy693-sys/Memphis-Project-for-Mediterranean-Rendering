@@ -21,9 +21,10 @@ import { createRandom } from '../script/shorthands.js';
 import { buildAlley } from '../script/streetThings.js';
 import { createWorldOrigin } from '../script/worldOrigin.js';
 import { buildingDir, packBuildings, readBuildingSources } from '../tools/compileBuildings.js';
+import { buildLandmarkFile, landmarkDir, LANDMARKS, packLandmarks } from '../tools/compileLandmarks.js';
 import { cityDir, packCities, readCitySources } from '../tools/compileCities.js';
 
-const files = { cities: new Uint8Array(await readFile(new URL('cities.bin', cityDir))), buildings: new Uint8Array(await readFile(new URL('buildings.bin', buildingDir))) };
+const files = { cities: new Uint8Array(await readFile(new URL('cities.bin', cityDir))), buildings: new Uint8Array(await readFile(new URL('buildings.bin', buildingDir))), landmarks: new Uint8Array(await readFile(new URL('landmarks.bin', landmarkDir))) };
 const source = openCities(files.cities);
 const catalog = openBuildings(files.buildings);
 const [memphis] = source.findCities(0, 0, 100);

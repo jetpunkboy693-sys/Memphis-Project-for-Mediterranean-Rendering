@@ -34,6 +34,30 @@ export const CUBE_CODE = `void faceCube(vec3 eye, inout vec3 corner, inout vec3 
 }`;
 
 // ============================================================================
+// TAPER
+// A box without a bottom: four sides and a lid. Each side is its own, because of a pyramid you can see all four from above.
+// ============================================================================
+
+/** Corners from -1 to 1, as for the cube. */
+export const TAPER = (() => {
+  /** @type {number[]} */
+  const positions = [];
+  /** @type {number[]} */
+  const normals = [];
+  for (const [axis, way] of [[0, 1], [0, -1], [2, 1], [2, -1], [1, 1]]) {
+    for (const [u, v] of way > 0 ? [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]] : [[1, -1], [-1, -1], [1, 1], [1, 1], [-1, -1], [-1, 1]]) {
+      const corner = [0, 0, 0];
+      corner[axis] = way;
+      corner[(axis + 1) % 3] = u;
+      corner[(axis + 2) % 3] = v;
+      positions.push(...corner);
+      normals.push(...[0, 1, 2].map((i) => (i === axis ? way : 0)));
+    }
+  }
+  return { positions, normals };
+})();
+
+// ============================================================================
 // ROUND SHAPE
 // 8 sides and 4 bands, from the foot to the top, and a lid. How wide it is at each height comes from a profile (PROFILES in blocks.js), which the
 // graphics card looks up. So pots, columns, cushions and lamps are all this one shape.

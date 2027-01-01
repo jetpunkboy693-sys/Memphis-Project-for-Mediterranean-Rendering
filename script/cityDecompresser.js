@@ -4,7 +4,7 @@
 import { createNumberCoder } from './bitPacker.js';
 import { codeList, FIELD } from './terrainDecompresser.js';
 
-export const CITIES_MAGIC = [0x4d, 0x50, 0x43, 0x32]; // "MPC2"
+export const CITIES_MAGIC = [0x4d, 0x50, 0x43, 0x35]; // "MPC5"
 export const CITY_STEP = 0.25; // metres; how exactly lengths and heights are stored
 export const TURNS = 256; // steps in a full turn
 
@@ -13,8 +13,10 @@ export const BLOCK = { empty: 0, procedural: 1, garden: 2, special: 8 };
 
 /** Straight streets with blocks between them. x, z: its middle in the city's own metres. plan: one BLOCK number each, row by row from the north. @typedef {{ x: number, z: number, columns: number, rows: number, plan: number[] }} Grid */
 /** A winding street: the handles of quadratic Bezier curves. Houses stand along it. @typedef {{ handles: { x: number, z: number }[] }} Bend */
-/** x, z: its middle. y: height of its streets. turn: in radians. road, sidewalk: metres wide. trees, shrubs: 16-bit numbers of plants, see PLANTS in config.js.
- * @typedef {{ x: number, z: number, y: number, turn: number, road: number, sidewalk: number, seed: number, trees: number[], shrubs: number[], grids: Grid[], bends: Bend[] }} City */
+/** Plants in a row, at exact places: how many, how far apart, and whether the same stand at -x too. up: height of the soil. @typedef {{ x: number, z: number, up: number, id: number, size: number, count: number, stepX: number, stepZ: number, isPair: boolean }} Tree */
+/** A building from landmarks.bin that stands by itself. number: which one. area: the level, paved ground around it, in its own metres: x0, x1, z0, z1. @typedef {{ number: number, x: number, z: number, turn: number, area: number[], trees: Tree[] }} Site */
+/** isBare: no houses stand along its winding streets. x, z: its middle. y: height of its streets. turn: in radians. road, sidewalk: metres wide. trees, shrubs: 16-bit numbers of plants, see PLANTS in config.js.
+ * @typedef {{ x: number, z: number, y: number, turn: number, road: number, sidewalk: number, seed: number, trees: number[], shrubs: number[], grids: Grid[], bends: Bend[], sites: Site[], isBare: boolean }} City */
 
 /** @param {import('./bitPacker.js').NumberCoder} coder @param {City} [city] @returns {City} */
 export function codeCity(coder, city) {
@@ -45,7 +47,17 @@ export function codeCity(coder, city) {
       return { x: atX, z: atZ };
     }) };
   });
-  return { x, z, y, turn, road, sidewalk, seed, trees, shrubs, grids, bends };
+  const sites = codeList(coder, city?.sites, (site) => {
+    const [number, siteX, siteZ] = [whole(site?.number), length(site?.x), length(site?.z)];
+    return {
+      number, x: siteX, z: siteZ, turn: (whole(Math.round(((site?.turn ?? 0) / (Math.PI * 2)) * TURNS)) / TURNS) * Math.PI * 2, area: Array.from({ length: 4 }, (_, i) => length(site?.area[i])),
+      trees: codeList(coder, site?.trees, (tree) => ({
+        x: length(tree?.x), z: length(tree?.z), up: length(tree?.up), id: codeNumber(tree?.id ?? 0, FIELD.texture), size: codeNumber(Math.round((tree?.size ?? 0) * 20), FIELD.plain, 1) / 20,
+        count: whole(tree?.count), stepX: length(tree?.stepX), stepZ: length(tree?.stepZ), isPair: whole(Number(tree?.isPair ?? false)) === 1,
+      })),
+    };
+  });
+  return { x, z, y, turn, road, sidewalk, seed, trees, shrubs, grids, bends, sites, isBare: whole(Number(city?.isBare ?? false)) === 1 };
 }
 
 /** x, z, radius: a circle around each city, so that only the ones nearby have to be unpacked. @typedef {{ x: number, z: number, radius: number, size: number }} CityPlace */

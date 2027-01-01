@@ -287,6 +287,9 @@ export const PLACES = [
   { name: 'Muqattam cliffs', x: 5900, z: -8500, y: 328, yaw: -0.8, pitch: -0.12 },
   { name: 'Dunes', x: -10750, z: 2300, y: 173, yaw: 0.6, pitch: -0.16 },
   { name: 'Western desert', x: -10650, z: -2250, y: 238, yaw: 0.9, pitch: -0.18 },
+  { name: 'National Mall, from above', x: 250, z: -330, y: 92, yaw: 0, pitch: -0.3 },
+  { name: 'National Mall, between the sphinxes', x: 180, z: -470, y: 23.4, yaw: -1.57, pitch: 0.06 },
+  { name: 'Supreme Court', x: 250, z: -505, y: 23.4, yaw: 0, pitch: 0.2 },
   { name: '4,000 km away (test)', x: 4e6, z: -4e6, y: 330, yaw: 0, pitch: -0.12 },
 ];
 
@@ -315,7 +318,7 @@ export const CITY = {
   // Winding streets: widths and depths of the plots along them, in cells. gap: metres between two plots, which become small alleys with flowers. ground: metres of green beyond the sidewalk.
   winding: { houses: [3, 3, 4], depths: [3, 3, 4], gap: [2.4, 5], ground: 20, step: 2.5 },
   roundabout: { radius: 6, chance: 0.14 }, // radius: of the middle of its road
-  lights: { every: 24, high: 4.6, arm: 1.25, reach: 14, power: 2.7, fade: 0.085, block: 0.125, most: 12, color: [255, 206, 132] }, // streetlights. fade: how quickly their light gets less with distance. block: metres; it is drawn in squares of this size. most: that can shine at the same time, the nearest first
+  lights: { every: 24, high: 4.6, arm: 1.25, reach: 14, power: 2.7, fade: 0.085, block: 0.125, most: 14, color: [255, 206, 132] }, // streetlights. fade: how quickly their light gets less with distance. block: metres; it is drawn in squares of this size. most: that can shine at the same time, the nearest first
   signals: { seconds: 14, yellow: 0.14, back: 1.2 }, // traffic lights: a whole round, the share of it that is yellow, and metres between the next street and where a crossing ends
   // Where people cross, in metres past the end of the crossing: the stripes, and then the line where cars wait. Signals and lights stand at that line.
   crosswalk: { from: 0.5, to: 3.1, stop: 3.7, color: [226, 220, 202], studs: [214, 168, 84] },
@@ -326,10 +329,13 @@ export const CITY = {
   boulevard: { every: 8, high: 3.15 },
   // reach: metres from which a door can be opened. seconds: that it takes. most: doors that can be open at the same time. shutsAt: metres from the player at which it falls shut.
   doors: { reach: 2.1, seconds: 0.45, most: 8, shutsAt: 30 },
+  openFront: [13, 26], // metres to both sides and ahead of the middle of a landmark where no street trees stand
   insideUntil: 20, // furniture is only drawn in houses this near, and only in rooms that show through a window or door
   nearWall: 1.3, // metres from a house at which the camera starts to see things right in front of it (VIEW.close)
   roomsUntil: 30, // houses this near have rooms; up to detailUntil they have windows; further off they are plain shapes
   detailUntil: 120,
+  doorway: 0.7, // metres around the rooms of a landmark where somebody still counts as being inside, such as in a doorway
+  acrossSquare: 260, // and this far from inside a landmark, which has high windows
   adjacent: 38, // metres: while somebody is indoors, houses further away than this are not drawn
   asphalt: [78, 75, 76], sandstone: [232, 200, 140], kerbColor: [206, 142, 78], lineColor: [222, 190, 112], planterColor: [222, 150, 76], soil: [122, 92, 62], iron: [52, 60, 62], bins: [[62, 104, 92], [70, 92, 128], [126, 86, 58], [96, 100, 104]], cardboard: [[190, 150, 102], [172, 132, 86], [204, 168, 122]], flags: [[196, 62, 52], [58, 98, 160], [226, 176, 74], [88, 138, 92], [232, 222, 200]],
   garden: { path: 2.2, edge: 1.6, treeSize: 1 },
@@ -363,6 +369,9 @@ export const YARD = {
   repainted: 0.45, // share of the houses whose owners chose one of these for their door and shutters
   paints: [[74, 112, 150], [86, 134, 118], [150, 70, 54], [178, 132, 62], [112, 88, 126], [98, 120, 76]],
 };
+
+// Stone of the special buildings. Colours are 0-255. marble: polished limestone, as on the Parliament. The pyramids have the stone they were built with.
+export const STONE = { marble: [240, 230, 208], shine: [176, 208, 232] };
 
 // What is inside: colours, lamps and shadows. Which furniture a room gets is in rooms.js, and how each piece is made in furniture.js.
 export const INTERIOR = {
@@ -461,7 +470,10 @@ export const PLAYER_VIEW = {
 };
 
 // The line of text for what the player can do. top: pixels from the top of the 240. opacity: a little see-through.
-export const PROMPT = { top: 176, opacity: 0.72, door: 'Press [E] to interact' };
+export const PROMPT = { top: 176, opacity: 0.72, door: 'Press [E] to interact', locked: 'Locked', game: 'Press [E] to play', read: 'Press [E] to read' };
+
+// The picture tubes of arcade machines. zoom, bend: how the glass bends the picture. afterglow: share of an old picture that is left in the next one. lines: brightness of every third row. noise: 0-255.
+export const ARCADE = { zoom: 1.06, bend: 0.12, afterglow: 0.8, lines: 0.42, noise: 46, reach: 1.5 };
 
 // The sun: the same cube as the rocks, but huge, far away and glowing. It stands where LIGHT.sun says.
 // radius: degrees, bigger than the real one. sides: brightness of its three sides. spin: turns per second. Colours are 0-255.
@@ -477,7 +489,8 @@ export const SHADOWS = {
   block: 0.0625, // they are drawn in squares of this size
   light: [0.58, 0.64, 0.74], // what is left of red, green and blue in a shadow: a bit cooler, because the blue sky still shines there
   buildings: 24, // groups of boxes that can cast one at the same time, the nearest first: a house, or something on a street
-  boxes: 192, // that they are all made of: parts of houses, washing, awnings, lights, posts
+  landmark: 44, // columns, statues and so on of one landmark that cast a shadow at the same time, the nearest first
+  boxes: 256, // that they are all made of: parts of houses, washing, awnings, lights, posts
 };
 
 // Flowing water. Ripples drift along the river, in a few pictures per second.
@@ -513,6 +526,8 @@ export const WATERLINE = {
 // from, full: speed at which they start, and are at their most. every: metres between two bursts of `count` bits. ahead: how far in front of the player they start, so that they can be seen.
 // up, out: speed. carried: share of the player's speed they take along. fall: gravity. drag: how quickly the air stops them. grow: how much bigger they get. sinks: gone once back in the water.
 const bits = { spread: 0.25, sinks: false };
+/** Falling into water: metres per second from where it splashes, and how many bits fly for each of them. */
+export const PLUNGE = { from: 1.2, each: 13, most: 90 };
 export const PARTICLES = {
   most: 420, // at the same time
   splash: { ...bits, from: 0.4, full: 3, every: 0.42, count: 16, ahead: 0.35, size: [0.018, 0.05], up: [1.2, 3.1], out: 1.1, carried: 0.55, fall: 9.8, drag: 0, grow: 0, seconds: [0.5, 0.8], colors: [[186, 214, 224], [130, 172, 190], [224, 236, 238]], sinks: true },

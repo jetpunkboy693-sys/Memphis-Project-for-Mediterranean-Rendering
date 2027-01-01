@@ -1,5 +1,5 @@
 {
-  "note": "Cities. x, z: the middle, in world metres. turn: degrees. road, sidewalk: metres wide. trees, shrubs: what grows in planters, gardens and between houses. grids: parts with straight streets, each with the middle at x, z in the city's own metres, and a plan with one letter per block, north up. '.' is empty, '*' is PROCEDURAL: houses that follow from the seed, 'g' is a public garden, and the letters under specials are SPECIAL blocks with a building from buildings.bin in them. Winding streets are drawn in streets.svg, in the layer with the city's name. Without a height, the city lies at the height of the land.",
+  "note": "Cities. x, z: the middle, in world metres. turn: degrees. road, sidewalk: metres wide. trees, shrubs: what grows in planters, gardens and between houses. grids: parts with straight streets, each with the middle at x, z in the city's own metres, and a plan with one letter per block, north up. '.' is empty, '*' is PROCEDURAL: houses that follow from the seed, 'g' is a public garden, and the letters under specials are SPECIAL blocks with a building from buildings.bin in them. Winding streets are drawn in streets.svg, in the layer with the city's name. Without a height, the city lies at the height of the land. streets: more streets, as lists of x and z. isBare: no houses stand along them. sites: buildings from landmarks.bin, each with its middle and its turn in degrees; it looks south before that. row: such buildings side by side, from x, z at the left end of their fronts.",
   "cities": [
     {
       "name": "Memphis", "x": 0, "z": 0, "turn": 8, "seed": 4, "road": 7, "sidewalk": 3.5,
@@ -13,6 +13,20 @@
           "*g***",
           "..***"
         ] }
+      ]
+    },
+    {
+      "name": "National Mall", "x": 250, "z": -470, "seed": 12, "road": 9, "sidewalk": 4, "isBare": true,
+      "trees": ["date palm", "sycamore fig"], "shrubs": ["henna", "bush"],
+      "streets": [
+        [[-212, -52], [-106, -52], [0, -52], [106, -52], [212, -52]],
+        [[-212, 52], [-106, 52], [0, 52], [106, 52], [212, 52]],
+        [[-212, -52], [-212, 0], [-212, 52]],
+        [[212, -52], [212, 0], [212, 52]]
+      ],
+      "sites": [
+        { "landmark": "National Mall" },
+        { "landmark": "Supreme Court of Aegypt", "x": 0, "z": -93 }
       ]
     }
   ]
