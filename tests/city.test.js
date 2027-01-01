@@ -15,7 +15,7 @@ import { PLANT_NUMBERS } from '../script/flora.js';
 import { levelOf } from '../script/housePlan.js';
 import { createPlayerPhysics } from '../script/playerPhysics.js';
 import { buildChunkShape, loadTerrain, readTileGround, TILE_SIZE } from '../script/proceduralGenerator.js';
-import { bendLine, PAVING, PAVING_NUMBERS, paveStreets, spotOnEdge } from '../script/roads.js';
+import { bendLine, clearEnds, PAVING, PAVING_NUMBERS, paveStreets, spotOnEdge } from '../script/roads.js';
 import { furnishRooms } from '../script/rooms.js';
 import { createRandom } from '../script/shorthands.js';
 import { buildAlley } from '../script/streetThings.js';
@@ -99,7 +99,7 @@ test('both files are up to date with their sources, and tiny', async () => {
 
 /** Many houses on plots of all sizes. */
 const samples = Array.from({ length: 480 }, (_, i) => {
-  const lot = { x: 0, z: 0, turn: 0, width: CITY.cell * [3, 4, 5][i % 3], depth: CITY.cell * (i % 2 ? 4 : 3), cells: [3, 4], special: -1, seed: i * 7919 + 3 };
+  const lot = { x: 0, z: 0, turn: 0, width: CITY.cell * [3, 4, 5][i % 3], depth: CITY.cell * (i % 2 ? 4 : 3), cells: [3, 4], special: -1, reach: 0, seed: i * 7919 + 3 };
   return { lot, house: buildHouse(lot, catalog.kinds[i % catalog.kinds.length]) };
 });
 
@@ -302,7 +302,7 @@ test('street triangles look up, kerbs look at the street, and nothing is paved t
     const kind = numbers[i + 3];
     if (kind === PAVING.kerb) continue;
     assert.ok(up > -1e-3, 'a street that can only be seen from below');
-    if (kind === PAVING.asphalt) asphalt += up / 2;
+    if (kind === PAVING.asphalt) asphalt += up / 2; // parking bays are extra
   }
   // The area of all asphalt is what somebody would measure on a map.
   let [hits, tries] = [0, 0];
@@ -339,6 +339,49 @@ test('planters, lights and signals stand where they belong', () => {
   const alleys = layout.alleys.filter(({ isPretty }) => !isPretty);
   assert.ok(alleys.length > 10 && layout.alleys.length > alleys.length + 20);
   assert.ok(Math.abs(spotOnEdge(network.edges[0], 0).x - network.edges[0].from.x) < 1e-6);
+});
+
+test('every crossing with lights or an island has crosswalks, and parking bays only take free kerb', () => {
+  const half = memphis.road / 2;
+  const { crosswalk, parking, planter } = CITY;
+  let crossings = 0;
+  for (const edge of network.edges) {
+    if (edge.island || edge.length < 60) continue;
+    for (const [node, clear] of [[edge.from, clearEnds(edge)[0]], [edge.to, clearEnds(edge)[1]]]) {
+      if (/** @type {import('../script/roads.js').Node} */ (node).arms.length < 3) continue;
+      crossings++;
+      // Both ends of the stripes lie on a sidewalk, and nothing stands there.
+      for (const side of [-1, 1]) {
+        const along = /** @type {number} */ (clear) + (crosswalk.from + crosswalk.to) / 2;
+        const spot = spotOnEdge(edge, node === edge.from ? along : edge.length - along, side * (half + 1));
+        assert.equal(layout.groundAt(spot.x, spot.z), CITY.kerb);
+        for (const other of [...layout.lights, ...layout.signals, ...layout.planters, ...layout.bays]) assert.ok(Math.hypot(other.x - spot.x, other.z - spot.z) > 1.4, 'something stands in the way at a crosswalk');
+      }
+    }
+  }
+  assert.ok(crossings > 40, `${crossings} crosswalks`);
+  assert.ok(layout.bays.length > 60, `${layout.bays.length} parking bays`);
+  for (const bay of layout.bays) {
+    assert.ok(Math.abs(bay.width / parking.long - Math.round(bay.width / parking.long)) < 1e-6);
+    const isIn = (/** @type {{ x: number, z: number }} */ spot, /** @type {number} */ room) => {
+      const own = placeFrom(bay, spot.x, spot.z);
+      return Math.abs(own.x) < bay.width / 2 + room && Math.abs(own.z) < bay.depth / 2 + 0.6;
+    };
+    assert.ok(!layout.lights.some((light) => isIn(light, 0.2)) && !layout.signals.some((signal) => isIn(signal, 0.2)), 'a pole in a parking bay');
+    assert.ok(!layout.planters.some((own) => isIn(own, planter.long / 2)), 'a planter in a parking bay');
+    assert.ok(!layout.alleys.some((alley) => isIn(placeAt(alley, 0, alley.depth / 2 + alley.reach + 1), 0)), 'parking in front of an alley');
+    assert.equal(layout.groundAt(bay.x, bay.z), 0);
+    assert.ok(layout.bays.every((other) => other === bay || !collide(bay, other, 0)));
+  }
+});
+
+test('plots in a bend reach the sidewalk over their whole width', () => {
+  const between = memphis.road / 2 + memphis.sidewalk;
+  assert.ok(layout.lots.some(({ reach }) => reach > 0.3));
+  for (const lot of layout.lots) for (const x of [-0.5, 0, 0.5]) {
+    const front = placeAt(lot, x * lot.width, lot.depth / 2 + lot.reach + 0.2);
+    assert.ok(network.findRoad(front.x, front.z).away < between, 'a gap between a house and the sidewalk');
+  }
 });
 
 test('the land is level under the city, and everything is planted once', async () => {

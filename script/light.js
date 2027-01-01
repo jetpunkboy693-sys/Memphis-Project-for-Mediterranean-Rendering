@@ -110,8 +110,9 @@ export const lampUniforms = {
 };
 /** @param {number} wide @param {number} high */
 const numberPicture = (wide, high) => new THREE.DataTexture(new Float32Array(wide * high * 4), wide, high, THREE.RGBAFormat, THREE.FloatType);
-/** Furniture that throws shadows: one row for every lamp, and two places for every thing: its lowest and its highest corner. */
-const roomThings = numberPicture(INTERIOR.shadow.most * 2, INTERIOR.light.most);
+/** Furniture that throws shadows: one row for every lamp, and two places for every thing: its lowest and its highest corner.
+ * After them come the openings of the room that light can pass: 1 = an open hole, 2 = a window with bars. */
+const roomThings = numberPicture((INTERIOR.shadow.most + INTERIOR.shadow.holes) * 2, INTERIOR.light.most);
 /** Buildings and street things. The first row has 3 places for each group: its frame, its outline seen from above, and its height with the boxes that are its own. The second row has 2 places for each box. */
 const shadowBoxes = numberPicture(Math.max(SHADOWS.buildings * 3, SHADOWS.boxes * 2), 2);
 /** All materials share these. Nothing is ever drawn into a shadow picture: every shadow is worked out from these few numbers. */
@@ -223,7 +224,8 @@ export function setShadowPlants(plants) {
 }
 
 /** Where something stands, in local metres. @typedef {{ x: number, z: number, turn: number }} Frame */
-/** Things that cast shadows together. boxes: lowest and highest x, y and z of each, in its own metres and above the streets. @typedef {{ frame: Frame, boxes: number[][] }} ShadowGroup */
+/** A hole that light can pass, in the own metres of its house. @typedef {{ box: import('./culling.js').Box, isPane: boolean }} Hole */
+/** Things that cast shadows together. boxes: lowest and highest x, y and z of each, in its own metres and above the streets. bodies: how many of them, from the first, are the walls of a house. @typedef {{ frame: Frame, boxes: number[][], bodies?: number }} ShadowGroup */
 
 /** Buildings and things on the streets of one city. @param {number} height of its streets @param {ShadowGroup[]} groups nearest first */
 export function setShadowBuildings(height, groups) {
@@ -231,26 +233,27 @@ export function setShadowBuildings(height, groups) {
   const row = shadowBoxes.image.width * 4;
   lampUniforms.townHeight.value = height;
   let [count, used] = [0, 0];
-  for (const { frame, boxes } of groups) {
+  for (const { frame, boxes, bodies = 0 } of groups) {
     if (count === SHADOWS.buildings || used + boxes.length > SHADOWS.boxes) break;
     const edge = (/** @type {number} */ i, /** @type {(...values: number[]) => number} */ choose) => choose(...boxes.map((box) => box[i]));
-    numbers.set([frame.x, frame.z, Math.cos(frame.turn), Math.sin(frame.turn), edge(0, Math.min), edge(4, Math.min), edge(1, Math.max), edge(5, Math.max), edge(3, Math.max), used, boxes.length, 0], count++ * 12);
+    numbers.set([frame.x, frame.z, Math.cos(frame.turn), Math.sin(frame.turn), edge(0, Math.min), edge(4, Math.min), edge(1, Math.max), edge(5, Math.max), edge(3, Math.max), used, boxes.length, bodies], count++ * 12);
     for (const [x0, x1, y0, y1, z0, z1] of boxes) numbers.set([x0, y0, z0, 0, x1, y1, z1, 0], row + used++ * 8);
   }
   casterUniforms.groupCount.value = count;
   shadowBoxes.needsUpdate = true;
 }
 
-/** Lamps in rooms. @param {{ frame: Frame, lamp: import('./buildings.js').Lamp }[]} lamps nearest first */
+/** Lamps in rooms. @param {{ frame: Frame, lamp: import('./buildings.js').Lamp, holes: Hole[] }[]} lamps nearest first */
 export function setLamps(lamps) {
   const count = Math.min(lamps.length, INTERIOR.light.most);
   lampUniforms.lampCount.value = count;
   if (!count) return;
   const things = /** @type {Float32Array} */ (roomThings.image.data);
-  const row = INTERIOR.shadow.most * 8;
-  lamps.slice(0, count).forEach(({ frame, lamp: { x, y, z, floor, room, casters } }, i) => {
+  const row = (INTERIOR.shadow.most + INTERIOR.shadow.holes) * 8;
+  lamps.slice(0, count).forEach(({ frame, lamp: { x, y, z, floor, room, casters }, holes }, i) => {
     things.fill(0, i * row, (i + 1) * row);
     for (let n = 0; n < casters.length / 6; n++) things.set([...casters.subarray(n * 6, n * 6 + 3), 1, ...casters.subarray(n * 6 + 3, n * 6 + 6), 0], i * row + n * 8);
+    holes.slice(0, INTERIOR.shadow.holes).forEach(({ box, isPane }, n) => things.set([box.x0, box.y0, box.z0, isPane ? 2 : 1, box.x1, box.y1, box.z1, 0], i * row + (INTERIOR.shadow.most + n) * 8));
     lampUniforms.lampSpots.value[i].set(x, y, z, floor);
     lampUniforms.lampRooms.value[i].set(room.x0, room.z0, room.x1, room.z1);
     lampUniforms.lampFrames.value[i].set(frame.x, frame.z, Math.cos(frame.turn), Math.sin(frame.turn));
@@ -258,10 +261,10 @@ export function setLamps(lamps) {
   roomThings.needsUpdate = true;
 }
 
-/** Streetlights. @param {{ x: number, y: number, z: number }[]} spots nearest first, local */
+/** Streetlights. @param {{ x: number, y: number, z: number, turn: number }[]} spots nearest first, local. Their arms point along their turn */
 export function setStreetLamps(spots) {
   lampUniforms.streetCount.value = Math.min(spots.length, CITY.lights.most);
-  spots.slice(0, CITY.lights.most).forEach(({ x, y, z }, i) => lampUniforms.streetLamps.value[i].set(x, y, z, 0));
+  spots.slice(0, CITY.lights.most).forEach(({ x, y, z, turn }, i) => lampUniforms.streetLamps.value[i].set(x, y, z, turn));
 }
 
 /** hitCaster: the kind of simple shape a ray hits, or -1. shadowAt: how much light is left at a spot. */
@@ -307,7 +310,7 @@ int hitCaster(vec3 spot, vec3 ray, int first, int last) {
 }
 vec4 readShape(int number) { return texelFetch(plantShapes, ivec2(number % ${ROW}, number / ${ROW}), 0); }
 // Does a ray hit one of a plant's triangles? Both are in the plant's own metres. Between its leaves the ray goes on.
-bool hitPlant(vec3 spot, vec3 ray, int first, int count) {
+bool hitPlant(vec3 spot, vec3 ray, float limit, int first, int count) {
   float raySq = dot(ray, ray);
   for (int bunch = first; bunch < first + count; bunch++) {
     vec4 ball = readShape(bunch * 2);
@@ -329,7 +332,8 @@ bool hitPlant(vec3 spot, vec3 ray, int first, int count) {
       if (u < 0.0 || u > 1.0) continue;
       vec3 up = cross(off, sideB);
       float v = dot(ray, up) / turned;
-      if (v < 0.0 || u + v > 1.0 || dot(sideC, up) / turned < 0.0) continue;
+      float far = dot(sideC, up) / turned;
+      if (v < 0.0 || u + v > 1.0 || far < 0.0 || far > limit) continue;
       if (a.w < 2.0) return true; // wood, flowers and pads are solid
       vec4 skin = readShape(i + 3);
       vec3 share = vec3(1.0 - u - v, u, v);
@@ -340,10 +344,59 @@ bool hitPlant(vec3 spot, vec3 ray, int first, int count) {
   }
   return false;
 }
-float shadowAt(vec3 spot) {
-  if (distance(spot, cameraPosition) > ${glsl(SHADOWS.reach)}) return 1.0;
+// Is a building or a thing on a street in the way? The ray ends after limit times its length. Each group is first asked as a whole, then box by box.
+bool hitBuildings(vec3 spot, vec3 ray, float limit) {
+  for (int i = 0; i < groupCount; i++) {
+    vec4 frame = texelFetch(shadowBoxes, ivec2(i * 3, 0), 0);
+    vec4 outline = texelFetch(shadowBoxes, ivec2(i * 3 + 1, 0), 0);
+    vec2 off = spot.xz - frame.xy;
+    vec3 from = vec3(frame.z * off.x - frame.w * off.y, spot.y - townHeight, frame.w * off.x + frame.z * off.y);
+    vec3 inverse = 1.0 / (vec3(frame.z * ray.x - frame.w * ray.z, ray.y, frame.w * ray.x + frame.z * ray.z) + vec3(0.00001));
+    vec2 a = (outline.xy - from.xz) * inverse.xz;
+    vec2 b = (outline.zw - from.xz) * inverse.xz;
+    vec2 enter = min(a, b);
+    vec2 leave = max(a, b);
+    float start = max(max(enter.x, enter.y), 0.0);
+    if (start >= min(min(leave.x, leave.y), limit)) continue;
+    vec4 list = texelFetch(shadowBoxes, ivec2(i * 3 + 2, 0), 0);
+    if (ray.y > 0.0 && start >= (list.x - from.y) * inverse.y) continue;
+    int last = int(list.y + list.z);
+    for (int n = int(list.y); n < last; n++) {
+      vec3 low = (texelFetch(shadowBoxes, ivec2(n * 2, 1), 0).xyz - from) * inverse;
+      vec3 high = (texelFetch(shadowBoxes, ivec2(n * 2 + 1, 1), 0).xyz - from) * inverse;
+      vec3 near3 = min(low, high);
+      vec3 far3 = max(low, high);
+      if (max(max(near3.x, near3.y), max(near3.z, 0.0)) < min(min(far3.x, far3.y), min(far3.z, limit))) return true;
+    }
+  }
+  return false;
+}
+// Is a plant in the way? Seen from above, its shadow lies in a strip along the ray. Outside it, its triangles are never touched.
+bool hitPlants(vec3 spot, vec3 ray, float limit) {
+  float flatRay = max(length(ray.xz), 0.0001);
+  vec2 ahead2 = ray.xz / flatRay;
+  for (int i = 0; i < plantCount; i++) {
+    vec4 plant = texelFetch(plantSpots, ivec2(i * 2, 0), 0);
+    vec2 off = plant.xz - spot.xz;
+    vec4 build = texelFetch(plantSpots, ivec2(i * 2 + 1, 0), 0);
+    float radius = floor(build.w / 1024.0) / 8.0;
+    if (abs(off.x * ahead2.y - off.y * ahead2.x) > radius) continue;
+    float ahead = dot(off, ahead2);
+    float height = mod(build.w, 1024.0) / 8.0 + plant.y - spot.y;
+    if (ahead < -radius || ahead > radius + min(limit * flatRay, max(0.0, height) * flatRay / max(ray.y, 0.001))) continue;
+    float c = cos(plant.w);
+    float s = sin(plant.w);
+    mat3 turn = mat3(c, 0.0, -s, 0.0, 1.0, 0.0, s, 0.0, c);
+    vec3 size = build.xyx;
+    if (hitPlant(((spot - plant.xyz) * turn) / size, (ray * turn) / size, limit, int(build.z / 1024.0), int(mod(build.z, 1024.0)))) return true;
+  }
+  return false;
+}
+// Shadows are not simply darker: the blue sky still lights them, so they are a bit cooler than what lies in the sun.
+vec3 shadowAt(vec3 spot) {
+  if (shadowPower < 0.01 || distance(spot, cameraPosition) > ${glsl(SHADOWS.reach)}) return vec3(1.0);
   spot.xz = (floor(spot.xz / ${glsl(SHADOWS.block)}) + 0.5) * ${glsl(SHADOWS.block)};
-  float dark = mix(1.0, ${glsl(SHADOWS.light)}, shadowPower);
+  vec3 dark = mix(vec3(1.0), ${vec3(SHADOWS.light)}, shadowPower);
   int first = 0;
   for (int group = 0; group < ${SHADOWS.groups}; group++) {
     int last = casterEnds[group];
@@ -351,51 +404,9 @@ float shadowAt(vec3 spot) {
     if (last > first && all(greaterThan(spot.xz, area.xy)) && all(lessThan(spot.xz, area.zw)) && hitCaster(spot, SUN, first, last) >= 0) return dark;
     first = last;
   }
-  // Buildings and street things: does the ray pass through the outline of a group? Then each of its boxes is asked.
-  for (int i = 0; i < groupCount; i++) {
-    vec4 frame = texelFetch(shadowBoxes, ivec2(i * 3, 0), 0);
-    vec4 outline = texelFetch(shadowBoxes, ivec2(i * 3 + 1, 0), 0);
-    vec2 off = spot.xz - frame.xy;
-    vec3 from = vec3(frame.z * off.x - frame.w * off.y, spot.y - townHeight, frame.w * off.x + frame.z * off.y);
-    vec3 inverse = 1.0 / (vec3(frame.z * SUN.x - frame.w * SUN.z, SUN.y, frame.w * SUN.x + frame.z * SUN.z) + vec3(0.00001));
-    vec2 a = (outline.xy - from.xz) * inverse.xz;
-    vec2 b = (outline.zw - from.xz) * inverse.xz;
-    vec2 enter = min(a, b);
-    vec2 leave = max(a, b);
-    float first3 = max(max(enter.x, enter.y), 0.0);
-    float last3 = min(leave.x, leave.y);
-    if (first3 >= last3) continue;
-    vec4 list = texelFetch(shadowBoxes, ivec2(i * 3 + 2, 0), 0);
-    if (first3 >= (list.x - from.y) * inverse.y) continue;
-    int last = int(list.y + list.z);
-    for (int n = int(list.y); n < last; n++) {
-      vec3 low = (texelFetch(shadowBoxes, ivec2(n * 2, 1), 0).xyz - from) * inverse;
-      vec3 high = (texelFetch(shadowBoxes, ivec2(n * 2 + 1, 1), 0).xyz - from) * inverse;
-      vec3 in3 = min(low, high);
-      vec3 out3 = max(low, high);
-      if (max(max(in3.x, in3.y), max(in3.z, 0.0)) < min(min(out3.x, out3.y), out3.z)) return dark;
-    }
-  }
-  // Seen from above, a plant's shadow lies in a strip that points away from the sun. Outside it, its triangles are never touched.
-  float flatSun = length(SUN.xz);
-  vec2 toSun = SUN.xz / flatSun;
-  for (int i = 0; i < plantCount; i++) {
-    vec4 plant = texelFetch(plantSpots, ivec2(i * 2, 0), 0);
-    vec2 off = plant.xz - spot.xz;
-    vec4 build = texelFetch(plantSpots, ivec2(i * 2 + 1, 0), 0);
-    float radius = floor(build.w / 1024.0) / 8.0;
-    if (abs(off.x * toSun.y - off.y * toSun.x) > radius) continue;
-    float ahead = dot(off, toSun);
-    float height = mod(build.w, 1024.0) / 8.0 + plant.y - spot.y;
-    if (ahead < -radius || ahead > radius + max(0.0, height) * flatSun / SUN.y) continue;
-    float c = cos(plant.w);
-    float s = sin(plant.w);
-    mat3 turn = mat3(c, 0.0, -s, 0.0, 1.0, 0.0, s, 0.0, c);
-    vec3 size = build.xyx;
-    if (hitPlant(((spot - plant.xyz) * turn) / size, (SUN * turn) / size, int(build.z / 1024.0), int(mod(build.z, 1024.0)))) return dark;
-  }
-  return 1.0;
-}`;
+  return hitBuildings(spot, SUN, 100000.0) || hitPlants(spot, SUN, 100000.0) ? dark : vec3(1.0);
+}
+#define HAS_RAYS`;
 
 /** lampAt: the light of lamps and streetlights at a spot, both in local metres. side: where the surface looks. findLamp: the lamp of the room that a spot lies in, or -1. Walls keep its light inside.
  * toFrame, turnTo: from local metres to the own ones of a lamp's house. Needs townHeight. */
@@ -423,33 +434,59 @@ vec3 lampLight(int lamp, vec3 place, vec3 side) {
   float facing = 0.4 + 0.6 * max(0.0, dot(side, normalize(way)));
   return ${vec3(toLinear(INTERIOR.lamp))} * lampPower * ${glsl(INTERIOR.light.power)} * facing / (1.0 + dot(way, way) * ${glsl(INTERIOR.light.fade)});
 }
+// Light is drawn in squares that lie on the surface.
+vec3 snapTo(vec3 spot, vec3 side, float size) {
+  if (abs(side.y) > 0.7) return vec3((floor(spot.x / size) + 0.5) * size, spot.y, (floor(spot.z / size) + 0.5) * size);
+  vec3 along = normalize(vec3(-side.z, 0.0, side.x) + vec3(0.00001, 0.0, 0.0));
+  float at = dot(spot, along);
+  vec3 moved = spot + along * ((floor(at / size) + 0.5) * size - at);
+  moved.y = (floor(spot.y / size) + 0.5) * size;
+  return moved;
+}
+// Streetlights. side: where the surface looks; zero for leaves, which are lit from everywhere. With HAS_RAYS, a ray goes to each lamp: houses, plants and people stop it.
 vec3 streetLight(vec3 spot, vec3 side) {
   if (lampPower < 0.01) return vec3(0.0);
+  bool isLeaf = dot(side, side) < 0.5;
+  if (!isLeaf) spot = snapTo(spot, side, ${glsl(CITY.lights.block)}) + side * 0.03;
   float sum = 0.0;
   for (int i = 0; i < streetCount; i++) {
-    vec3 way = streetLamps[i].xyz - spot;
+    vec4 lamp = streetLamps[i];
+    vec2 off = spot.xz - lamp.xz;
+    if (dot(off, off) > ${glsl(CITY.lights.reach ** 2)}) continue;
+    // The head on the nearer arm shines here.
+    vec2 arm = vec2(sin(lamp.w), cos(lamp.w)) * (dot(off, vec2(sin(lamp.w), cos(lamp.w))) > 0.0 ? ${glsl(CITY.lights.arm)} : ${glsl(-CITY.lights.arm)});
+    vec3 way = lamp.xyz + vec3(arm.x, 0.0, arm.y) - spot;
     float away = length(way);
-    if (away > ${glsl(CITY.lights.reach)}) continue;
-    // In a few clear steps, like the haze.
-    float fade = floor((1.0 - away / ${glsl(CITY.lights.reach)}) * 6.0 + 0.5) / 6.0;
-    sum += fade * (0.35 + 0.65 * max(0.0, dot(side, way / away)));
+    // Less with the square of the distance, as real light, and nothing above the lampshade.
+    float fade = (1.0 - smoothstep(0.55, 1.0, away / ${glsl(CITY.lights.reach)})) / (1.0 + away * away * ${glsl(CITY.lights.fade)}) * smoothstep(-0.12, 0.25, way.y / away);
+    float facing = isLeaf ? 0.55 : max(0.0, dot(side, way / away));
+    float light = fade * facing;
+    if (light < 0.03) { // too weak to see its shadow: no ray
+      sum += light * 0.5;
+      continue;
+    }
+#ifdef HAS_RAYS
+    if (hitBuildings(spot, way, 0.97) || (casterEnds[0] > 0 && hitCaster(spot, way / away, 0, casterEnds[0]) >= 0) || hitPlants(spot, way, 0.97)) light = 0.0;
+#endif
+    sum += light + fade * 0.05; // a little is thrown back by the walls around
   }
-  return ${vec3(toLinear(CITY.lights.color))} * lampPower * ${glsl(CITY.lights.power)} * min(sum, 1.2);
+  return ${vec3(toLinear(CITY.lights.color))} * lampPower * ${glsl(CITY.lights.power)} * floor(sum * 28.0 + 0.5) / 28.0;
 }
 vec3 lampAt(vec3 spot, vec3 side) {
   int lamp = findLamp(spot);
   return lamp < 0 ? streetLight(spot, side) : lampLight(lamp, toFrame(lampFrames[lamp], spot), turnTo(lampFrames[lamp], side));
 }`;
 
-/** isShaded: does furniture or a person stand between a spot in a room and its lamp? A ray goes there and back, as for shadows outside. Needs LAMP_CODE and RAY_CODE.
- * place, side: in the own metres of the lamp's house. */
+/** Rays in and around rooms. All places and directions are in the own metres of the lamp's house. Needs LAMP_CODE and RAY_CODE.
+ * isShaded: does furniture or a person stand between a spot and the lamp of its room? sunInside: how much sun falls on a spot through windows, open doors and stairwells, 0-1.
+ * skyInside: how much daylight the openings of a room give there, 1 = about the usual. windowLight: lamplight that falls out of rooms, for spots outside, in local metres. */
 export const ROOM_SHADOW_CODE = `uniform highp sampler2D roomThings;
-bool isShaded(int lamp, vec3 place, vec3 side) {
-  // In small squares along the surface, and a little off it.
+// In small squares along the surface, and a little off it.
+vec3 snapInside(vec3 place, vec3 side) {
   vec3 blocky = (floor(place / ${glsl(INTERIOR.shadow.block)}) + 0.5) * ${glsl(INTERIOR.shadow.block)};
-  vec3 from = mix(blocky, place, step(0.5, abs(side))) + side * 0.02;
-  vec3 way = lampSpots[lamp].xyz - from;
-  if (dot(way, side) <= 0.0) return false; // turned away from it: dark enough already
+  return mix(blocky, place, step(0.5, abs(side))) + side * 0.02;
+}
+bool hitThings(int lamp, vec3 from, vec3 way, float limit) {
   vec3 inverse = 1.0 / (way + vec3(0.00001));
   for (int i = 0; i < ${INTERIOR.shadow.most}; i++) {
     vec4 low = texelFetch(roomThings, ivec2(i * 2, lamp), 0);
@@ -458,13 +495,106 @@ bool isShaded(int lamp, vec3 place, vec3 side) {
     vec3 b = (texelFetch(roomThings, ivec2(i * 2 + 1, lamp), 0).xyz - from) * inverse;
     vec3 enter = min(a, b);
     vec3 leave = max(a, b);
-    if (max(max(enter.x, enter.y), max(enter.z, 0.0)) < min(min(leave.x, leave.y), min(leave.z, 0.98))) return true;
+    if (max(max(enter.x, enter.y), max(enter.z, 0.0)) < min(min(leave.x, leave.y), min(leave.z, limit))) return true;
   }
+  return false;
+}
+vec3 leaveFrame(int lamp, vec3 way) { return turnTo(vec4(0.0, 0.0, lampFrames[lamp].z, -lampFrames[lamp].w), way); }
+vec3 leaveHouse(int lamp, vec3 place) { return leaveFrame(lamp, place) + vec3(lampFrames[lamp].x, townHeight, lampFrames[lamp].y); }
+bool isShaded(int lamp, vec3 place, vec3 side) {
+  vec3 from = snapInside(place, side);
+  vec3 way = lampSpots[lamp].xyz - from;
+  if (dot(way, side) <= 0.0) return false; // turned away from it: dark enough already
+  if (hitThings(lamp, from, way, 0.98)) return true;
   // People: the same limbs as in the sun.
-  if (casterEnds[0] == 0) return false;
-  vec4 back = vec4(0.0, 0.0, lampFrames[lamp].z, -lampFrames[lamp].w);
-  vec3 spot = turnTo(back, from) + vec3(lampFrames[lamp].x, townHeight, lampFrames[lamp].y);
-  return hitCaster(spot, normalize(turnTo(back, way)), 0, casterEnds[0]) >= 0;
+  return casterEnds[0] > 0 && hitCaster(leaveHouse(lamp, from), normalize(leaveFrame(lamp, way)), 0, casterEnds[0]) >= 0;
+}
+// Does a ray pass through a hole in a wall? Gives back how far it has come behind it, or -1. isPane: its bars stop light too.
+float passHole(vec3 low, vec3 high, bool isPane, vec3 from, vec3 ray) {
+  vec3 size = high - low;
+  int thin = size.x < size.y ? (size.x < size.z ? 0 : 2) : (size.y < size.z ? 1 : 2);
+  if (abs(ray[thin]) < 0.00001) return -1.0;
+  float near = (low[thin] - from[thin]) / ray[thin];
+  float far = (high[thin] - from[thin]) / ray[thin];
+  if (min(near, far) < 0.0) return -1.0;
+  vec3 a = from + ray * near;
+  vec3 b = from + ray * far;
+  a[thin] = b[thin] = (low[thin] + high[thin]) * 0.5;
+  if (any(lessThan(min(a, b), low)) || any(greaterThan(max(a, b), high))) return -1.0;
+  vec3 share = ((a + b) * 0.5 - low) / size;
+  if (isPane && (abs((thin == 0 ? share.z : share.x) - 0.5) < 0.035 || abs(share.y - 0.64) < 0.035)) return -1.0;
+  return max(near, far);
+}
+const int FIRST_HOLE = ${INTERIOR.shadow.most};
+const int LAST_HOLE = ${INTERIOR.shadow.most + INTERIOR.shadow.holes};
+float sunInside(int lamp, vec3 place, vec3 side) {
+  vec3 sun = turnTo(lampFrames[lamp], SUN);
+  if (shadowPower < 0.05 || dot(side, sun) < 0.02) return 0.0;
+  vec3 from = snapInside(place, side);
+  for (int i = FIRST_HOLE; i < LAST_HOLE; i++) {
+    vec4 low = texelFetch(roomThings, ivec2(i * 2, lamp), 0);
+    if (low.w < 0.5) break;
+    float far = passHole(low.xyz, texelFetch(roomThings, ivec2(i * 2 + 1, lamp), 0).xyz, low.w > 1.5, from, sun);
+    if (far < 0.0) continue;
+    if (hitThings(lamp, from, sun, far)) return 0.0;
+    vec3 outside = leaveHouse(lamp, from + sun * (far + 0.1));
+    return hitBuildings(outside, SUN, 100000.0) || hitPlants(outside, SUN, 100000.0) ? 0.0 : shadowPower;
+  }
+  return 0.0;
+}
+float skyInside(int lamp, vec3 place, vec3 side) {
+  float sum = 0.0;
+  for (int i = FIRST_HOLE; i < LAST_HOLE; i++) {
+    vec4 low = texelFetch(roomThings, ivec2(i * 2, lamp), 0);
+    if (low.w < 0.5) break;
+    vec3 high = texelFetch(roomThings, ivec2(i * 2 + 1, lamp), 0).xyz;
+    vec3 size = high - low.xyz;
+    vec3 way = (low.xyz + high) * 0.5 - place;
+    float far = dot(way, way);
+    sum += (max(size.x, size.z) * max(size.y, min(size.x, size.z))) * max(0.12, dot(side, way) / sqrt(far + 0.01)) / (1.4 + far);
+  }
+  // Corners get less light than the middle of a wall.
+  vec4 room = lampRooms[lamp];
+  vec3 edge = min(place - vec3(room.x, lampSpots[lamp].w, room.y), vec3(room.z, lampSpots[lamp].y + 0.66, room.w) - place);
+  vec3 open = mix(smoothstep(0.0, 0.7, max(edge, 0.0)), vec3(1.0), step(0.5, abs(side)));
+  return (${glsl(INTERIOR.sky.least)} + ${glsl(INTERIOR.sky.power)} * min(sum, 0.7)) * (0.8 + 0.2 * open.x) * (0.8 + 0.2 * open.y) * (0.8 + 0.2 * open.z);
+}
+vec3 windowLight(vec3 spot, vec3 side) {
+  float sum = 0.0;
+  if (lampPower < 0.01) return vec3(0.0);
+  spot = snapTo(spot, side, ${glsl(CITY.lights.block)}) + side * 0.03;
+  for (int lamp = 0; lamp < lampCount; lamp++) {
+    vec3 place = toFrame(lampFrames[lamp], spot);
+    vec3 way = place - lampSpots[lamp].xyz;
+    float far = dot(way, way);
+    if (far > 70.0) continue;
+    float facing = dot(turnTo(lampFrames[lamp], side), -way);
+    if (facing <= 0.0) continue;
+    for (int i = FIRST_HOLE; i < LAST_HOLE; i++) {
+      vec4 low = texelFetch(roomThings, ivec2(i * 2, lamp), 0);
+      if (low.w < 0.5) break;
+      float passed = passHole(low.xyz, texelFetch(roomThings, ivec2(i * 2 + 1, lamp), 0).xyz, low.w > 1.5, lampSpots[lamp].xyz, way);
+      if (passed < 0.0 || passed > 1.0) continue;
+      sum += facing / sqrt(far) / (1.0 + far * 0.05) * (1.0 - smoothstep(35.0, 70.0, far));
+      break;
+    }
+  }
+  return ${vec3(toLinear(INTERIOR.lamp))} * lampPower * ${glsl(INTERIOR.light.outside)} * floor(sum * 20.0 + 0.5) / 20.0;
+}
+// Where the ground meets a house, less of the sky shines on it.
+float skyBeside(vec3 spot) {
+  float least = 9.0;
+  for (int i = 0; i < min(groupCount, 7); i++) {
+    vec4 list = texelFetch(shadowBoxes, ivec2(i * 3 + 2, 0), 0);
+    if (list.w < 0.5) continue;
+    vec3 place = toFrame(texelFetch(shadowBoxes, ivec2(i * 3, 0), 0), spot);
+    for (int n = int(list.y); n < int(list.y + list.w); n++) {
+      vec2 low = texelFetch(shadowBoxes, ivec2(n * 2, 1), 0).xz;
+      vec2 high = texelFetch(shadowBoxes, ivec2(n * 2 + 1, 1), 0).xz;
+      least = min(least, length(max(max(low - place.xz, place.xz - high), vec2(0.0))));
+    }
+  }
+  return 0.76 + 0.24 * smoothstep(0.0, 1.5, floor(least * 8.0) / 8.0);
 }`;
 
 /** What a ray sees when it hits each kind, for reflections. */

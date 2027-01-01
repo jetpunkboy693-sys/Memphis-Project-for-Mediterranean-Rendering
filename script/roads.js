@@ -9,8 +9,8 @@ import { clamp, lerp } from './shorthands.js';
 /** @typedef {{ x: number, z: number }} Spot */
 /** One end of an edge at a node. isStart: the edge begins here. clear: metres from the node at which the crossing ends, and lines and lights begin. @typedef {{ edge: Edge, isStart: boolean, clear: number }} Arm */
 /** @typedef {{ x: number, z: number, arms: Arm[] }} Node */
-/** A piece of street between two nodes. lengths: metres from its start to each point. isBend: it was drawn by hand, not made from a grid. island: the middle of the roundabout that it runs around.
- * @typedef {{ points: Spot[], lengths: number[], length: number, from: Node, to: Node, isBend: boolean, island: Spot | null }} Edge */
+/** A piece of street between two nodes. lengths: metres from its start to each point. isBend: it was drawn by hand, not made from a grid. bays: where cars can park; side: 1 = on its right, -1 = on its left; from, to: metres from its start. island: the middle of the roundabout that it runs around.
+ * @typedef {{ points: Spot[], lengths: number[], length: number, from: Node, to: Node, isBend: boolean, island: Spot | null, bays: { side: number, from: number, to: number }[] }} Edge */
 /** @typedef {{ points: Spot[], isBend: boolean }} Line */
 
 const MERGE = 2; // metres; nodes closer together than this are one
@@ -41,7 +41,7 @@ export function bendLine(handles, step) {
 }
 
 /** The nearest spot on a line. @param {Spot[]} points @param {Spot} spot */
-function findNearest(points, spot) {
+export function findNearest(points, spot) {
   let best = { away: Infinity, along: 0, x: 0, z: 0 };
   let walked = 0;
   for (let i = 1; i < points.length; i++) {
@@ -148,7 +148,7 @@ export function joinRoads(lines, half, walk, random) {
     const [from, to] = [nodeAt(points[0]), nodeAt(points[points.length - 1])];
     const ends = [{ x: from.x, z: from.z }, ...points.slice(1, -1), { x: to.x, z: to.z }];
     const lengths = measure(ends);
-    const edge = { points: ends, lengths, length: lengths[lengths.length - 1], from, to, isBend, island };
+    const edge = { points: ends, lengths, length: lengths[lengths.length - 1], from, to, isBend, island, bays: [] };
     if (from === to && edge.length < 20) return;
     from.arms.push({ edge, isStart: true, clear: 0 });
     to.arms.push({ edge, isStart: false, clear: 0 });
@@ -253,8 +253,8 @@ export const clearEnds = (edge) => [edge.from.arms.find((arm) => arm.edge === ed
 // ============================================================================
 
 /** What a triangle of the streets shows; see cityMaterial.js. */
-export const PAVING = { asphalt: 0, sidewalk: 1, kerb: 2, ground: 3 };
-const NUMBERS = 8; // x, y, z, kind, metres along the street, metres to the right of its middle (on sidewalks: from the kerb; on green ground: from the sidewalk), and metres past the crossing at its start and at its end
+export const PAVING = { asphalt: 0, sidewalk: 1, kerb: 2, ground: 3, parking: 4 };
+const NUMBERS = 8; // x, y, z, kind, metres along the street, metres to the right of its middle (on sidewalks and in parking bays: from the kerb; on green ground: from the sidewalk), and metres past the crossing at its start and at its end (in parking bays: past the ends of the bay)
 
 /** One corner: its NUMBERS, and how much nearer its own street is than any other one. @typedef {{ numbers: number[], own: number }} Corner */
 
@@ -282,6 +282,9 @@ export function paveStreets({ nodes, edges, half, walk, findRoad }, depthOfGroun
 
   for (const edge of edges) {
     const [clearStart, clearEnd] = clearEnds(edge);
+    // Only real crossings have stripes and lines, and only if there is room for both ends.
+    const hasRoom = !edge.island && edge.length - clearStart - clearEnd > CITY.crosswalk.stop * 2 + 3;
+    const [markStart, markEnd] = [edge.from, edge.to].map((node) => hasRoom && node.arms.length > 2);
     // Short steps near crossings, where there is something to cut; straight streets need none in between.
     /** @type {number[]} */
     const stops = [];
@@ -294,30 +297,50 @@ export function paveStreets({ nodes, edges, half, walk, findRoad }, depthOfGroun
         at = Math.min(to, near < 16 ? at + 2 : Math.max(at + 2, Math.min(to, edge.length - 16)));
       }
     }
-    stops.push(edge.length);
+    stops.push(edge.length, ...edge.bays.flatMap(({ from, to }) => [from, to]));
+    stops.sort((a, b) => a - b);
     const innerSide = edge.island ? Math.sign((edge.island.x - edge.points[0].x) * -spotOnEdge(edge, 0).wayZ + (edge.island.z - edge.points[0].z) * spotOnEdge(edge, 0).wayX) : 0;
-    /** @param {number} along @param {number} side @param {number} y @param {number} kind @returns {Corner} */
-    const corner = (along, side, y, kind) => {
+    /** @param {number} along @param {number} side @param {number} y @param {number} kind @param {number} [inset] metres that the kerb lies further back @returns {Corner} */
+    const corner = (along, side, y, kind, inset = 0) => {
       const { x, z } = spotOnEdge(edge, along, side);
       const limit = findRoad(x, z, edge).away;
-      return { numbers: [x, y, z, kind, along, kind === PAVING.sidewalk ? Math.sign(side) * (Math.abs(side) - half) : side, edge.island ? -9 : along - clearStart, edge.island ? -9 : edge.length - clearEnd - along], own: Math.min(limit, 99) - Math.abs(side) + 0.04 }; // a few centimetres of overlap, so that no gap shows
+      return { numbers: [x, y, z, kind, along, kind === PAVING.sidewalk || kind === PAVING.parking ? Math.sign(side) * (Math.abs(side) - half - inset) : side, edge.island ? -9 : markStart ? along - clearStart : 99, edge.island ? -9 : markEnd ? edge.length - clearEnd - along : 99], own: Math.min(limit, 99) - Math.abs(side) + 0.04 }; // a few centimetres of overlap, so that no gap shows
     };
     for (let i = 1; i < stops.length; i++) {
       const [a, b] = [stops[i - 1], stops[i]];
       if (b - a < 0.01) continue;
-      const strip = (/** @type {number} */ left, /** @type {number} */ right, /** @type {number} */ y, /** @type {number} */ kind) => addClipped([corner(a, left, y, kind), corner(a, right, y, kind), corner(b, right, y, kind), corner(b, left, y, kind)]);
+      const strip = (/** @type {number} */ left, /** @type {number} */ right, /** @type {number} */ y, /** @type {number} */ kind, inset = 0) => addClipped([corner(a, left, y, kind, inset), corner(a, right, y, kind, inset), corner(b, right, y, kind, inset), corner(b, left, y, kind, inset)]);
       strip(-half, 0, 0, PAVING.asphalt);
       strip(0, half, 0, PAVING.asphalt);
       for (const side of [-1, 1]) {
         if (side === innerSide) continue; // the island has its own kerb
         const [near, far] = [side * half, side * (half + walk)];
-        for (const [from, to] of [[near, side * (half + walk / 2)], [side * (half + walk / 2), far]]) strip(Math.min(from, to), Math.max(from, to), kerb, PAVING.sidewalk);
+        const bay = edge.bays.find((own) => own.side === side && a > own.from - 0.005 && b < own.to + 0.005);
+        const inset = bay ? CITY.parking.deep : 0;
+        const edgeOf = side * (half + inset); // where the kerb runs
+        const between = side * (half + (walk + inset) / 2);
+        for (const [from, to] of [[edgeOf, between], [between, far]]) strip(Math.min(from, to), Math.max(from, to), kerb, PAVING.sidewalk, inset);
+        if (bay) {
+          const own = (/** @type {number} */ along, /** @type {number} */ at) => {
+            const found = corner(along, at, 0, PAVING.parking);
+            [found.numbers[6], found.numbers[7]] = [along - bay.from, bay.to - along];
+            return found;
+          };
+          const [left, right] = [Math.min(near, edgeOf), Math.max(near, edgeOf)];
+          addClipped([own(a, left), own(a, right), own(b, right), own(b, left)]);
+          // The kerb at both ends of the bay.
+          for (const [end, facing] of [[bay.from, 1], [bay.to, -1]]) {
+            if (Math.abs((facing > 0 ? a : b) - end) > 0.01) continue;
+            const corners = [corner(end, left, 0, PAVING.kerb), corner(end, right, 0, PAVING.kerb), corner(end, right, kerb, PAVING.kerb), corner(end, left, kerb, PAVING.kerb)];
+            addClipped(facing > 0 ? corners.reverse() : corners);
+          }
+        }
         // The front of the kerb, and the outer side of the sidewalk.
         const upright = (/** @type {number} */ at, /** @type {number} */ low, /** @type {number} */ high, /** @type {number} */ facing) => {
           const corners = [corner(a, at, low, PAVING.kerb), corner(b, at, low, PAVING.kerb), corner(b, at, high, PAVING.kerb), corner(a, at, high, PAVING.kerb)];
           addClipped(facing > 0 ? corners : corners.reverse());
         };
-        upright(near, 0, kerb, -side);
+        upright(edgeOf, 0, kerb, -side);
         upright(far, FOOT, kerb, side);
       }
     }

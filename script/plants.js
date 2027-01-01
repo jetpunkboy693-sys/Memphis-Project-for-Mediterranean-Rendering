@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { CHUNK, PLANT_SWAY, PLANTS, SHADOWS } from './config.js';
 import { CELL_SIZE, CELLS, PLANT_NUMBERS } from './flora.js';
-import { CASTER, setPlantShapes, setShadowPlants } from './light.js';
+import { CASTER, LAMP_CODE, lampUniforms, setPlantShapes, setShadowPlants } from './light.js';
 import { floodRise, makeSolid, toGlsl, WIND_CODE, windTime } from './renderer.js';
 import { clamp, createRandom, lerp, toLinear } from './shorthands.js';
 
@@ -307,7 +307,7 @@ export function buildPlant({ trunk, crown }, seed, level) {
 // ============================================================================
 
 const createPlantMaterial = () => makeSolid(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), 'plant', {
-  uniforms: { windTime, floodRise },
+  uniforms: { windTime, floodRise, ...lampUniforms },
   vertex: {
     common: `${WIND_CODE}
 uniform float floodRise;
@@ -317,7 +317,8 @@ attribute float sway;
 attribute vec3 skin; // pattern, across, along
 flat varying float vPattern;
 flat varying float vTone;
-varying vec2 vSkin;`,
+varying vec2 vSkin;
+varying vec3 vSpot;`,
     beginnormal_vertex: `float c = cos(place.w);
 float s = sin(place.w);
 mat3 turned = mat3(c, 0.0, -s, 0.0, 1.0, 0.0, s, 0.0, c);
@@ -330,12 +331,17 @@ if (sway < ${toGlsl(FLOATS - 0.5)}) {
   transformed += vec3(push.x, -0.3 * abs(push.x + push.y) * sway, push.y);
 } else transformed.y += floodRise + 0.03 * sin(windTime * 1.3 + place.x + position.x * 2.0);
 transformed += place.xyz;
+vSpot = (modelMatrix * vec4(transformed, 1.0)).xyz;
 vPattern = skin.x;
 vSkin = skin.yz;
 vTone = 0.88 + 0.24 * fract(place.w * 57.3); // no two are quite the same colour`,
   },
   fragment: {
-    common: `flat varying float vPattern;
+    opaque_fragment: 'gl_FragColor.rgb += diffuseColor.rgb * streetLight(vSpot, vec3(0.0));', // lamps light leaves from all sides
+    common: `varying vec3 vSpot;
+uniform float townHeight;
+${LAMP_CODE}
+flat varying float vPattern;
 flat varying float vTone;
 varying vec2 vSkin;
 // The one leaf that all plants share, repeated on both sides of a twig. fat: how much room it fills between its neighbours.

@@ -7,7 +7,7 @@
 /** What lies inside all of these planes may be seen: x, y, z and a distance each. @typedef {number[][]} View */
 /** @typedef {{ x0: number, x1: number, y0: number, y1: number, z0: number, z1: number }} Box */
 /** @typedef {{ x: number, y: number, z: number }} Eye */
-/** A hole in a wall or ceiling, and the two rooms it joins. OUTSIDE counts as one. isDoor: it can be shut. @typedef {Box & { a: number, b: number, isDoor: boolean }} Portal */
+/** A hole in a wall or ceiling, and the two rooms it joins. OUTSIDE counts as one. isDoor: it can be shut. isPane: it has glass and bars. @typedef {Box & { a: number, b: number, isDoor: boolean, isPane?: boolean }} Portal */
 /** Where a house stands, and how it is turned. @typedef {{ x: number, z: number, turn: number }} Stand */
 
 export const OUTSIDE = -1;
