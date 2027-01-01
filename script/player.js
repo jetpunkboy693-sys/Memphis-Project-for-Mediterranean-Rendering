@@ -31,12 +31,13 @@ export function createPlayer(canvas, origin, getLand, getWater, getSolids) {
 
   const keys = new Set();
   const physics = createPlayerPhysics(getGround, getSolids);
-  /** position is where the eyes are. pace: metres per second that the player moves over the ground. velocity and isOnGround only count while physics is on. */
-  const player = { position: new THREE.Vector3(), yaw: 0, pitch: -0.12, walking: false, physics: false, velocity: physics.velocity, isOnGround: physics.isOnGround, update, goTo, setPhysics, getUnder, pace: 0 };
+  /** isBusy: somebody plays at a machine, and the keys belong to that. position is where the eyes are. pace: metres per second that the player moves over the ground. velocity and isOnGround only count while physics is on. */
+  const player = { position: new THREE.Vector3(), yaw: 0, pitch: -0.12, walking: false, physics: false, velocity: physics.velocity, isOnGround: physics.isOnGround, update, goTo, setPhysics, getUnder, pace: 0, isBusy: false };
   origin.trackObject(player);
 
   // --- Input ---
   addEventListener('keydown', (event) => {
+    if (player.isBusy) return;
     if (event.code === 'KeyF' && !event.repeat && !player.physics) player.walking = !player.walking;
     if (event.code === 'KeyP' && !event.repeat) setPhysics(!player.physics);
     if (event.code === 'Space') event.preventDefault(); // or it would press the last button clicked
@@ -46,7 +47,7 @@ export function createPlayer(canvas, origin, getLand, getWater, getSolids) {
   addEventListener('blur', () => keys.clear()); // otherwise keys stick after alt-tab
   canvas.addEventListener('click', () => canvas.requestPointerLock());
   addEventListener('mousemove', (event) => {
-    if (document.pointerLockElement !== canvas) return;
+    if (document.pointerLockElement !== canvas || player.isBusy) return;
     player.yaw -= event.movementX * LOOK_SPEED;
     player.pitch = clamp(player.pitch - event.movementY * LOOK_SPEED, -1.5, 1.5);
   });
@@ -75,6 +76,7 @@ export function createPlayer(canvas, origin, getLand, getWater, getSolids) {
 
   /** @param {number} seconds since the last frame */
   function update(seconds) {
+    if (player.isBusy) keys.clear();
     const isFast = keys.has('ShiftLeft');
     const onFoot = player.walking || player.physics;
     let speed = onFoot ? (isFast ? RUN_SPEED : WALK_SPEED) : isFast ? FAST_FLY_SPEED : FLY_SPEED;

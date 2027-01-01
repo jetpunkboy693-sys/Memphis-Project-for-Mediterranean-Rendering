@@ -4,7 +4,8 @@
 import { onFace, overlaps, PART, PATTERN, pick } from './blocks.js';
 import { HOUSE, INTERIOR, PHYSICS } from './config.js';
 import { addFlowers, PIECES } from './furniture.js';
-import { lerp } from './shorthands.js';
+import { clamp, lerp } from './shorthands.js';
+import { hangLogo, STORE_PIECES, STORE_SETS } from './stores.js';
 
 /** @typedef {import('./blocks.js').Pile} Pile */
 /** @typedef {import('./blocks.js').Rect} Rect */
@@ -13,20 +14,38 @@ import { lerp } from './shorthands.js';
 /** @typedef {() => number} Random */
 
 /** Sets for each purpose, the most important piece first. What does not fit is left out, but the first ones always find room; a test checks that.
- * Two names with a | between them: the second is used where the first is too big. @type {Record<import('./housePlan.js').RoomType, string[][]>} */
+ * Two names with a | between them: the second is used where the first is too big. The parts of a store are in stores.js. @type {Record<Exclude<import('./housePlan.js').RoomType, 'store' | 'stock'>, string[][]>} */
 const SETS = {
   hall: [['mat', 'bench', 'hanging', 'flowers'], ['mat', 'flowers', 'jars', 'hanging']], // never beds or dining: this is where the front door is
   landing: [['mat', 'flowers', 'hanging'], ['mat', 'sideboard', 'hanging'], ['mat', 'shelf', 'flowers']],
-  shop: [['counter', 'goods', 'baskets', 'sacks'], ['counter', 'pantry', 'goods', 'jars'], ['counter', 'goods', 'pantry', 'flowers']],
   kitchen: [['kitchen', 'pantry', 'jars', 'sacks'], ['kitchen', 'sideboard', 'baskets', 'flowers'], ['kitchen', 'pantry', 'baskets']],
   dining: [['table', 'sideboard', 'flowers', 'hanging'], ['carpet', 'sideboard', 'hanging', 'flowers'], ['table', 'shelf', 'hanging', 'jars']],
   living: [['sofa', 'tea', 'shelf', 'flowers', 'hanging'], ['sofa', 'tea', 'sofa', 'hanging', 'flowers'], ['sofa', 'tea', 'sideboard', 'hanging', 'flowers']],
   bedroom: [['bigBed|bed', 'nightTable', 'wardrobe', 'mat', 'hanging'], ['bigBed|bed', 'wardrobe', 'sideboard', 'mat', 'flowers'], ['bigBed|bed', 'nightTable', 'nightTable', 'wardrobe', 'hanging']],
   children: [['mattress', 'mattress', 'toys', 'shelf', 'mat'], ['bed', 'mattress', 'toys', 'hanging', 'mat']],
   bath: [['tub', 'basin', 'mat', 'flowers'], ['tub', 'basin', 'jars', 'mat']],
-  study: [['desk', 'shelf', 'tea', 'hanging'], ['desk', 'shelf', 'shelf', 'flowers', 'mat']],
+  study: [['shelf', 'cushions', 'shelf', 'hanging', 'flowers'], ['cushions', 'shelf', 'sideboard', 'mat', 'flowers']], // somewhere quiet to read. Desks belong into offices, not into homes
   storage: [['jars', 'sacks', 'pantry', 'baskets'], ['sacks', 'pantry', 'jars', 'wardrobe']],
 };
+
+const STORE_LIGHT = [255, 244, 222];
+const ALL_PIECES = { ...PIECES, ...STORE_PIECES };
+/** What one room gets, in order. @param {Room} room @param {Random} random */
+function listPieces({ type, goods, hasDining }, random) {
+  if (type === 'store' || type === 'stock') {
+    if (!goods) return [];
+    return STORE_SETS[goods][type === 'store' ? 'shop' : 'stock'].flatMap((name) => {
+      const [piece, count = '1'] = name.split('*');
+      return Array.from({ length: Number(count) }, () => piece);
+    });
+  }
+  const names = [...pick(SETS[type], random)];
+  if (hasDining) names.splice(1, 0, random() < 0.5 ? 'table|carpet' : 'carpet'); // a small home: people eat in the kitchen
+  return names;
+}
+
+/** Strength of a room's lamp: 1 = as in a home. @param {Room} room */
+export const powerOf = ({ type, area }) => (type === 'store' || type === 'stock' ? clamp(((area.x1 - area.x0) * (area.z1 - area.z0)) / 32, 1, 2.6) : 1);
 
 /** Where a room's lamp hangs: in its middle, and in a hall beside the stairs. @param {Room} room */
 export function lampOf({ area, top, type, kept }) {
@@ -86,8 +105,8 @@ export function isPassable({ area, ways }, solids) {
 
 const GAP = 0.06; // metres between two things
 
-/** Furnishes one room. @param {Pile} pile @param {Room} room @param {Random} random @returns {string[]} names of what it got */
-function furnishRoom(pile, room, random) {
+/** Furnishes one room. @param {Pile} pile @param {Room} room @param {Random} random @param {number} seed of the plot @returns {string[]} names of what it got */
+function furnishRoom(pile, room, random, seed) {
   const { area, base, number, faces, kept, type } = room;
   pile.part = number;
   /** Where nothing more fits, and what nobody can walk through. */
@@ -99,7 +118,8 @@ function furnishRoom(pile, room, random) {
   /** Builds a piece, and takes it out again if it is in the way. @param {Piece} piece @param {Rect} spot @param {import('./furniture.js').Maker} maker */
   const attempt = (piece, spot, maker) => {
     const before = pile.blocks.length;
-    piece.build(maker, piece.size.wide);
+    if (piece === STORE_PIECES.logoWall && room.goods) hangLogo(maker, room.goods, seed);
+    else piece.build(maker, piece.size.wide);
     const own = pile.blocks.slice(before).filter(({ solid, y1 }) => solid && y1 > base + PHYSICS.stepUp);
     if (own.length && !isPassable(room, [...solids, ...own])) {
       pile.blocks.length = before;
@@ -134,6 +154,7 @@ function furnishRoom(pile, room, random) {
           random,
           box: ([a0, a1, low, top, b0, b1], ...rest) => pile.add(onFace(face, from + a0, from + a1, base + low, base + top, b0, b1), ...rest),
           round: ([a, b, low, radius, tall], profile, ...rest) => pile.round(toSpot(a, b).x, base + low, toSpot(a, b).z, radius, tall, profile, ...rest),
+          oval: ([a0, a1, low, top, b0, b1], ...rest) => pile.oval(onFace(face, from + a0, from + a1, base + low, base + top, b0, b1), ...rest),
           flowers: (a, b, low, size) => addFlowers(pile, toSpot(a, b).x, base + low, toSpot(a, b).z, size, random),
         });
         if (isBuilt) return true;
@@ -153,11 +174,13 @@ function furnishRoom(pile, room, random) {
       spots.sort((a, b) => a.away - b.away);
       for (const { x, z } of spots) {
         const spot = { x0: x - halfX, x1: x + halfX, z0: z - halfZ, z1: z + halfZ };
-        if (!isFree(spot)) continue;
+        const around = piece.around ?? 0;
+        if (!isFree({ x0: spot.x0 - around, x1: spot.x1 + around, z0: spot.z0 - around, z1: spot.z1 + around })) continue;
         const isBuilt = attempt(piece, spot, {
           random,
           box: ([a0, a1, low, top, b0, b1], ...rest) => pile.add(turned ? [x + b0, x + b1, base + low, base + top, z + a0, z + a1] : [x + a0, x + a1, base + low, base + top, z + b0, z + b1], ...rest),
           round: ([a, b, low, radius, tall], profile, ...rest) => pile.round(x + (turned ? b : a), base + low, z + (turned ? a : b), radius, tall, profile, ...rest),
+          oval: ([a0, a1, low, top, b0, b1], ...rest) => pile.oval(turned ? [x + b0, x + b1, base + low, base + top, z + a0, z + a1] : [x + a0, x + a1, base + low, base + top, z + b0, z + b1], ...rest),
           flowers: (a, b, low, size) => addFlowers(pile, x + (turned ? b : a), base + low, z + (turned ? a : b), size, random),
         });
         if (isBuilt) return true;
@@ -166,17 +189,23 @@ function furnishRoom(pile, room, random) {
     return false;
   };
 
-  const names = [...pick(SETS[type], random)];
-  if (room.hasDining) names.splice(1, 0, random() < 0.5 ? 'table|carpet' : 'carpet'); // a small house: people eat in the kitchen
+  const names = listPieces(room, random);
   /** @type {string[]} */
   const found = [];
   for (const choice of names) {
-    const name = choice.split('|').find((option) => (PIECES[option].place === 'middle' ? putInMiddle : putOnWall)(PIECES[option]));
+    const name = choice.split('|').find((option) => (ALL_PIECES[option].place === 'middle' ? putInMiddle : putOnWall)(ALL_PIECES[option]));
     if (name) found.push(name);
   }
 
-  // --- The lamp ---
+  // --- The lamp. A big room gets several, which all hang where they light it evenly, but only the one in the middle counts for the shadows ---
   const { x, y, z } = lampOf(room);
+  if (type === 'store' || type === 'stock') { // bright tubes along the ceiling
+    for (let atX = area.x0 + 1.6; atX < area.x1 - 1; atX += 3.2) for (let atZ = area.z0 + 1.3; atZ < area.z1 - 0.8; atZ += 2.6) {
+      pile.add([atX - 0.75, atX + 0.75, room.top - 0.1, room.top, atZ - 0.12, atZ + 0.12], [206, 206, 200]);
+      pile.add([atX - 0.7, atX + 0.7, room.top - 0.13, room.top - 0.1, atZ - 0.07, atZ + 0.07], STORE_LIGHT, PATTERN.glow, { extra: 1 });
+    }
+    return found;
+  }
   pile.add([x - 0.012, x + 0.012, y + 0.16, room.top, z - 0.012, z + 0.012], HOUSE.dark);
   pile.round(x, y + 0.1, z, 0.2, 0.14, 'lampshade', HOUSE.gold, PATTERN.metal);
   pile.round(x, y - 0.06, z, 0.11, 0.18, 'ball', INTERIOR.lamp, PATTERN.glow, { extra: 1 });
@@ -184,8 +213,8 @@ function furnishRoom(pile, room, random) {
 }
 
 /** What each room of a house holds, by its number. @param {Pile} pile @param {import('./housePlan.js').Plan} plan @param {Random} random @returns {string[][]} */
-export function furnishRooms(pile, { rooms }, random) {
-  const contents = rooms.map((room) => furnishRoom(pile, room, random));
+export function furnishRooms(pile, { rooms, seed }, random) {
+  const contents = rooms.map((room) => furnishRoom(pile, room, random, seed));
   pile.part = PART.shell;
   return contents;
 }

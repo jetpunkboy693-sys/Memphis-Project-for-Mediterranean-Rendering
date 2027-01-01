@@ -4,6 +4,7 @@ import { createPile, PART, pick, PATTERN, shade } from './blocks.js';
 import { alleySide, alleyWay, listBeds, listLanterns, listStalls } from './cityLayout.js';
 import { CITY, HOUSE, INTERIOR, YARD } from './config.js';
 import { addFlowers, CROPS, PIECES } from './furniture.js';
+import { fillMarket } from './markets.js';
 import { createRandom, lerp } from './shorthands.js';
 
 /** @typedef {import('./blocks.js').Block} Block */
@@ -138,7 +139,7 @@ function fillGap(pile, { width, depth }, detail, random) {
   if (!detail) pile.round(-side * (half + 0.01), kerb, lerp(-front + 3, front - 2, random()), 0.045, 3.1, 'pole', shade(iron, 1.5), PATTERN.metal); // a drainpipe
 }
 
-/** A boulevard behind the houses of a block, only for people: patterned paving, beds with trees, benches, lanterns, and lines of small flags. The places between the beds stay free for market stalls (listStalls).
+/** A boulevard behind the houses of a block, only for people: patterned paving, beds with trees, benches, lanterns, and lines of small flags. The places between the beds hold a bench here and there, or the stalls of a market (markets.js).
  * @param {Pile} pile @param {Alley} alley @param {number} detail @param {() => number} random */
 function fillBoulevard(pile, alley, detail, random) {
   const { width, depth } = alley;
@@ -152,7 +153,8 @@ function fillBoulevard(pile, alley, detail, random) {
     pile.add([x0 + 0.09, x1 - 0.09, 0, kerb + 0.28, z - 1.61, z + 1.61], YARD.soil, PATTERN.earth);
     if (!detail) for (let at = -1.4; at <= 1.4; at += 0.35) CROPS[2](pile, side * (random() < 0.5 ? 1.48 : 1.82), kerb + 0.27, z + at, random);
   }
-  listStalls(alley).forEach(({ side, z }, i) => {
+  if (alley.market) fillMarket(pile, alley, detail, random);
+  else listStalls(alley).forEach(({ side, z }, i) => {
     if (i % 3 || detail) return;
     const wood = pick(INTERIOR.woods, random);
     const [x0, x1] = [Math.min(side * 1.42, side * 1.84), Math.max(side * 1.42, side * 1.84)];
@@ -165,7 +167,7 @@ function fillBoulevard(pile, alley, detail, random) {
     pile.round(0, 0, z, 0.95, ground + 0.006, 'pole', CITY.kerbColor, PATTERN.tiles);
     pile.round(0, 0, z, 0.72, ground + 0.01, 'pole', [74, 112, 156], PATTERN.tiles);
     pile.round(0, 0, z, 0.36, ground + 0.014, 'pole', HOUSE.gold);
-    for (const side of [-1, 1]) {
+    if (!alley.market) for (const side of [-1, 1]) { // in a market the stalls have lamps
       const x = side * 1.22;
       pile.round(x, kerb, z, 0.1, 0.3, 'vase', iron, PATTERN.metal, { solid: true });
       pile.round(x, kerb, z, 0.04, high + 0.5, 'pole', iron, PATTERN.metal, { solid: true });
@@ -181,7 +183,7 @@ function fillBoulevard(pile, alley, detail, random) {
       pile.add([x - 0.1, x + 0.1, y - 0.26, y, z - 0.008, z + 0.008], pick(CITY.flags, random), PATTERN.laundry, { extra: 0.16 });
     }
   }
-  for (const end of [-1, 1]) addArch(pile, half, end * (front - 0.5), detail, random);
+  if (!alley.market) for (const end of [-1, 1]) addArch(pile, half, end * (front - 0.5), detail, random);
 }
 
 /** @param {Alley} alley @param {number} detail */
@@ -241,7 +243,7 @@ export function buildPocketGarden({ width, depth, seed }, detail) {
   pile.add([-halfX + 0.14, halfX - 0.14, 0, kerb + 0.08, -halfZ + 0.14, halfZ - 0.14], YARD.lawn, PATTERN.lawn);
   if (detail) return pile.blocks;
   for (let z = -halfZ + 0.6; z < halfZ - 0.4; z += 0.7) for (const side of [-1, 1]) if (random() < 0.75) pick(CROPS.slice(2), random)(pile, side * (halfX - 0.45), kerb + 0.08, z, random);
-  PIECES.bench.build({ random, flowers: () => {},
+  PIECES.bench.build({ random, flowers: () => {}, oval: () => {},
     box: ([a0, a1, low, top, b0, b1], ...rest) => pile.add([a0 - 0.65, a1 - 0.65, kerb + 0.08 + low, kerb + 0.08 + top, halfZ - 1.6 + b0, halfZ - 1.6 + b1], ...rest),
     round: ([a, b, low, radius, tall], profile, ...rest) => pile.round(a - 0.65, kerb + 0.08 + low, halfZ - 1.6 + b, radius, tall, profile, ...rest),
   }, 1.3);

@@ -54,23 +54,23 @@ function crownWall(pile, face, y, { wall, trim, blue }, { parapet, merlon, bandH
 
 /** Fills an opening: a frame on both sides of the wall, glass, shutters or a reed screen, and the door. A passage inside only gets a frame.
  * @param {Pile} pile @param {Face & { thick: number }} face @param {Opening} opening @param {number} base the floor it stands on @param {Colors} colors @param {number} detail @param {() => number} random */
-function frameOpening(pile, face, { from, to, low, high, kind }, base, { trim, shutter, door, blue, gold }, detail, random) {
+function frameOpening(pile, face, { from, to, low, high, kind, isLocked }, base, { trim, shutter, door, blue, gold }, detail, random) {
   const wide = HOUSE.frame;
   const lap = 0.02; // it reaches a bit into the opening, or its side and the wall's would fight for the same pixels
   const [bottom, top] = [base + low, base + high];
-  const [inner, outer] = [detail ? 0 : -face.thick - 0.025, kind === 'passage' ? 0.025 : 0.06];
+  const [inner, outer] = [detail ? 0 : -face.thick - 0.025, kind === 'passage' || kind === 'arch' ? 0.025 : 0.06];
   const add = (/** @type {number} */ a, /** @type {number} */ b, /** @type {number} */ lowest, /** @type {number} */ highest, /** @type {number} */ near, /** @type {number} */ far, /** @type {number[]} */ color, /** @type {number} */ pattern = PATTERN.plain, /** @type {import('./blocks.js').Options} */ options = {}) =>
     pile.add(onFace(face, a, b, lowest, highest, near, far), color, pattern, options);
   add(from - wide, from + lap, bottom, top, inner, outer, trim);
   add(to - lap, to + wide, bottom, top, inner, outer, trim);
   add(from - wide, to + wide, top - lap, top + wide, inner, outer, trim);
-  if (kind === 'passage') return;
+  if (kind === 'passage' || kind === 'arch') return;
 
   if (kind === 'door') {
     // Hinges on one side; the graphics card swings it inwards (see cityMaterial.js). The number says which side, and which way around it turns.
     const hinge = random() < 0.5 ? 1 : -1;
     const turns = face.along === 'x' ? hinge * face.sign : -hinge * face.sign;
-    add(from + lap, to - lap, bottom, top - lap, detail ? 0 : -0.16, detail ? 0.02 : -0.09, door, PATTERN.door, { solid: false, extra: hinge * (turns > 0 ? 1 : 2) });
+    add(from + lap, to - lap, bottom, top - lap, detail ? 0 : -0.16, detail ? 0.02 : -0.09, door, PATTERN.door, { solid: false, extra: hinge * (turns > 0 ? 1 : 2), isLocked });
     if (detail) return;
     // A hollow cornice over it, with a golden sun on blue.
     add(from - wide - 0.06, to + wide + 0.06, top + wide, top + wide + 0.24, 0, 0.1, blue, PATTERN.plain, { flare: 0.09 });
@@ -126,11 +126,7 @@ function dressWalls(pile, { walls, door, kind, rooms, ground }, { wall: color, t
         pile.round(x, low + HOUSE.storey - 0.42 - (kind.bandHigh ? 0.36 : 0), z, 0.065, 0.13, 'ball', HOUSE.wood);
       }
     }
-    if (!openings.includes(door)) {
-      const shop = openings.find(({ kind: sort }) => sort === 'shop');
-      if (shop) addAwning(pile, wall, shop.from - 0.25, shop.to + 0.25, low + shop.high + 0.5, 1.25, cloth);
-      continue;
-    }
+    if (!door || !openings.includes(door)) continue;
 
     // --- The front door: a step, a lamp, a plant, and cloth or a pair of columns ---
     add(onFace(wall, door.from - 0.25, door.to + 0.25, HOUSE.kerb, HOUSE.kerb + 0.09, 0, 0.42), shade(trim, 1.25));

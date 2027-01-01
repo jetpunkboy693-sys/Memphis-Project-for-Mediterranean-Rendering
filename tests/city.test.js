@@ -6,6 +6,8 @@ import * as THREE from 'three';
 import { BLOSSOM_BLOCK, createPile, overlaps, PART, PATTERN } from '../script/blocks.js';
 import { openBuildings } from '../script/buildingDecompresser.js';
 import { buildHouse, colorGap, STYLES } from '../script/buildings.js';
+import { openArtifacts } from '../script/artifactDecompresser.js';
+import { artifactDir, buildArtifactFile, packArtifacts } from '../tools/compileArtifacts.js';
 import { createCities } from '../script/cities.js';
 import { BLOCK, openCities } from '../script/cityDecompresser.js';
 import { collide, fromCity, alleyWay, layOutCity, listCityPlants, placeAt, placeFrom, toCity } from '../script/cityLayout.js';
@@ -22,8 +24,11 @@ import { buildAlley } from '../script/streetThings.js';
 import { createWorldOrigin } from '../script/worldOrigin.js';
 import { buildingDir, packBuildings, readBuildingSources } from '../tools/compileBuildings.js';
 import { cityDir, packCities, readCitySources } from '../tools/compileCities.js';
+import { buildLandmarkFile, landmarkDir, LANDMARKS, packLandmarks } from '../tools/compileLandmarks.js';
 
-const files = { cities: new Uint8Array(await readFile(new URL('cities.bin', cityDir))), buildings: new Uint8Array(await readFile(new URL('buildings.bin', buildingDir))) };
+const files = { cities: new Uint8Array(await readFile(new URL('cities.bin', cityDir))), buildings: new Uint8Array(await readFile(new URL('buildings.bin', buildingDir))), landmarks: new Uint8Array(await readFile(new URL('landmarks.bin', landmarkDir))), artifacts: new Uint8Array(await readFile(new URL('artifacts.bin', artifactDir))) };
+/** Stands in for artifacts.js, which needs a worker. */
+const artifacts = /** @type {import('../script/artifacts.js').Artifacts} */ (/** @type {unknown} */ ({ ...openArtifacts(files.artifacts), levelFor: () => 1, countReady: () => 0, find: () => null, createField: () => ({ group: new THREE.Group(), fill() {}, free() {} }) }));
 const source = openCities(files.cities);
 const catalog = openBuildings(files.buildings);
 const [memphis] = source.findCities(0, 0, 100);
@@ -31,7 +36,7 @@ const layout = layOutCity(memphis);
 const { network } = layout;
 
 const origin = createWorldOrigin();
-const cities = createCities(new THREE.Scene(), origin, files);
+const cities = createCities(new THREE.Scene(), origin, files, artifacts);
 const camera = new THREE.PerspectiveCamera(62, 16 / 9, 0.5, 6000);
 camera.rotation.order = 'YXZ';
 /** Puts the camera somewhere, as the game does every frame. @param {number} x @param {number} y @param {number} z local position @param {number} [seconds] */
@@ -82,11 +87,13 @@ function putPerson(lot, x, z, height) {
 // FILES
 // ============================================================================
 
-test('both files are up to date with their sources, and tiny', async () => {
+test('all files are up to date with their sources, and tiny', async () => {
   const built = await readBuildingSources();
   assert.deepEqual(packBuildings(built.catalog), files.buildings, 'run: npm run buildings');
   assert.deepEqual(packCities(await readCitySources()), files.cities, 'run: npm run cities');
-  assert.ok(files.cities.length < layout.lots.length, `${files.cities.length} bytes for ${layout.lots.length} houses`);
+  assert.deepEqual(packLandmarks(buildLandmarkFile()), files.landmarks, 'run: npm run landmarks');
+  assert.deepEqual(packArtifacts(buildArtifactFile()), files.artifacts, 'run: npm run artifacts');
+  assert.ok(files.cities.length < 1000 && files.buildings.length < 1500 && files.landmarks.length < 17000 && files.artifacts.length < 5000, `${files.cities.length}, ${files.buildings.length} and ${files.landmarks.length} bytes`);
   assert.throws(() => openCities(new Uint8Array([1, 2, 3, 4, 5])), /Not a city/);
   assert.throws(() => openBuildings(new Uint8Array([1, 2, 3, 4, 5])), /Not a building/);
   assert.equal(source.findCities(90000, 0, 5000).length, 0);
@@ -97,10 +104,12 @@ test('both files are up to date with their sources, and tiny', async () => {
 // HOUSES
 // ============================================================================
 
+/** Homes of one family. Stores and apartment houses have tests of their own. */
+const homes = catalog.kinds.filter(({ store, flats }) => !store && !flats);
 /** Many houses on plots of all sizes. */
 const samples = Array.from({ length: 480 }, (_, i) => {
   const lot = { x: 0, z: 0, turn: 0, width: CITY.cell * [3, 4, 5][i % 3], depth: CITY.cell * (i % 2 ? 4 : 3), cells: [3, 4], special: -1, reach: 0, seed: i * 7919 + 3 };
-  return { lot, house: buildHouse(lot, catalog.kinds[i % catalog.kinds.length]) };
+  return { lot, house: buildHouse(lot, homes[i % homes.length]) };
 });
 
 test('every house has a kitchen, a bed and a place to eat, each in a room that makes sense', () => {
@@ -143,7 +152,8 @@ test('houses stay on their plots and look the same every time', () => {
 
 test('washing hangs on a terrace of every house, and nothing is built over one', () => {
   for (const { house } of samples) {
-    const washing = house.build(1).filter(({ pattern }) => pattern === PATTERN.laundry);
+    // Weavers also hang cloth up in their yard.
+    const washing = house.build(1).filter(({ pattern, y0 }) => pattern === PATTERN.laundry && (y0 > levelOf(1) || !house.kind.craft));
     assert.ok(washing.length > 0 && washing.every(({ y0 }) => y0 > levelOf(1)));
     for (const { level, y, cells } of house.plan.terraces) for (const { column, row } of cells) {
       const { xs, zs } = house.plan;
@@ -156,6 +166,7 @@ test('washing hangs on a terrace of every house, and nothing is built over one',
 test('in every house somebody can climb all stairs, and step out on every terrace', () => {
   let doors = 0;
   for (const { lot, plan, getInside } of houses) {
+    if (!plan.stairs) continue; // a commercial building
     const { zone, middle, turn, way } = plan.stairs;
     const [near, far] = [(middle + (way > 0 ? zone.x1 : zone.x0)) / 2, (middle + (way > 0 ? zone.x0 : zone.x1)) / 2];
     const front = zone.z1 + 0.45;
@@ -194,7 +205,7 @@ test('furniture never blocks the way from the front door to any room', () => {
         }
       }
       const own = plan.rooms.filter((room) => room.floor === floor);
-      const hall = own.find(({ type }) => type === 'hall' || type === 'landing');
+      const hall = own.find(({ type }) => type === 'hall' || type === 'landing') ?? own.find(({ type }) => type === 'store');
       assert.ok(hall);
       const start = hall.ways[hall.ways.length - 1]; // at the foot of the stairs
       const seen = new Uint8Array(wide * deep);
@@ -215,7 +226,9 @@ test('furniture never blocks the way from the front door to any room', () => {
 
 test('shut doors stop the player, open ones let them in, and no wall can be walked through', () => {
   let entered = 0;
-  for (const { lot, plan } of houses.filter((_, i) => i % 6 === 0)) {
+  const visited = houses.filter(({ plan }, i) => i % 6 === 0 && plan.door);
+  for (const { lot, plan } of visited) {
+    if (!plan.door) continue;
     const isInside = (/** @type {{ x: number, z: number }} */ { z }) => z < plan.front - 0.1;
     const middle = (plan.door.from + plan.door.to) / 2;
     const guest = putPerson(lot, middle, plan.front + 0.6, CITY.kerb);
@@ -232,7 +245,7 @@ test('shut doors stop the player, open ones let them in, and no wall can be walk
     if (plan.heights[(plan.rows - 1) * plan.columns]) thief.walk(7.5, 0, 1);
     assert.ok(thief.where().x < -plan.half + 0.05, 'walked through a wall');
   }
-  assert.equal(entered, houses.filter((_, i) => i % 6 === 0).length);
+  assert.equal(entered, visited.length);
 });
 
 // ============================================================================
@@ -333,6 +346,7 @@ test('planters, lights and signals stand where they belong', () => {
   }
   // Nothing stands in front of a front door.
   for (const { lot, plan } of houses) for (const stand of [...layout.lights, ...layout.signals]) {
+    if (!plan.door) continue;
     const door = placeAt(lot, (plan.door.from + plan.door.to) / 2, plan.front + 0.5);
     assert.ok(Math.hypot(stand.x - door.x, stand.z - door.z) > 1);
   }
@@ -408,7 +422,8 @@ test('plots in a bend reach the sidewalk over their whole width', () => {
 test('the land is level under the city, and everything is planted once', async () => {
   const terrain = await loadTerrain(new Uint8Array(await readFile(new URL('../assets/terrain/terrain.bin', import.meta.url))));
   const { tiles, plants } = await buildChunkShape(terrain, 0, 0, true, null, source);
-  assert.ok(plants && plants.list.length / PLANT_NUMBERS === listCityPlants(memphis).length);
+  const own = source.findCities(0, 0, CHUNK.size).flatMap(listCityPlants).filter(({ x, z }) => x >= -CHUNK.size / 2 && x < CHUNK.size / 2 && z >= -CHUNK.size / 2 && z < CHUNK.size / 2);
+  assert.ok(plants && plants.list.length / PLANT_NUMBERS === own.length);
   assert.ok(plants.list.filter((_, i) => i % PLANT_NUMBERS === 3).every((kind) => PLANTS[kind]));
   const heightAt = (/** @type {number} */ x, /** @type {number} */ z) => {
     const [cornerX, cornerZ] = [x + CHUNK.size / 2, z + CHUNK.size / 2];

@@ -288,7 +288,13 @@ export function createSounds() {
     source.start();
   }
 
+  /** Somebody falls into water: three steps through it at once, deep and loud. @param {number} speed metres per second */
+  function plunge(speed) {
+    for (let i = 0; i < 3; i++) setTimeout(() => playStep('water', 4 + speed), i * 55);
+  }
+
   return {
+    plunge,
     /** @param {Scene} scene @param {number} seconds since the last frame */
     update({ ground, speed, ...strengths }, seconds) {
       if (!audio) return;

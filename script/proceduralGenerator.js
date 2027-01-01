@@ -3,7 +3,7 @@
 // There is no three.js here, so it also runs in a background worker and in tests.
 import { ALONG_REPEAT, BIOME_BLEND, BIOMES, CHUNK, CITY, DETAIL_LEVELS, DUNE_SEED, DUNES, FACETS, GRASS, GREEN, LIGHT, PROFILES, ROCK, SHAPE, SHORE, STEP_RISER, STRATA, SURFACES, TERRAIN } from './config.js';
 import { createBiomeMap, fillBiomes } from './biomes.js';
-import { levelGround, listCityPlants } from './cityLayout.js';
+import { keepClear, levelGround, listCityPlants } from './cityLayout.js';
 import { growPlants } from './flora.js';
 import { clamp, gridKey, lerp, smooth, toLinear } from './shorthands.js';
 import { linkTo, openTerrain, REGION_SIZE } from './terrainDecompresser.js';
@@ -1121,7 +1121,7 @@ export async function buildChunkShape(terrain, chunkX, chunkZ, isFull = true, pl
   const cities = cityFile?.findCities(centreX, centreZ, CHUNK.size / 2 + CITY.shoulder + CITY.blend) ?? [];
   if (!isFull) return { tiles: buildFarTiles(terrain.sampler, shapes, cities, chunkX, chunkZ), parts, plants: null };
   const tiles = buildTiles(terrain.sampler, shapes, cities, chunkX, chunkZ);
-  return { tiles, parts, plants: growPlants(tiles, plantFile?.findPlantings(centreX, centreZ, CHUNK.size / 2) ?? [], cities.flatMap(listCityPlants), chunkX, chunkZ) };
+  return { tiles, parts, plants: growPlants(tiles, plantFile?.findPlantings(centreX, centreZ, CHUNK.size / 2) ?? [], cities.flatMap(listCityPlants), chunkX, chunkZ, keepClear(cities)) };
 }
 
 /** Nudges facet corners off the grid, the same way for everyone. Corners on a tile's border only move along it, so each
