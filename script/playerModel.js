@@ -186,8 +186,8 @@ export function createPerson(model, look) {
       begin_vertex: 'transformed = (ownBone * vec4(transformed, 1.0)).xyz;\nvSpot = (modelMatrix * vec4(transformed, 1.0)).xyz;',
     },
     fragment: { // lamps light people too
-      common: `varying vec3 vSpot;\nuniform vec4 blockFrame;\nuniform vec2 blockTurn;\n${LAMP_CODE}`,
-      opaque_fragment: `vec3 place = toTown(vSpot);\ngl_FragColor.rgb += diffuseColor.rgb * lampLight(findLamp(place), place, turnToTown(inverseTransformDirection(normal, viewMatrix)));`,
+      common: `varying vec3 vSpot;\nuniform float townHeight;\n${LAMP_CODE}`,
+      opaque_fragment: 'gl_FragColor.rgb += diffuseColor.rgb * lampAt(vSpot, inverseTransformDirection(normal, viewMatrix));',
     },
   });
   const mesh = new THREE.Mesh(new THREE.BufferGeometry(), material);

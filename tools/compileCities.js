@@ -1,15 +1,19 @@
-// City compresser: packs assets/cities/source/cities.json into assets/cities/cities.bin. Run with: npm run cities.
+// City compresser: packs assets/cities/source/ into assets/cities/cities.bin. Run with: npm run cities.
+// cities.json has the grids and everything else, and streets.svg the winding streets, which are drawn by hand: one layer per city, in its own metres.
 // The format is described in cityInfo.md, in the References folder beside this project.
 import { readFile, writeFile } from 'node:fs/promises';
 import { createNumberCoder } from '../script/bitPacker.js';
-import { CITIES_MAGIC, codeCity, codePlaces, PLOT } from '../script/cityDecompresser.js';
+import { BLOCK, CITIES_MAGIC, codeCity, codePlaces } from '../script/cityDecompresser.js';
 import { layOutCity } from '../script/cityLayout.js';
-import { BUILDINGS, PLANTS } from '../script/config.js';
+import { PLANTS } from '../script/config.js';
 import { loadTerrain } from '../script/proceduralGenerator.js';
+import { readBuildingSources } from './compileBuildings.js';
+import { readDrawing } from './drawing.js';
 
 /** @typedef {import('../script/cityDecompresser.js').City} City */
 
 export const cityDir = new URL('../assets/cities/', import.meta.url);
+const HANDLES = 40; // metres between the handles of a street that was drawn by hand
 
 const findPlants = (/** @type {string[]} */ names = []) => names.map((name) => {
   const plant = PLANTS.find((other) => other.name === name);
@@ -17,24 +21,29 @@ const findPlants = (/** @type {string[]} */ names = []) => names.map((name) => {
   return plant.id;
 });
 
-/** @param {string} letter */
-function readPlot(letter) {
-  if (letter === '.') return PLOT.empty;
-  if (letter === '*') return PLOT.any;
-  const kind = letter.charCodeAt(0) - 97;
-  if (!BUILDINGS[kind]) throw new Error(`cities.json: "${letter}" is no kind of house`);
-  return PLOT.firstKind + kind;
+/** @param {string} letter @param {Record<string, string>} specials letters, and the names of their buildings @param {string[]} names of all special buildings */
+function readBlock(letter, specials, names) {
+  if (letter === '.') return BLOCK.empty;
+  if (letter === '*') return BLOCK.procedural;
+  if (letter === 'g') return BLOCK.garden;
+  const number = names.indexOf(specials?.[letter]);
+  if (number < 0) throw new Error(`cities.json: "${letter}" is no kind of block. List it under "specials", with the name of a special building`);
+  return BLOCK.special + number;
 }
 
-/** @param {{ cities: any[] }} source @param {(x: number, z: number) => Promise<number>} measureLand height of the land at a place @returns {Promise<City[]>} */
-export const readCities = ({ cities }, measureLand) => Promise.all(cities.map(async ({ name, x, z, height, turn = 0, seed = 0, lot, block, road, sidewalk, planters = 0, trees, shrubs, plan }) => {
-  const columns = plan[0].length;
-  if (plan.some((/** @type {string} */ row) => row.length !== columns)) throw new Error(`${name}: every row of the plan must be equally long`);
-  return {
-    x: Math.round(x), z: Math.round(z), y: height ?? await measureLand(x, z), turn: (turn / 180) * Math.PI, seed, lot, block, road, sidewalk, planters,
-    trees: findPlants(trees), shrubs: findPlants(shrubs), columns, rows: plan.length, plots: plan.flatMap((/** @type {string} */ row) => [...row].map(readPlot)),
-  };
-}));
+/** @param {{ cities: any[] }} source @param {string} streets the drawing @param {string[]} specialNames @param {(x: number, z: number) => Promise<number>} measureLand height of the land at a place @returns {Promise<City[]>} */
+export const readCities = ({ cities }, streets, specialNames, measureLand) => {
+  const drawn = readDrawing(streets, HANDLES);
+  return Promise.all(cities.map(async ({ name, x, z, height, turn = 0, seed = 0, road, sidewalk, trees, shrubs, grids = [], specials }) => ({
+    x: Math.round(x), z: Math.round(z), y: height ?? await measureLand(x, z), turn: (turn / 180) * Math.PI, seed, road, sidewalk, trees: findPlants(trees), shrubs: findPlants(shrubs),
+    grids: grids.map((/** @type {{ x: number, z: number, plan: string[] }} */ { x: gridX, z: gridZ, plan }) => {
+      const columns = plan[0].length;
+      if (plan.some((row) => row.length !== columns)) throw new Error(`${name}: every row of a plan must be equally long`);
+      return { x: gridX, z: gridZ, columns, rows: plan.length, plan: plan.flatMap((row) => [...row].map((letter) => readBlock(letter, specials, specialNames))) };
+    }),
+    bends: drawn.filter(({ layer }) => layer === name).flatMap(({ rings }) => rings.map(({ points }) => ({ handles: points.map((spot) => ({ x: Math.round(spot.x), z: Math.round(spot.z) })) }))),
+  })));
+};
 
 /** @param {City[]} cities @returns {Uint8Array} */
 export function packCities(cities) {
@@ -51,9 +60,11 @@ export function packCities(cities) {
 
 /** Everything in assets/cities/source/. */
 export async function readCitySources() {
-  const [source, terrainFile] = await Promise.all([readFile(new URL('source/cities.json', cityDir), 'utf8'), readFile(new URL('../assets/terrain/terrain.bin', import.meta.url))]);
+  const [source, streets, { specialNames }, terrainFile] = await Promise.all([
+    readFile(new URL('source/cities.json', cityDir), 'utf8'), readFile(new URL('source/streets.svg', cityDir), 'utf8'), readBuildingSources(), readFile(new URL('../assets/terrain/terrain.bin', import.meta.url)),
+  ]);
   const terrain = await loadTerrain(new Uint8Array(terrainFile));
-  return readCities(JSON.parse(source), async (x, z) => {
+  return readCities(JSON.parse(source), streets, specialNames, async (x, z) => {
     // The average around the middle, so that the city neither stands on a hill nor lies in a pit.
     await terrain.prepare(x, z, 200);
     const { heights } = terrain.sampler.sampleGrid({ side: 9, spacing: 40, startX: x - 160, startZ: z - 160 });

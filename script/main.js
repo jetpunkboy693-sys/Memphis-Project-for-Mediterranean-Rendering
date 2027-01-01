@@ -1,5 +1,6 @@
 // Main: loads the terrain, connects the parts and runs the game loop.
 import * as THREE from 'three';
+import buildingsUrl from '../assets/buildings/buildings.bin?url';
 import modelUrl from '../assets/models/player.model?url';
 import citiesUrl from '../assets/cities/cities.bin?url';
 import plantsUrl from '../assets/plants/plants.bin?url';
@@ -27,7 +28,7 @@ const MAX_FRAME_TIME = 0.1; // seconds; stops huge jumps after a pause
 
 async function startGame() {
   // --- Files ---
-  const [terrainFile, modelFile, plantFile, cityFile] = await Promise.all([terrainUrl, modelUrl, plantsUrl, citiesUrl].map(async (url) => {
+  const [terrainFile, modelFile, plantFile, cityFile, buildingFile] = await Promise.all([terrainUrl, modelUrl, plantsUrl, citiesUrl, buildingsUrl].map(async (url) => {
     const response = await fetch(url);
     if (!response.ok) throw new Error(`${url} did not load (${response.status})`);
     return response.arrayBuffer();
@@ -50,7 +51,7 @@ async function startGame() {
   const origin = createWorldOrigin();
   const chunkManager = createChunkManager(scene, origin, { terrain: new Uint8Array(terrainFile), plants: new Uint8Array(plantFile), cities: new Uint8Array(cityFile) }, showError);
   const plants = createPlants(scene, origin, chunkManager);
-  const cities = createCities(scene, origin, new Uint8Array(cityFile));
+  const cities = createCities(scene, origin, { cities: new Uint8Array(cityFile), buildings: new Uint8Array(buildingFile) });
   /** What is underfoot: a street or floor, or else the land. @param {number} x @param {number} z local position @param {number} [feet] floors above these do not count */
   const getGround = (x, z, feet) => cities.getGround(x, z, feet) ?? chunkManager.getGround(x, z);
   const player = createPlayer(canvas, origin, getGround, chunkManager.getWater, (x, z) => [...plants.getSolids(x, z), ...cities.getSolids(x, z)]);

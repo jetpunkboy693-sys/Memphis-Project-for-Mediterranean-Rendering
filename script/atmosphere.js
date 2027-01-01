@@ -76,7 +76,7 @@ void main() {
     depthWrite: false,
   }));
   sky.frustumCulled = false; // it is drawn around the camera, wherever that is
-  sky.renderOrder = -1;
+  sky.renderOrder = -9; // before everything else, also before the cities
   scene.add(sky);
 
   // --- Sun: the cube that rocks are made of, far away and glowing. Hills can hide it ---

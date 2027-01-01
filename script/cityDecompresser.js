@@ -1,21 +1,20 @@
-// City decompresser: unpacks cities.bin, which shares out the land of every city: a grid of streets, and on each plot between them one number.
-// That number says which house stands there. The houses themselves are not stored: buildings.js works them out, so a city takes about a hundred bytes.
+// City decompresser: unpacks cities.bin, which says where every city has which streets, and which of its blocks are procedural or special.
+// Nothing else is stored: cityLayout.js works out the plots, lights and planters from that and a seed, and buildings.js the houses. So a city takes about a hundred bytes.
 // The format is described in References/cityInfo.md. The matching compresser is tools/compileCities.js; both use the functions called code....
 import { createNumberCoder } from './bitPacker.js';
 import { codeList, FIELD } from './terrainDecompresser.js';
 
-export const CITIES_MAGIC = [0x4d, 0x50, 0x43, 0x31]; // "MPC1"
+export const CITIES_MAGIC = [0x4d, 0x50, 0x43, 0x32]; // "MPC2"
 export const CITY_STEP = 0.25; // metres; how exactly lengths and heights are stored
 export const TURNS = 256; // steps in a full turn
 
-/** What a plot can hold. From `special` on, numbers stand for single buildings that are made by hand. There are none yet. */
-export const PLOT = { empty: 0, any: 1, firstKind: 2, special: 128 };
+/** What a block of a grid can hold. procedural: houses that follow from the seed. garden: a public one. From `special` on: the same houses around a special building from buildings.bin. */
+export const BLOCK = { empty: 0, procedural: 1, garden: 2, special: 8 };
 
-/** x, z: its middle. y: height of its streets. turn: in radians. lot: width and depth of a plot. block: plots per block, across and deep.
- * road, sidewalk: metres wide. planters: metres between two of them. trees, shrubs: 16-bit numbers of plants, see PLANTS in config.js.
- * columns, rows: how many plots there are. plots: one PLOT number each, row by row.
- * @typedef {{ x: number, z: number, y: number, turn: number, lot: number[], block: number[], road: number, sidewalk: number, planters: number, seed: number,
- *   trees: number[], shrubs: number[], columns: number, rows: number, plots: number[] }} City */
+/** Straight streets with blocks between them. x, z: its middle in the city's own metres. plan: one BLOCK number each, row by row from the north. @typedef {{ x: number, z: number, columns: number, rows: number, plan: number[] }} Grid */
+/** A winding street: the handles of quadratic Bezier curves. Houses stand along it. @typedef {{ handles: { x: number, z: number }[] }} Bend */
+/** x, z: its middle. y: height of its streets. turn: in radians. road, sidewalk: metres wide. trees, shrubs: 16-bit numbers of plants, see PLANTS in config.js.
+ * @typedef {{ x: number, z: number, y: number, turn: number, road: number, sidewalk: number, seed: number, trees: number[], shrubs: number[], grids: Grid[], bends: Bend[] }} City */
 
 /** @param {import('./bitPacker.js').NumberCoder} coder @param {City} [city] @returns {City} */
 export function codeCity(coder, city) {
@@ -25,18 +24,28 @@ export function codeCity(coder, city) {
   const [x, z] = [codeNumber(city?.x ?? 0, FIELD.startX), codeNumber(city?.z ?? 0, FIELD.startZ)];
   const y = length(city?.y);
   const turn = (whole(Math.round(((city?.turn ?? 0) / (Math.PI * 2)) * TURNS)) / TURNS) * Math.PI * 2;
-  const lot = [length(city?.lot[0]), length(city?.lot[1])];
-  const block = [whole(city?.block[0]), whole(city?.block[1])];
-  const [road, sidewalk, planters] = [length(city?.road), length(city?.sidewalk), length(city?.planters)];
+  const [road, sidewalk] = [length(city?.road), length(city?.sidewalk)];
   const seed = whole(city?.seed);
-  const trees = codeList(coder, city?.trees, (id) => codeNumber(id ?? 0, FIELD.texture));
-  const shrubs = codeList(coder, city?.shrubs, (id) => codeNumber(id ?? 0, FIELD.texture));
-  const [columns, rows] = [whole(city?.columns), whole(city?.rows)];
-  /** @type {number[]} */
-  const plots = [];
-  // Hints: the plots to the left and above are often alike.
-  for (let i = 0; i < columns * rows; i++) plots.push(codeNumber(city?.plots[i] ?? 0, FIELD.head, i % columns ? plots[i - 1] : 0, plots[i - columns] ?? 0));
-  return { x, z, y, turn, lot, block, road, sidewalk, planters, seed, trees, shrubs, columns, rows, plots };
+  const plants = (/** @type {number[] | undefined} */ list) => codeList(coder, list, (id) => codeNumber(id ?? 0, FIELD.texture));
+  const [trees, shrubs] = [plants(city?.trees), plants(city?.shrubs)];
+  const grids = codeList(coder, city?.grids, (grid) => {
+    const [gridX, gridZ] = [whole(grid?.x), whole(grid?.z)];
+    const [columns, rows] = [whole(grid?.columns), whole(grid?.rows)];
+    /** @type {number[]} */
+    const plan = [];
+    // Hints: the blocks to the left and above are often alike.
+    for (let i = 0; i < columns * rows; i++) plan.push(codeNumber(grid?.plan[i] ?? 0, FIELD.head, i % columns ? plan[i - 1] : 0, plan[i - columns] ?? 0));
+    return { x: gridX, z: gridZ, columns, rows, plan };
+  });
+  const bends = codeList(coder, city?.bends, (bend) => {
+    let [atX, atZ] = [0, 0];
+    return { handles: codeList(coder, bend?.handles, (handle, i) => {
+      atX += codeNumber((handle?.x ?? 0) - atX, i ? FIELD.x : FIELD.firstX);
+      atZ += codeNumber((handle?.z ?? 0) - atZ, i ? FIELD.z : FIELD.firstZ);
+      return { x: atX, z: atZ };
+    }) };
+  });
+  return { x, z, y, turn, road, sidewalk, seed, trees, shrubs, grids, bends };
 }
 
 /** x, z, radius: a circle around each city, so that only the ones nearby have to be unpacked. @typedef {{ x: number, z: number, radius: number, size: number }} CityPlace */

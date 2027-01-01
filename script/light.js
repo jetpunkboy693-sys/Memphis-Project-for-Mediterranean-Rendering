@@ -3,7 +3,7 @@
 // For reflections, against simple shapes: limbs, trunks and balls.
 // The shadows are drawn in small square blocks on the ground, so they fit the pixel look.
 import * as THREE from 'three';
-import { DAY, FOG, INTERIOR, LIGHT, SHADOWS, SKY, SUN } from './config.js';
+import { CITY, DAY, FOG, INTERIOR, LIGHT, SHADOWS, SKY, SUN } from './config.js';
 import { clamp, lerp, smooth, toLinear } from './shorthands.js';
 
 const glsl = (/** @type {number} */ value) => value.toFixed(4);
@@ -102,21 +102,24 @@ const areas = Array.from({ length: SHADOWS.groups }, () => new THREE.Vector4());
 const ends = new Int32Array(SHADOWS.groups);
 /** Place, turn, size and shape of every plant that casts a shadow now; see setShadowPlants. */
 const plantSpots = new THREE.DataTexture(new Float32Array(SHADOWS.plants * 8), SHADOWS.plants * 2, 1, THREE.RGBAFormat, THREE.FloatType);
-/** Lamps of the houses nearby, and the one city whose houses and lamps count. */
+const vec4s = (/** @type {number} */ count) => ({ value: Array.from({ length: count }, () => new THREE.Vector4()) });
+/** Lamps in the rooms nearby, and streetlights. frames: x and z of the middle of their house, and the cosine and sine of its turn. spots: in the house's own metres; w is the floor of the room. */
 export const lampUniforms = {
-  lampPower: lightUniforms.lampPower, blockFrame: { value: new THREE.Vector4() }, blockTurn: { value: new THREE.Vector2(1, 0) }, lampCount: { value: 0 },
-  lampSpots: { value: Array.from({ length: INTERIOR.light.most }, () => new THREE.Vector4()) }, lampRooms: { value: Array.from({ length: INTERIOR.light.most }, () => new THREE.Vector4()) },
+  lampPower: lightUniforms.lampPower, townHeight: { value: 0 }, lampCount: { value: 0 }, lampSpots: vec4s(INTERIOR.light.most), lampRooms: vec4s(INTERIOR.light.most), lampFrames: vec4s(INTERIOR.light.most),
+  streetCount: { value: 0 }, streetLamps: vec4s(CITY.lights.most),
 };
+/** @param {number} wide @param {number} high */
+const numberPicture = (wide, high) => new THREE.DataTexture(new Float32Array(wide * high * 4), wide, high, THREE.RGBAFormat, THREE.FloatType);
 /** Furniture that throws shadows: one row for every lamp, and two places for every thing: its lowest and its highest corner. */
-const roomThings = new THREE.DataTexture(new Float32Array(INTERIOR.shadow.most * 2 * INTERIOR.light.most * 4), INTERIOR.shadow.most * 2, INTERIOR.light.most, THREE.RGBAFormat, THREE.FloatType);
+const roomThings = numberPicture(INTERIOR.shadow.most * 2, INTERIOR.light.most);
+/** Buildings and street things. The first row has 3 places for each group: its frame, its outline seen from above, and its height with the boxes that are its own. The second row has 2 places for each box. */
+const shadowBoxes = numberPicture(Math.max(SHADOWS.buildings * 3, SHADOWS.boxes * 2), 2);
 /** All materials share these. Nothing is ever drawn into a shadow picture: every shadow is worked out from these few numbers. */
 export const casterUniforms = {
   ...lightUniforms, ...lampUniforms,
   casterFrom: { value: from }, casterTo: { value: to }, casterCount: { value: 0 },
   casterAreas: { value: areas }, casterEnds: { value: ends },
-  blockCount: { value: 0 },
-  shadowBlocks: { value: Array.from({ length: SHADOWS.blocks }, () => new THREE.Vector4()) }, blockTops: { value: new Float32Array(SHADOWS.blocks) },
-  roomThings: { value: roomThings },
+  groupCount: { value: 0 }, shadowBoxes: { value: shadowBoxes }, roomThings: { value: roomThings },
   plantShapes: { value: /** @type {THREE.DataTexture | null} */ (null) }, plantSpots: { value: plantSpots }, plantCount: { value: 0 },
 };
 
@@ -219,31 +222,46 @@ export function setShadowPlants(plants) {
   plantSpots.needsUpdate = true;
 }
 
-/** Houses, as boxes that all stand in one city. @param {{ x: number, y: number, z: number, turn: number } | null} frame where that city's middle is, local, and how it is turned
- * @param {{ x0: number, x1: number, z0: number, z1: number, y1: number }[]} blocks nearest first, in the city's own metres
- * @param {import('./buildings.js').Lamp[]} [lamps] nearest first */
-export function setShadowBlocks(frame, blocks, lamps = []) {
-  const count = frame ? Math.min(blocks.length, SHADOWS.blocks) : 0;
-  casterUniforms.blockCount.value = count;
-  lampUniforms.lampCount.value = frame ? Math.min(lamps.length, INTERIOR.light.most) : 0;
+/** Where something stands, in local metres. @typedef {{ x: number, z: number, turn: number }} Frame */
+/** Things that cast shadows together. boxes: lowest and highest x, y and z of each, in its own metres and above the streets. @typedef {{ frame: Frame, boxes: number[][] }} ShadowGroup */
+
+/** Buildings and things on the streets of one city. @param {number} height of its streets @param {ShadowGroup[]} groups nearest first */
+export function setShadowBuildings(height, groups) {
+  const numbers = /** @type {Float32Array} */ (shadowBoxes.image.data);
+  const row = shadowBoxes.image.width * 4;
+  lampUniforms.townHeight.value = height;
+  let [count, used] = [0, 0];
+  for (const { frame, boxes } of groups) {
+    if (count === SHADOWS.buildings || used + boxes.length > SHADOWS.boxes) break;
+    const edge = (/** @type {number} */ i, /** @type {(...values: number[]) => number} */ choose) => choose(...boxes.map((box) => box[i]));
+    numbers.set([frame.x, frame.z, Math.cos(frame.turn), Math.sin(frame.turn), edge(0, Math.min), edge(4, Math.min), edge(1, Math.max), edge(5, Math.max), edge(3, Math.max), used, boxes.length, 0], count++ * 12);
+    for (const [x0, x1, y0, y1, z0, z1] of boxes) numbers.set([x0, y0, z0, 0, x1, y1, z1, 0], row + used++ * 8);
+  }
+  casterUniforms.groupCount.value = count;
+  shadowBoxes.needsUpdate = true;
+}
+
+/** Lamps in rooms. @param {{ frame: Frame, lamp: import('./buildings.js').Lamp }[]} lamps nearest first */
+export function setLamps(lamps) {
+  const count = Math.min(lamps.length, INTERIOR.light.most);
+  lampUniforms.lampCount.value = count;
+  if (!count) return;
   const things = /** @type {Float32Array} */ (roomThings.image.data);
   const row = INTERIOR.shadow.most * 8;
-  roomThings.needsUpdate = lampUniforms.lampCount.value > 0;
-  lamps.slice(0, lampUniforms.lampCount.value).forEach(({ x, y, z, floor, room, casters }, i) => {
+  lamps.slice(0, count).forEach(({ frame, lamp: { x, y, z, floor, room, casters } }, i) => {
     things.fill(0, i * row, (i + 1) * row);
     for (let n = 0; n < casters.length / 6; n++) things.set([...casters.subarray(n * 6, n * 6 + 3), 1, ...casters.subarray(n * 6 + 3, n * 6 + 6), 0], i * row + n * 8);
     lampUniforms.lampSpots.value[i].set(x, y, z, floor);
     lampUniforms.lampRooms.value[i].set(room.x0, room.z0, room.x1, room.z1);
+    lampUniforms.lampFrames.value[i].set(frame.x, frame.z, Math.cos(frame.turn), Math.sin(frame.turn));
   });
-  if (!frame) return;
-  casterUniforms.blockFrame.value.set(frame.x, frame.y, frame.z, 0);
-  casterUniforms.blockTurn.value.set(Math.cos(frame.turn), Math.sin(frame.turn));
-  const inset = 0.04; // so that a wall does not shade itself
-  for (let i = 0; i < count; i++) {
-    const { x0, x1, z0, z1, y1 } = blocks[i];
-    casterUniforms.shadowBlocks.value[i].set(x0 + inset, z0 + inset, x1 - inset, z1 - inset);
-    casterUniforms.blockTops.value[i] = y1;
-  }
+  roomThings.needsUpdate = true;
+}
+
+/** Streetlights. @param {{ x: number, y: number, z: number }[]} spots nearest first, local */
+export function setStreetLamps(spots) {
+  lampUniforms.streetCount.value = Math.min(spots.length, CITY.lights.most);
+  spots.slice(0, CITY.lights.most).forEach(({ x, y, z }, i) => lampUniforms.streetLamps.value[i].set(x, y, z, 0));
 }
 
 /** hitCaster: the kind of simple shape a ray hits, or -1. shadowAt: how much light is left at a spot. */
@@ -255,11 +273,9 @@ uniform int casterEnds[${SHADOWS.groups}];
 uniform highp sampler2D plantShapes;
 uniform highp sampler2D plantSpots;
 uniform int plantCount;
-uniform vec4 blockFrame;
-uniform vec2 blockTurn;
-uniform int blockCount;
-uniform vec4 shadowBlocks[${SHADOWS.blocks}];
-uniform float blockTops[${SHADOWS.blocks}];
+uniform float townHeight;
+uniform int groupCount;
+uniform highp sampler2D shadowBoxes;
 int hitCaster(vec3 spot, vec3 ray, int first, int last) {
   for (int i = first; i < last; i++) {
     vec4 a = casterFrom[i];
@@ -335,18 +351,29 @@ float shadowAt(vec3 spot) {
     if (last > first && all(greaterThan(spot.xz, area.xy)) && all(lessThan(spot.xz, area.zw)) && hitCaster(spot, SUN, first, last) >= 0) return dark;
     first = last;
   }
-  if (blockCount > 0) {
-    // Houses: where does the ray enter and leave each box?
-    vec3 off = spot - blockFrame.xyz;
-    vec3 from = vec3(blockTurn.x * off.x - blockTurn.y * off.z, off.y, blockTurn.y * off.x + blockTurn.x * off.z);
-    vec3 ray = vec3(blockTurn.x * SUN.x - blockTurn.y * SUN.z, SUN.y, blockTurn.y * SUN.x + blockTurn.x * SUN.z);
-    vec2 flatRay = 1.0 / (ray.xz + vec2(0.00001));
-    for (int i = 0; i < blockCount; i++) {
-      vec2 a = (shadowBlocks[i].xy - from.xz) * flatRay;
-      vec2 b = (shadowBlocks[i].zw - from.xz) * flatRay;
-      vec2 enter = min(a, b);
-      vec2 leave = max(a, b);
-      if (max(max(enter.x, enter.y), 0.0) < min(min(leave.x, leave.y), (blockTops[i] - from.y) / ray.y)) return dark;
+  // Buildings and street things: does the ray pass through the outline of a group? Then each of its boxes is asked.
+  for (int i = 0; i < groupCount; i++) {
+    vec4 frame = texelFetch(shadowBoxes, ivec2(i * 3, 0), 0);
+    vec4 outline = texelFetch(shadowBoxes, ivec2(i * 3 + 1, 0), 0);
+    vec2 off = spot.xz - frame.xy;
+    vec3 from = vec3(frame.z * off.x - frame.w * off.y, spot.y - townHeight, frame.w * off.x + frame.z * off.y);
+    vec3 inverse = 1.0 / (vec3(frame.z * SUN.x - frame.w * SUN.z, SUN.y, frame.w * SUN.x + frame.z * SUN.z) + vec3(0.00001));
+    vec2 a = (outline.xy - from.xz) * inverse.xz;
+    vec2 b = (outline.zw - from.xz) * inverse.xz;
+    vec2 enter = min(a, b);
+    vec2 leave = max(a, b);
+    float first3 = max(max(enter.x, enter.y), 0.0);
+    float last3 = min(leave.x, leave.y);
+    if (first3 >= last3) continue;
+    vec4 list = texelFetch(shadowBoxes, ivec2(i * 3 + 2, 0), 0);
+    if (first3 >= (list.x - from.y) * inverse.y) continue;
+    int last = int(list.y + list.z);
+    for (int n = int(list.y); n < last; n++) {
+      vec3 low = (texelFetch(shadowBoxes, ivec2(n * 2, 1), 0).xyz - from) * inverse;
+      vec3 high = (texelFetch(shadowBoxes, ivec2(n * 2 + 1, 1), 0).xyz - from) * inverse;
+      vec3 in3 = min(low, high);
+      vec3 out3 = max(low, high);
+      if (max(max(in3.x, in3.y), max(in3.z, 0.0)) < min(min(out3.x, out3.y), out3.z)) return dark;
     }
   }
   // Seen from above, a plant's shadow lies in a strip that points away from the sun. Outside it, its triangles are never touched.
@@ -370,30 +397,52 @@ float shadowAt(vec3 spot) {
   return 1.0;
 }`;
 
-/** findLamp: the lamp of the room that a spot lies in, or -1. lampLight: its light. Walls keep it inside. toTown turns a spot from local metres to the city's own.
- * normal: a direction in the world. Needs blockFrame and blockTurn. */
+/** lampAt: the light of lamps and streetlights at a spot, both in local metres. side: where the surface looks. findLamp: the lamp of the room that a spot lies in, or -1. Walls keep its light inside.
+ * toFrame, turnTo: from local metres to the own ones of a lamp's house. Needs townHeight. */
 export const LAMP_CODE = `uniform float lampPower;
 uniform int lampCount;
 uniform vec4 lampSpots[${INTERIOR.light.most}];
 uniform vec4 lampRooms[${INTERIOR.light.most}];
-vec3 turnToTown(vec3 way) { return vec3(blockTurn.x * way.x - blockTurn.y * way.z, way.y, blockTurn.y * way.x + blockTurn.x * way.z); }
-vec3 toTown(vec3 spot) { return turnToTown(spot - blockFrame.xyz); }
-int findLamp(vec3 place) {
+uniform vec4 lampFrames[${INTERIOR.light.most}];
+uniform int streetCount;
+uniform vec4 streetLamps[${CITY.lights.most}];
+vec3 turnTo(vec4 frame, vec3 way) { return vec3(frame.z * way.x - frame.w * way.z, way.y, frame.w * way.x + frame.z * way.z); }
+vec3 toFrame(vec4 frame, vec3 spot) { return turnTo(frame, vec3(spot.x - frame.x, spot.y - townHeight, spot.z - frame.y)); }
+int findLamp(vec3 spot) {
   for (int i = 0; i < lampCount; i++) {
     vec4 room = lampRooms[i];
+    vec3 place = toFrame(lampFrames[i], spot);
     // Half a wall further than the room, so that the opening between two rooms is lit, but never the outside of the house.
-    if (all(greaterThan(place.xz, room.xy - 0.15)) && all(lessThan(place.xz, room.zw + 0.15)) && place.y > lampSpots[i].w - 0.05 && place.y < lampSpots[i].y + 0.7) return i;
+    if (all(greaterThan(place.xz, room.xy - 0.15)) && all(lessThan(place.xz, room.zw + 0.15)) && place.y > lampSpots[i].w - 0.05 && place.y < lampSpots[i].y + 0.72) return i;
   }
   return -1;
 }
 vec3 lampLight(int lamp, vec3 place, vec3 side) {
-  if (lamp < 0 || lampPower < 0.01) return vec3(0.0);
+  if (lampPower < 0.01) return vec3(0.0);
   vec3 way = lampSpots[lamp].xyz - place;
   float facing = 0.4 + 0.6 * max(0.0, dot(side, normalize(way)));
   return ${vec3(toLinear(INTERIOR.lamp))} * lampPower * ${glsl(INTERIOR.light.power)} * facing / (1.0 + dot(way, way) * ${glsl(INTERIOR.light.fade)});
+}
+vec3 streetLight(vec3 spot, vec3 side) {
+  if (lampPower < 0.01) return vec3(0.0);
+  float sum = 0.0;
+  for (int i = 0; i < streetCount; i++) {
+    vec3 way = streetLamps[i].xyz - spot;
+    float away = length(way);
+    if (away > ${glsl(CITY.lights.reach)}) continue;
+    // In a few clear steps, like the haze.
+    float fade = floor((1.0 - away / ${glsl(CITY.lights.reach)}) * 6.0 + 0.5) / 6.0;
+    sum += fade * (0.35 + 0.65 * max(0.0, dot(side, way / away)));
+  }
+  return ${vec3(toLinear(CITY.lights.color))} * lampPower * ${glsl(CITY.lights.power)} * min(sum, 1.2);
+}
+vec3 lampAt(vec3 spot, vec3 side) {
+  int lamp = findLamp(spot);
+  return lamp < 0 ? streetLight(spot, side) : lampLight(lamp, toFrame(lampFrames[lamp], spot), turnTo(lampFrames[lamp], side));
 }`;
 
-/** isShaded: does furniture or a person stand between a spot in a room and its lamp? A ray goes there and back, as for shadows outside. Needs LAMP_CODE and RAY_CODE. */
+/** isShaded: does furniture or a person stand between a spot in a room and its lamp? A ray goes there and back, as for shadows outside. Needs LAMP_CODE and RAY_CODE.
+ * place, side: in the own metres of the lamp's house. */
 export const ROOM_SHADOW_CODE = `uniform highp sampler2D roomThings;
 bool isShaded(int lamp, vec3 place, vec3 side) {
   // In small squares along the surface, and a little off it.
@@ -412,9 +461,10 @@ bool isShaded(int lamp, vec3 place, vec3 side) {
     if (max(max(enter.x, enter.y), max(enter.z, 0.0)) < min(min(leave.x, leave.y), min(leave.z, 0.98))) return true;
   }
   // People: the same limbs as in the sun.
-  vec3 ray = normalize(vec3(blockTurn.x * way.x + blockTurn.y * way.z, way.y, -blockTurn.y * way.x + blockTurn.x * way.z));
-  vec3 spot = vec3(blockTurn.x * from.x + blockTurn.y * from.z, from.y, -blockTurn.y * from.x + blockTurn.x * from.z) + blockFrame.xyz;
-  return casterEnds[0] > 0 && hitCaster(spot, ray, 0, casterEnds[0]) >= 0;
+  if (casterEnds[0] == 0) return false;
+  vec4 back = vec4(0.0, 0.0, lampFrames[lamp].z, -lampFrames[lamp].w);
+  vec3 spot = turnTo(back, from) + vec3(lampFrames[lamp].x, townHeight, lampFrames[lamp].y);
+  return hitCaster(spot, normalize(turnTo(back, way)), 0, casterEnds[0]) >= 0;
 }`;
 
 /** What a ray sees when it hits each kind, for reflections. */

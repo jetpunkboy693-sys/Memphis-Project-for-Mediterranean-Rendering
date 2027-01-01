@@ -268,8 +268,9 @@ export const FLOOD = { height: 0.3, seconds: 260 };
 export const PLACES = [
   { name: 'Saqqara, from the fields', x: -2300, z: -2000, y: 62, yaw: 1.1, pitch: -0.06 },
   { name: 'Saqqara plateau', x: -2650, z: -2600, y: 128, yaw: 1.06, pitch: -0.2 },
-  { name: 'Memphis', x: 190, z: 170, y: 90, yaw: 0.85, pitch: -0.3 },
-  { name: 'Streets of Memphis', x: 35, z: -6, y: 24, yaw: -1.15, pitch: 0 },
+  { name: 'Memphis', x: 190, z: 190, y: 95, yaw: 0.75, pitch: -0.35 },
+  { name: 'Grid streets of Memphis', x: 42, z: 20, y: 24, yaw: 1.43, pitch: 0 },
+  { name: 'Winding streets of Memphis', x: -190, z: 48, y: 24, yaw: 1.5, pitch: 0 },
   { name: 'Nile', x: 4250, z: 750, y: 75, yaw: -0.5, pitch: -0.25 },
   { name: 'River bank, from the water', x: 4560, z: 400, y: 20, yaw: 0.6, pitch: -0.03 },
   { name: 'Island in the Nile', x: 2850, z: -6650, y: 150, yaw: 0, pitch: -0.3 },
@@ -298,98 +299,83 @@ export const BLOTS = [
   { pixel: 8, amount: 0.5 },
 ];
 
-// Cities: streets, sidewalks and planters. Metres; colours are 0-255. Which houses stand where is in assets/cities/source/cities.json. See cityLayout.js.
+// Cities: streets, sidewalks and what stands on them. Metres; colours are 0-255. Which streets and buildings a city has is in assets/cities/source. See cityLayout.js.
 export const CITY = {
+  cell: 4, // the grid that buildings are mapped to: a house takes 3 x 4 of these, for example
   kerb: 0.15, // the sidewalk lies this much above the street
   kerbWide: 0.22,
   sink: 0.15, // the ground under a city lies this much below its streets
   shoulder: 6, // the land stays level for this far around it, and then turns back into itself over `blend` metres
   blend: 55,
   depthPull: 0.003, // the same as for shapes: keeps distant ground from poking through
+  // Blocks between grid streets: how many cells wide they can be, and how deep each row of houses and the alley between the two rows are.
+  grid: { across: [10, 14], row: 4, alley: 1, houses: [3, 3, 4, 4, 5] },
+  // Winding streets: widths and depths of the plots along them, in cells. gap: metres between two plots, which become small alleys with flowers. ground: metres of green beyond the sidewalk.
+  winding: { houses: [3, 3, 4], depths: [3, 3, 4], gap: [1.6, 4.5], ground: 20, step: 2.5 },
+  roundabout: { radius: 6, chance: 0.14 }, // radius: of the middle of its road
+  lights: { every: 24, high: 4.6, arm: 1.25, reach: 11, power: 1.5, most: 12, color: [255, 212, 140] }, // streetlights. most: that can shine at the same time, the nearest first
+  signals: { seconds: 14, yellow: 0.14, back: 1.2 }, // traffic lights: a whole round, the share of it that is yellow, and metres they stand from the corner
+  dumpsters: 13, // metres between two in an alley, about
   // reach: metres from which a door can be opened. seconds: that it takes. most: doors that can be open at the same time. shutsAt: metres from the player at which it falls shut.
   doors: { reach: 2.1, seconds: 0.45, most: 8, shutsAt: 30 },
   insideUntil: 20, // furniture is only drawn in houses this near, and only in rooms that show through a window or door
   nearWall: 1.3, // metres from a house at which the camera starts to see things right in front of it (VIEW.close)
-  roomsUntil: 34, // houses this near have rooms; up to detailUntil they have windows; further off they are plain shapes
-  detailUntil: 260,
-  asphalt: [50, 48, 50], sandstone: [232, 200, 132], kerbColor: [206, 142, 78], lineColor: [214, 178, 96], planterColor: [218, 150, 80], soil: [122, 92, 62],
-  teeth: { every: 0.75, gap: 0.62, long: 0.32 }, // of the coloured band around a roof
-  // Empty plots are small gardens: a big tree in the middle with a seat around it, smaller trees and shrubs in the corners. Metres from the middle.
-  garden: { half: 6.2, path: 1.7, treeSize: 1, treeAt: 4.3, shrubAt: [[3.4, 4.9], [5, 3.3], [4.9, 5]] },
-  // Room for a tree in the middle and a shrub on each side.
-  planter: { long: 3, wide: 1.15, high: 0.32, rim: 0.14, fromKerb: 0.45, fromCorner: 4.5, shrubAt: 1, treeSize: 0.62, shrubSize: 0.62 },
+  roomsUntil: 30, // houses this near have rooms; up to detailUntil they have windows; further off they are plain shapes
+  detailUntil: 120,
+  adjacent: 38, // metres: while somebody is indoors, houses further away than this are not drawn
+  asphalt: [56, 54, 56], sandstone: [232, 200, 140], kerbColor: [206, 142, 78], lineColor: [222, 190, 112], planterColor: [222, 150, 76], soil: [122, 92, 62], iron: [52, 60, 62], dumpster: [[62, 104, 92], [70, 92, 128], [126, 86, 58]],
+  garden: { path: 2.2, edge: 1.6, treeSize: 1 },
+  // Flush with the sidewalk. Room for a tree in the middle and a bush on each side.
+  planter: { every: 12, long: 3, wide: 1.15, high: 0.025, rim: 0.13, fromKerb: 0.4, fromCorner: 9, bushAt: 1, treeSize: 0.62, bushSize: 0.6 },
 };
 
-// Houses. Every kind is a list of attributes; buildings.js makes the walls, windows and rooms from them. The number in cities.bin follows from the order: only ever add to the end.
-// wide, deep: share of the plot. wall, band, trim, shutter, door: colours 0-255. The roof is an open terrace: band is the colour of its floor, and of the toothed cloth that hangs over its edge,
-// bandHeight metres long. parapet: height of the low wall around it. stripe: a dashed line under it.
-// tall: share of these houses that have a second story. plinth: a dark foot and corners. shop: a wide window with goods. window: width, sill and top. spacing: metres between windows.
-/** @typedef {{ name: string, wide: number[], deep: number[], wall: number[], band: number[], trim: number[], bandHeight: number, parapet: number, shutter: number[], door: number[], tall: number, stripe?: number[], plinth?: boolean, shop?: boolean,
- *   window: number[], spacing: number }} Building */
-/** @type {Building[]} */
-export const BUILDINGS = [
-  // The two houses in cairostreets.png come first.
-  { name: 'shop', wide: [0.8, 0.9], deep: [0.72, 0.8], wall: [226, 178, 104], band: [222, 150, 88], trim: [158, 84, 40], bandHeight: 0.72, parapet: 0.4, shutter: [122, 66, 36], door: [138, 78, 42], tall: 0.35, plinth: true, shop: true, window: [1, 1.25, 1.95], spacing: 3 },
-  { name: 'white house', wide: [0.74, 0.88], deep: [0.68, 0.78], wall: [236, 218, 194], band: [230, 200, 112], trim: [200, 178, 152], bandHeight: 0.7, parapet: 0.4, shutter: [92, 112, 158], door: [84, 102, 148], tall: 0.55, stripe: [104, 104, 156], window: [0.9, 1.25, 1.95], spacing: 2.6 },
-  { name: 'mud house', wide: [0.6, 0.76], deep: [0.6, 0.72], wall: [202, 160, 112], band: [184, 138, 92], trim: [134, 96, 62], bandHeight: 0.6, parapet: 0.35, shutter: [112, 80, 54], door: [122, 86, 56], tall: 0.15, window: [0.7, 1.35, 1.9], spacing: 3.4 },
-  { name: 'rose house', wide: [0.7, 0.84], deep: [0.66, 0.76], wall: [222, 172, 136], band: [240, 214, 170], trim: [168, 104, 78], bandHeight: 0.68, parapet: 0.4, shutter: [92, 132, 118], door: [150, 74, 58], tall: 0.6, stripe: [176, 92, 62], window: [0.85, 1.25, 2], spacing: 2.4 },
-  { name: 'sand store', wide: [0.82, 0.92], deep: [0.7, 0.8], wall: [218, 194, 148], band: [196, 122, 74], trim: [120, 86, 58], bandHeight: 0.7, parapet: 0.4, shutter: [98, 124, 96], door: [104, 76, 52], tall: 0.25, plinth: true, shop: true, window: [1.1, 1.25, 1.95], spacing: 3.2 },
-];
+// The core of the building engine: sizes that all styles share, in metres. See housePlan.js.
 export const HOUSE = {
-  wall: 0.28, storey: 3.2, roof: 0.22, yard: 0.9, kerb: CITY.kerb, door: [1.25, 2.35], frame: 0.11, // metres
-  stairs: { long: 4.7, wide: 1.2, steps: 15, headroom: 2.05, rail: 0.9, aisle: 0.7 },
-  dark: [44, 34, 28], glass: [170, 204, 214], wood: [150, 104, 62],
+  kerb: CITY.kerb, ground: CITY.kerb + 0.15, // the floor downstairs is one step above the yard
+  storey: 3, slab: 0.22, wall: 0.28, inner: 0.2, parapetWall: 0.2,
+  margin: 0.55, setback: 0.7, // to the sides and the front of the plot
+  room: 4.5, hallDeep: 4.9, // a room is at least this big; the hall is deeper, because the stairs are in it
+  door: [1.2, 2.3], terraceDoor: [1, 2.12], passage: [1, 2.15], shopWindow: [0.8, 1.95], // wide and high; for the shop: from and to
+  sideWindows: 0.7, // share of the walls beside and behind a house that have windows
+  screens: 0.3, // share of the windows with a reed screen instead of shutters
+  stairs: { long: 2, landing: 1, wide: 1.1, steps: 8, rail: 0.9 }, // one flight
+  frame: 0.1, merlons: 0.85,
+  dark: [44, 34, 28], glass: [176, 208, 214], wood: [150, 104, 62], gold: [222, 176, 84],
   goods: [[232, 170, 60], [196, 72, 48], [128, 148, 74], [236, 206, 120], [150, 60, 66]],
 };
 // What makes a house look lived in from outside; see yards.js. Metres, and shares of the houses that have something.
 export const YARD = {
-  earth: [202, 166, 116], lawn: [134, 154, 88], soil: [112, 82, 56], greens: [[116, 156, 74], [84, 124, 58], [132, 164, 96]], tomato: [206, 70, 48],
-  bed: { deep: 1.15, long: [3.2, 6], high: 0.4, spacing: 0.42 }, // raised garden beds
-  awning: { chance: 0.55, deep: 0.95, drop: 0.1 }, // cloth over doors; shops always have one over their window
-  beams: 0.95, // metres between two beam ends
-  worn: 0.45, // chance that a wall has a place where its plaster came off
-  terrace: { lounge: 0.6, washing: 0.5, rug: 0.35 },
+  earth: [204, 168, 118], lawn: [134, 154, 88], soil: [112, 82, 56], greens: [[116, 156, 74], [84, 124, 58], [132, 164, 96]], tomato: [206, 70, 48],
+  bed: { deep: 1.15, long: [3.2, 6], high: 0.4, spacing: 0.44 }, // raised garden beds
+  awnings: 0.6, // over front doors; shops always have one over their window
+  beams: 1.1, // metres between two beam ends
+  worn: 0.4, // chance that a wall has a place where its plaster came off
+  terrace: { washing: 0.25, lounge: 0.55, doves: 0.68, pots: 0.3 }, // what a part of a terrace holds, as limits for one random number. The first part always has washing
   tint: 0.05, // how much the walls of two houses of one kind differ
   repainted: 0.45, // share of the houses whose owners chose one of these for their door and shutters
   paints: [[74, 112, 150], [86, 134, 118], [150, 70, 54], [178, 132, 62], [112, 88, 126], [98, 120, 76]],
 };
 
-// Rooms. required: what every house must have: how many, and where it goes if there is room: the front or back of the ground floor, somewhere private (upstairs, or else in the back), or spread over all rooms.
-// The first in the list chooses its place first.
-// To add something, give it a line here and a function in REQUIRED (rooms.js). spots: where cabinets can stand after that: a wall, seen from inside, and how far along it, 0-1. filled: how many of them are used.
+// What is inside: colours, lamps and shadows. Which furniture a room gets is in rooms.js, and how each piece is made in furniture.js.
 export const INTERIOR = {
-  // The place right behind the front door: metres to each side of the door, and into the room. Nothing that says awayFromDoor may lie in it.
-  entrance: { beside: 0.7, deep: 2.9 },
-  required: [
-    { name: 'dining', count: [1, 1], likes: 'front', awayFromDoor: true }, // a carpet or a table to eat at
-    { name: 'bed', count: [1, 1], likes: 'private', awayFromDoor: true }, // on a raised frame
-    { name: 'mattress', count: [1, 2], likes: 'private', awayFromDoor: true, isLow: true }, // isLow: people can step over it, so it may lie in the way to the stairs
-    { name: 'kitchen', count: [1, 1], likes: 'back' },
-    { name: 'flowers', count: [2, 2], likes: 'any' },
-  ],
   // A floor is only used where its colour lies at least floorGap away from that of the walls.
   floors: [
     { color: [166, 92, 62], pattern: /** @type {const} */ ('tiles') }, { color: [122, 82, 54], pattern: /** @type {const} */ ('wood') }, { color: [122, 134, 140], pattern: /** @type {const} */ ('tiles') },
-    { color: [150, 104, 68], pattern: /** @type {const} */ ('wood') }, { color: [226, 216, 196], pattern: /** @type {const} */ ('tiles') }, { color: [104, 124, 112], pattern: /** @type {const} */ ('tiles') },
+    { color: [150, 104, 68], pattern: /** @type {const} */ ('wood') }, { color: [104, 124, 112], pattern: /** @type {const} */ ('tiles') },
   ],
   floorGap: 75,
-  spots: [
-    { wall: 'back', share: 0.18 }, { wall: 'back', share: 0.5 }, { wall: 'back', share: 0.82 }, { wall: 'left', share: 0.3 }, { wall: 'right', share: 0.3 },
-    { wall: 'left', share: 0.72 }, { wall: 'right', share: 0.72 }, { wall: 'front', share: 0.2 }, { wall: 'front', share: 0.8 },
-  ],
-  filled: 0.5,
-  hangings: 0.6, // chance that a room has a cloth on its wall
   woods: [[156, 108, 66], [128, 84, 52], [176, 132, 84]],
   jars: [[186, 104, 66], [214, 178, 128], [92, 116, 136], [150, 72, 52]],
   cloths: [[168, 54, 48], [58, 92, 142], [196, 140, 58], [92, 118, 76], [134, 74, 110]],
   linen: [228, 214, 184], stone: [196, 182, 158], water: [96, 148, 166], clay: [176, 116, 78], ember: [255, 132, 52], pot: [70, 62, 60],
   leaf: [88, 128, 62], blossoms: [[222, 84, 92], [238, 190, 76], [176, 128, 206], [238, 232, 224]], pollen: [240, 206, 96],
   lamp: [255, 206, 122],
+  lit: 0.7, // share of the windows that have light behind them at night
   // Lamps are off by day. power: how bright they make a room. fade: how quickly that gets less with distance. most: lamps that can shine at the same time, the nearest first.
-  light: { power: 1.5, fade: 0.07, most: 32 },
-  // Shadows of furniture and people, away from the lamp. most: things in one room that throw one. day: brightness that is left in one by day, when light comes from everywhere.
+  light: { power: 1.5, fade: 0.07, most: 24 },
+  // Shadows of furniture and people, away from the lamp. most: things in one room that throw one. room: brightness of a room by day, where the sun does not reach. day: what is left of that in a shadow.
   // night: share of the lamp's light that still gets there. block: they are drawn in squares of this size, in metres.
-  shadow: { most: 32, day: 0.56, night: 0.22, block: 0.0625 },
+  shadow: { most: 24, room: 0.98, day: 0.66, night: 0.22, block: 0.0625 },
 };
 
 // Day and night. The sun rises in the east at 6 and sets in the west at 18; the moon stands opposite it.
@@ -478,7 +464,8 @@ export const SHADOWS = {
   leaves: 0.45, // size of the leaves in a shadow: below 1 is bigger than the real ones, so they still show in the squares
   block: 0.0625, // they are drawn in squares of this size
   light: 0.66, // how bright the ground in a shadow still is
-  blocks: 20, // houses that can cast one at the same time, the nearest first
+  buildings: 24, // groups of boxes that can cast one at the same time, the nearest first: a house, or something on a street
+  boxes: 192, // that they are all made of: parts of houses, washing, awnings, lights, dumpsters
 };
 
 // Flowing water. Ripples drift along the river, in a few pictures per second.
@@ -519,6 +506,9 @@ export const PARTICLES = {
   splash: { ...bits, from: 0.4, full: 3, every: 0.42, count: 16, ahead: 0.35, size: [0.018, 0.05], up: [1.2, 3.1], out: 1.1, carried: 0.55, fall: 9.8, drag: 0, grow: 0, seconds: [0.5, 0.8], colors: [[186, 214, 224], [130, 172, 190], [224, 236, 238]], sinks: true },
   dust: { ...bits, from: 4.5, full: 7.5, every: 0.45, count: 22, ahead: 0.1, size: [0.012, 0.035], up: [0.4, 1.7], out: 1.1, carried: 0.3, fall: 0.3, drag: 2.4, grow: 1.6, seconds: [0.5, 1.3], colors: [[226, 200, 154], [210, 180, 132], [236, 214, 174]] },
 };
+
+// Bloom: what is brighter than `from` shines over its edges, in full from `full` on. In squares of `block` game pixels, `reach` squares far.
+export const BLOOM = { from: 0.92, full: 1.35, strength: 0.34, block: 2, reach: 5 };
 
 // Old TV look (V), drawn in game pixels. scanline: how dark every second row of game pixels is. 0 = not at all, 1 = black.
 // vignette: how dark the corners get. from, to: where that starts and is complete; 0 = the middle of the picture, 1 = the middle of a side.

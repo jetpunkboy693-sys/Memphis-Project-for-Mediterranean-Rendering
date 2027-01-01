@@ -1,239 +1,219 @@
-// Yards: everything that makes a house look lived in from outside: garden beds, benches and jars behind it, cloth over its door, worn plaster
-// on its walls, and cushions and washing on its terrace. Like the house itself, all of it follows from the seed.
-// Places are in the house's own metres: the front looks to +z. isFlat: seen from further away, so small things are left out or made simpler.
-import { createPile, onWall, PATTERN, shade } from './blocks.js';
+// Yards: what makes a building look lived in from outside. The garden behind it, the court in an L or a U, and what stands on its terraces: washing that dries
+// in the wind, cushions, a dovecote. Also the public gardens, and the alleys between houses. Like the house itself, all of it follows from the seed.
+// detail: 0 = from nearby, 1 = from further away, where small things are left out.
+import { createPile, onFace, overlaps, pick, PATTERN, shade } from './blocks.js';
 import { CITY, HOUSE, INTERIOR, YARD } from './config.js';
-import { addFlowers } from './rooms.js';
+import { addFlowers, CROPS } from './furniture.js';
 import { createRandom, lerp } from './shorthands.js';
 
 /** @typedef {import('./blocks.js').Pile} Pile */
-/** @typedef {import('./blocks.js').Wall} Wall */
+/** @typedef {import('./blocks.js').Rect} Rect */
+/** @typedef {import('./housePlan.js').Plan} Plan */
 /** @typedef {() => number} Random */
 
-const pick = (/** @type {number[][]} */ list, /** @type {Random} */ random) => list[Math.floor(random() * list.length)];
-
 // ============================================================================
-// WALLS
+// GARDENS OF A HOUSE
 // ============================================================================
 
-/** Cloth that hangs over a door or a shop window, falling in three steps. @param {Pile} pile @param {Wall} wall @param {number} from @param {number} to @param {number} high @param {number[]} color */
-function addAwning(pile, wall, from, to, high, color) {
-  const { deep, drop } = YARD.awning;
-  for (let step = 0; step < 3; step++) {
-    const top = high - drop * step;
-    pile.add(onWall(wall, from, to, top - 0.05, top, (deep / 3) * step, (deep / 3) * (step + 1) + 0.02), color, PATTERN.cloth);
-  }
-  pile.add(onWall(wall, from, to, high - drop * 2 - 0.2, high - drop * 2 - 0.03, deep, deep + 0.02), color, PATTERN.cloth); // its hanging edge
-  for (const at of [from + 0.06, to - 0.06]) pile.add(onWall(wall, at - 0.025, at + 0.025, high - drop * 2 - 0.09, high - drop * 2 - 0.05, 0, deep), HOUSE.wood);
-}
+const BASE = HOUSE.kerb + 0.015;
 
-/** Dresses the outside of a house. @param {Pile} pile @param {{ walls: Record<string, Wall>, ground: number, floorLines: number[], beamLine: number | null, lowest: number, color: number[], trim: number[] }} house floorLines: heights at which
- * another floor begins. beamLine: height of the beam ends under the roof, or null for none. lowest: where the bare wall begins @param {number} seed @param {boolean} isFlat */
-export function dressWalls(pile, { walls, ground, floorLines, beamLine, lowest, color, trim }, seed, isFlat) {
-  const random = createRandom(seed ^ 0x71717);
-  const { front } = walls;
-  const cloth = pick(INTERIOR.cloths, random);
-
-  // --- The front door: a step, cloth above it, and a plant beside it ---
-  const door = /** @type {import('./blocks.js').Opening} */ (front.openings.find(({ kind }) => kind === 'door'));
-  pile.add(onWall(front, door.from - 0.2, door.to + 0.2, HOUSE.kerb, HOUSE.kerb + 0.08, 0, 0.42), shade(trim, 1.25));
-  const hasAwning = random() < YARD.awning.chance;
-  if (hasAwning) addAwning(pile, front, door.from - 0.35, door.to + 0.35, ground + 2.72, cloth);
-  const shop = front.openings.find(({ kind }) => kind === 'shop');
-  if (shop) addAwning(pile, front, shop.from - 0.2, shop.to + 0.2, ground + shop.high + 0.42, cloth);
-  const side = random() < 0.5 ? door.from - 0.5 : door.to + 0.5;
-  if (random() < 0.6) addFlowers(pile, side, HOUSE.kerb, front.at + 0.38, 1.35, random);
-
-  // --- A ledge where the next floor begins, and the ends of the beams that carry it ---
-  for (const line of floorLines) for (const wall of Object.values(walls)) pile.add(onWall(wall, wall.from, wall.to, line - 0.08, line + 0.03, 0, 0.05), trim);
-  for (const wall of [front, walls.back]) {
-    if (beamLine === null) break;
-    const count = Math.floor((wall.to - wall.from - 0.8) / YARD.beams);
-    for (let i = 0; i <= count; i++) {
-      const at = lerp(wall.from + 0.4, wall.to - 0.4, i / count);
-      pile.add(onWall(wall, at - 0.07, at + 0.07, beamLine - 0.14, beamLine, 0, 0.2), HOUSE.wood);
-    }
-  }
-
-  // --- Places where the plaster has come off, and the mud bricks show ---
-  for (const wall of Object.values(walls)) {
-    if (random() > YARD.worn) continue;
-    const wide = lerp(0.5, 1.1, random());
-    const middle = lerp(wall.from + 0.9, wall.to - 0.9, random());
-    const high = lerp(0.35, 0.75, random());
-    const low = lowest + lerp(0, 0.2, random());
-    if (wall.openings.some(({ kind, from, to }) => kind === 'door' && from - 0.3 < middle + wide && to + 0.3 > middle - wide)) continue;
-    const brick = shade(color, 0.86);
-    pile.add(onWall(wall, middle - wide / 2, middle + wide / 2, low + high * 0.2, low + high * 0.8, 0, 0.012), brick, PATTERN.bricks);
-    if (isFlat) continue;
-    pile.add(onWall(wall, middle - wide * 0.3, middle + wide * 0.18, low + high * 0.8, low + high, 0, 0.012), brick, PATTERN.bricks);
-    pile.add(onWall(wall, middle - wide * 0.15, middle + wide * 0.36, low, low + high * 0.2, 0, 0.012), brick, PATTERN.bricks);
-    pile.add(onWall(wall, middle + wide * 0.5, middle + wide * 0.64, low + high * 0.35, low + high * 0.6, 0, 0.012), brick, PATTERN.bricks);
+/** A raised bed with two kinds of plants in rows. @param {Pile} pile @param {Rect} area @param {number} detail @param {Random} random */
+function addBed(pile, { x0, x1, z0, z1 }, detail, random) {
+  const top = BASE + YARD.bed.high;
+  const rim = random() < 0.5 ? HOUSE.wood : INTERIOR.stone;
+  pile.add([x0, x1, 0, top, z0, z1], rim, rim === HOUSE.wood ? PATTERN.wood : PATTERN.bricks, { solid: true });
+  pile.add([x0 + 0.1, x1 - 0.1, BASE, top + 0.02, z0 + 0.1, z1 - 0.1], YARD.soil, PATTERN.earth);
+  if (detail) return pile.add([x0 + 0.2, x1 - 0.2, top, top + 0.24, z0 + 0.2, z1 - 0.2], YARD.greens[1], PATTERN.leaves, { flare: -0.06 });
+  const crops = [pick(CROPS, random), pick(CROPS, random)];
+  const [wide, deep] = [x1 - x0, z1 - z0];
+  const [across, along] = [Math.max(1, Math.floor((wide - 0.3) / YARD.bed.spacing)), Math.max(1, Math.floor((deep - 0.3) / YARD.bed.spacing))];
+  for (let row = 0; row < along; row++) for (let i = 0; i < across; i++) {
+    crops[(wide > deep ? i < across / 2 : row < along / 2) ? 0 : 1](pile, lerp(x0 + 0.15, x1 - 0.15, (i + 0.5) / across) + (random() - 0.5) * 0.06, top + 0.02, lerp(z0 + 0.15, z1 - 0.15, (row + 0.5) / along), random);
   }
 }
 
-// ============================================================================
-// GARDEN
-// ============================================================================
+/** A small pool with lotus. @param {Pile} pile @param {number} x @param {number} z @param {number} half @param {number} detail @param {Random} random */
+function addPool(pile, x, z, half, detail, random) {
+  pile.add([x - half, x + half, 0, BASE + 0.3, z - half * 0.75, z + half * 0.75], INTERIOR.stone, PATTERN.plain, { solid: true });
+  pile.add([x - half + 0.16, x + half - 0.16, BASE, BASE + 0.31, z - half * 0.75 + 0.16, z + half * 0.75 - 0.16], [74, 132, 142], PATTERN.water);
+  if (detail) return;
+  for (let i = 0; i < 5; i++) {
+    const [atX, atZ] = [x + (random() - 0.5) * (half * 2 - 0.8), z + (random() - 0.5) * (half * 1.5 - 0.8)];
+    pile.round(atX, BASE + 0.3, atZ, 0.14, 0.025, 'plate', YARD.greens[1]);
+    if (i % 2) pile.round(atX, BASE + 0.32, atZ, 0.06, 0.09, 'bowl', [232, 196, 214]);
+  }
+}
 
-/** What can grow in a garden bed. x, z: its place; y: the soil. @type {((pile: Pile, x: number, y: number, z: number, random: Random) => void)[]} */
-const CROPS = [
-  (pile, x, y, z, random) => { // lettuce
-    const size = lerp(0.1, 0.15, random());
-    pile.add([x - size, x + size, y, y + size, z - size, z + size], shade(YARD.greens[0], lerp(0.9, 1.15, random())));
-    pile.add([x - size * 0.55, x + size * 0.55, y + size, y + size * 1.5, z - size * 0.55, z + size * 0.55], shade(YARD.greens[0], 1.3));
-  },
-  (pile, x, y, z, random) => { // tomatoes on a stake
-    const tall = lerp(0.5, 0.7, random());
-    pile.add([x - 0.015, x + 0.015, y, y + tall + 0.1, z - 0.015, z + 0.015], HOUSE.wood);
-    pile.add([x - 0.1, x + 0.1, y + 0.1, y + tall, z - 0.09, z + 0.09], shade(YARD.greens[1], lerp(0.9, 1.1, random())));
-    for (const [offX, up, offZ] of [[0.1, 0.25, 0.04], [-0.1, 0.4, -0.03], [0.02, 0.33, 0.1], [-0.03, 0.2, -0.1]]) pile.add([x + offX - 0.035, x + offX + 0.035, y + up, y + up + 0.07, z + offZ - 0.035, z + offZ + 0.035], YARD.tomato);
-  },
-  (pile, x, y, z, random) => { // flowers
-    const [tall, blossom] = [lerp(0.25, 0.42, random()), pick(INTERIOR.blossoms, random)];
-    pile.add([x - 0.08, x + 0.08, y, y + 0.1, z - 0.08, z + 0.08], YARD.greens[1]);
-    pile.add([x - 0.015, x + 0.015, y + 0.1, y + tall, z - 0.015, z + 0.015], INTERIOR.leaf);
-    pile.add([x - 0.065, x + 0.065, y + tall, y + tall + 0.08, z - 0.065, z + 0.065], blossom);
-  },
-  (pile, x, y, z, random) => { // onions: thin leaves
-    for (let i = 0; i < 3; i++) {
-      const [offX, offZ] = [(random() - 0.5) * 0.14, (random() - 0.5) * 0.14];
-      pile.add([x + offX - 0.018, x + offX + 0.018, y, y + lerp(0.2, 0.36, random()), z + offZ - 0.018, z + offZ + 0.018], YARD.greens[2]);
-    }
-  },
-];
+/** A bench below a roof of sticks with leaves on it. @param {Pile} pile @param {Rect} area @param {Random} random */
+function addPergola(pile, { x0, x1, z0, z1 }, random) {
+  const wood = pick(INTERIOR.woods, random);
+  const high = BASE + 2.35;
+  for (const x of [x0 + 0.1, x1 - 0.1]) for (const z of [z0 + 0.1, z1 - 0.1]) pile.round(x, BASE, z, 0.06, 2.35, 'pole', shade(wood, 0.85), PATTERN.wood, { solid: true });
+  for (const z of [z0 + 0.1, z1 - 0.1]) pile.add([x0 - 0.1, x1 + 0.1, high, high + 0.09, z - 0.05, z + 0.05], wood, PATTERN.wood);
+  for (let x = x0 + 0.05; x < x1; x += 0.34) pile.add([x - 0.025, x + 0.025, high + 0.09, high + 0.15, z0 - 0.15, z1 + 0.15], shade(wood, 1.12), PATTERN.wood);
+  for (let i = 0; i < 9; i++) pile.round(lerp(x0, x1, random()), high + 0.04, lerp(z0, z1, random()), lerp(0.22, 0.4, random()), 0.26, 'cushion', shade(INTERIOR.leaf, lerp(0.9, 1.2, random())), PATTERN.leaves);
+  pile.add([x0 + 0.3, x1 - 0.3, BASE + 0.38, BASE + 0.45, z0 + 0.15, z0 + 0.55], wood, PATTERN.wood, { solid: true });
+  for (const x of [x0 + 0.4, x1 - 0.46]) pile.add([x, x + 0.06, BASE, BASE + 0.38, z0 + 0.18, z0 + 0.52], shade(wood, 0.8), PATTERN.wood);
+}
 
-/** The yard behind a house: packed earth with a raised garden bed along its far edge, and something useful against the wall.
- * @param {Pile} pile @param {{ w: number, back: number, half: number, edge: number }} plot w, back: of the house; half, edge: of its plot @param {number} seed @param {boolean} isFlat */
-export function addYard(pile, { w, back, half, edge }, seed, isFlat) {
-  const random = createRandom(seed ^ 0x2468a);
-  const base = HOUSE.kerb + 0.015;
-  const room = back - edge;
-  const deep = Math.min(YARD.bed.deep, room - 1.05); // there is always a way through
+/** The ground around a house: its yard at the back, and a court wherever a corner of the house is left out.
+ * @param {Pile} pile @param {import('./cityLayout.js').Lot} lot @param {Plan} plan @param {number} detail @param {Random} random */
+export function addYard(pile, { width, depth }, { back, front, half, xs, zs, columns, rows, heights }, detail, random) {
+  pile.add([-width / 2, width / 2, 0, BASE, -depth / 2, front], YARD.earth, PATTERN.earth);
+  pile.add([-width / 2, width / 2, 0, BASE, front, depth / 2], CITY.sandstone, PATTERN.paving);
+
+  // --- Behind the house: a bed along the far edge, and always a way past it ---
+  const room = back + depth / 2;
+  const deep = Math.min(YARD.bed.deep, room - 1);
   if (deep > 0.5) {
-    const long = lerp(YARD.bed.long[0], YARD.bed.long[1], random());
-    const middle = (random() - 0.5) * (half * 2 - long - 1.6);
-    const [x0, x1, z0, z1] = [middle - long / 2, middle + long / 2, edge + 0.08, edge + 0.08 + deep];
-    const top = base + YARD.bed.high;
-    const rim = random() < 0.5 ? HOUSE.wood : INTERIOR.stone;
-    const pattern = rim === HOUSE.wood ? PATTERN.wood : PATTERN.plain;
-    pile.add([x0, x1, base - 0.1, top, z0, z1], rim, pattern, true);
-    pile.add([x0 + 0.1, x1 - 0.1, base, top + 0.02, z0 + 0.1, z1 - 0.1], YARD.soil);
-    if (isFlat) pile.add([x0 + 0.2, x1 - 0.2, top, top + 0.22, z0 + 0.2, z1 - 0.2], YARD.greens[1]);
-    else {
-      const rows = deep > 0.85 ? 2 : 1;
-      const crops = [CROPS[Math.floor(random() * CROPS.length)], CROPS[Math.floor(random() * CROPS.length)]];
-      const count = Math.floor((long - 0.4) / YARD.bed.spacing);
-      for (let row = 0; row < rows; row++) for (let i = 0; i <= count; i++) {
-        crops[i < count / 2 ? 0 : 1](pile, lerp(x0 + 0.25, x1 - 0.25, i / count) + (random() - 0.5) * 0.06, top + 0.02, lerp(z0, z1, (row + 0.5) / rows), random);
-      }
-    }
+    const long = Math.min(lerp(YARD.bed.long[0], YARD.bed.long[1], random()), half * 2 - 1.4);
+    const middle = (random() - 0.5) * (half * 2 - long - 1);
+    addBed(pile, { x0: middle - long / 2, x1: middle + long / 2, z0: -depth / 2 + 0.1, z1: -depth / 2 + 0.1 + deep }, detail, random);
   }
-  if (isFlat) return;
-
-  // --- Against the back wall: a bench on one side, jars on the other ---
-  const turn = random() < 0.5 ? 1 : -1;
-  if (random() < 0.7) {
-    const [x, wood] = [turn * w * 0.55, pick(INTERIOR.woods, random)];
-    pile.add([x - 0.75, x + 0.75, base + 0.38, base + 0.45, back - 0.5, back - 0.08], wood, PATTERN.wood, true);
-    for (const leg of [-0.62, 0.62]) pile.add([x + leg - 0.05, x + leg + 0.05, base, base + 0.38, back - 0.46, back - 0.12], shade(wood, 0.8), PATTERN.wood);
-  }
-  const jars = Math.floor(random() * 4);
-  for (let i = 0; i < jars; i++) {
-    const [x, size, tall] = [-turn * w * 0.5 + i * 0.52, lerp(0.14, 0.21, random()), lerp(0.4, 0.7, random())];
-    const clay = pick(INTERIOR.jars, random);
-    pile.add([x - size, x + size, base, base + tall, back - 0.15 - size * 2, back - 0.15], clay, PATTERN.plain, true);
-    pile.add([x - size * 0.6, x + size * 0.6, base + tall, base + tall + 0.09, back - 0.15 - size * 1.6, back - 0.15 - size * 0.4], shade(clay, 1.15));
+  // --- Courts ---
+  for (let row = 0; row < rows; row++) for (let column = 0; column < columns; column++) {
+    if (heights[row * columns + column]) continue;
+    const area = { x0: xs[column] + 0.5, x1: xs[column + 1] - 0.5, z0: zs[row] + 0.5, z1: zs[row + 1] - 0.5 };
+    const [x, z] = [(area.x0 + area.x1) / 2, (area.z0 + area.z1) / 2];
+    const choice = random();
+    pile.add([area.x0 - 0.3, area.x1 + 0.3, 0, BASE + 0.012, area.z0 - 0.3, area.z1 + 0.3], choice < 0.35 ? YARD.lawn : CITY.sandstone, choice < 0.35 ? PATTERN.lawn : PATTERN.paving);
+    if (choice < 0.35) {
+      addBed(pile, { x0: area.x0, x1: area.x0 + 1, z0: area.z0, z1: area.z1 }, detail, random);
+      if (!detail) addPergola(pile, { x0: area.x1 - 1.9, x1: area.x1, z0: area.z0, z1: area.z0 + 1.7 }, random);
+    } else if (choice < 0.7) addPool(pile, x, z, 1.15, detail, random);
+    else if (!detail) addPergola(pile, { x0: x - 1.3, x1: x + 1.3, z0: z - 0.9, z1: z + 0.9 }, random);
+    if (detail) continue;
+    for (const [sideX, sideZ] of [[1, 1], [-1, 1], [1, -1]]) if (random() < 0.7) addFlowers(pile, x + sideX * (x - area.x0 - 0.1), BASE, z + sideZ * (z - area.z0 - 0.1), 1.3, random);
   }
 }
 
 // ============================================================================
-// TERRACE
-// The stairs come up along the back, so all of this stands on the front half. It stays low and open: nothing covers a terrace.
+// TERRACES
 // ============================================================================
 
-/** @param {Pile} pile @param {{ w: number, d: number, roof: number, edge: number, front: Wall }} house edge: top of the low wall around it @param {number} seed */
-export function furnishTerrace(pile, { w, d, roof, edge, front }, seed) {
-  const random = createRandom(seed ^ 0x33333);
-  const turn = random() < 0.5 ? 1 : -1;
-  const [near, far] = [0.35, d - 0.4];
-  const middle = (near + far) / 2;
-
-  if (random() < YARD.terrace.lounge) {
-    // A mat with cushions around a tray of tea.
-    const [x, main] = [turn * w * 0.48, pick(INTERIOR.cloths, random)];
-    pile.add([x - 1.15, x + 1.15, roof, roof + 0.015, middle - 0.85, middle + 0.85], main);
-    pile.add([x - 1, x + 1, roof, roof + 0.022, middle - 0.7, middle + 0.7], INTERIOR.linen);
-    pile.add([x - 0.92, x + 0.92, roof, roof + 0.029, middle - 0.62, middle + 0.62], shade(main, 0.85));
-    for (const [offX, offZ] of [[-0.75, -0.4], [-0.75, 0.3], [0.75, -0.1], [0, 0.55]]) pile.add([x + offX - 0.22, x + offX + 0.22, roof, roof + 0.15, middle + offZ - 0.22, middle + offZ + 0.22], pick(INTERIOR.cloths, random));
-    pile.add([x - 0.26, x + 0.26, roof, roof + 0.16, middle - 0.3, middle + 0.1], pick(INTERIOR.woods, random), PATTERN.wood);
-    for (const offX of [-0.13, 0.1]) pile.add([x + offX - 0.05, x + offX + 0.05, roof + 0.16, roof + 0.25, middle - 0.15, middle - 0.05], pick(INTERIOR.jars, random));
+/** A line of washing. The cloths hang in two parts, and the graphics card lets the wind move them, the lower part most (PATTERN.laundry).
+ * @param {Pile} pile @param {number} x @param {number} y @param {number} z @param {number} half length @param {boolean} isTurned runs along z @param {number} detail @param {Random} random */
+function hangWashing(pile, x, y, z, half, isTurned, detail, random) {
+  const high = y + 1.85;
+  const put = (/** @type {number} */ from, /** @type {number} */ to, /** @type {number} */ low, /** @type {number} */ top, /** @type {number} */ thick, /** @type {number[]} */ color, /** @type {number} */ pattern = PATTERN.plain, extra = 0) =>
+    pile.add(isTurned ? [x - thick, x + thick, low, top, z + from, z + to] : [x + from, x + to, low, top, z - thick, z + thick], color, pattern, { extra });
+  for (const end of [-half, half]) {
+    const [atX, atZ] = isTurned ? [x, z + end] : [x + end, z];
+    pile.round(atX, y, atZ, 0.04, 1.95, 'pole', HOUSE.wood, PATTERN.wood);
+    pile.round(atX, y, atZ, 0.16, 0.14, 'dome', INTERIOR.stone);
   }
-  if (random() < YARD.terrace.washing) {
-    // Washing on a line.
-    const [from, to, high] = [-turn * w * 0.48 - 1.4, -turn * w * 0.48 + 1.4, roof + 1.75];
-    for (const pole of [from, to]) pile.add([pole - 0.035, pole + 0.035, roof, high + 0.05, middle - 0.035, middle + 0.035], HOUSE.wood);
-    pile.add([from, to, high - 0.01, high + 0.01, middle - 0.008, middle + 0.008], HOUSE.dark);
-    for (let at = from + 0.2; at < to - 0.5;) {
-      const wide = lerp(0.35, 0.7, random());
-      if (at + wide > to - 0.1) break;
-      pile.add([at, at + wide, high - lerp(0.5, 0.95, random()), high + 0.015, middle - 0.014, middle + 0.014], random() < 0.45 ? INTERIOR.linen : pick(INTERIOR.cloths, random));
-      at += wide + lerp(0.08, 0.3, random());
-    }
+  put(-half, half, high - 0.008, high + 0.008, 0.008, HOUSE.dark);
+  const cloth = (/** @type {number} */ from, /** @type {number} */ wide, /** @type {number} */ long, /** @type {number[]} */ color) => {
+    for (const [top, low] of detail ? [[0, 1]] : [[0, 0.5], [0.5, 1]]) put(from, from + wide, high - long * low, high - long * top + (top ? 0 : 0.02), 0.012, color, PATTERN.laundry, long * ((top + low) / 2));
+  };
+  for (let at = -half + 0.18; at < half - 0.5;) {
+    const isShirt = random() < 0.4;
+    const wide = isShirt ? 0.5 : lerp(0.45, 0.85, random());
+    if (at + wide > half - 0.1) break;
+    const color = random() < 0.4 ? INTERIOR.linen : pick(INTERIOR.cloths, random);
+    if (isShirt) { // a tunic with short sleeves
+      cloth(at + 0.1, 0.3, 0.8, color);
+      cloth(at, 0.1, 0.26, shade(color, 0.94));
+      cloth(at + 0.4, 0.1, 0.26, shade(color, 0.94));
+    } else cloth(at, wide, lerp(0.6, 1.15, random()), color);
+    at += wide + lerp(0.08, 0.24, random());
   }
-  if (random() < YARD.terrace.rug) {
-    // A rug that airs over the low wall at the front.
-    const [at, cloth] = [lerp(-w + 1, w - 2.2, random()), pick(INTERIOR.cloths, random)];
-    pile.add(onWall(front, at, at + 1.2, edge, edge + 0.02, -0.19, 0.1), cloth, PATTERN.cloth);
-    pile.add(onWall(front, at, at + 1.2, edge - 0.75, edge + 0.02, 0.07, 0.1), cloth, PATTERN.cloth);
-  }
-  for (const side of [-1, 1]) if (random() < 0.75) addFlowers(pile, side * (w - 0.5), roof, lerp(near, far, random()), 1.3, random);
 }
 
-// ============================================================================
-// PUBLIC GARDEN
-// What an empty plot between houses becomes: paths that cross under a big tree, beds, benches and a well. Its trees and shrubs are real
-// plants, which the background worker sets; see listCityPlants.
-// ============================================================================
+/** A round tower for doves, as on roofs by the Nile. @param {Pile} pile @param {number} x @param {number} y @param {number} z */
+function addDovecote(pile, x, y, z) {
+  const clay = shade(INTERIOR.clay, 1.12);
+  pile.round(x, y, z, 0.62, 1.1, 'pole', clay, PATTERN.bricks, { solid: true });
+  pile.round(x, y + 1.1, z, 0.62, 0.9, 'dome', shade(clay, 1.06), PATTERN.bricks);
+  for (let i = 0; i < 6; i++) {
+    const angle = (i / 6) * Math.PI * 2 + 0.3;
+    for (const up of [0.45, 0.85]) pile.round(x + Math.cos(angle) * 0.57, y + up, z + Math.sin(angle) * 0.57, 0.075, 0.13, 'pole', HOUSE.dark);
+  }
+  pile.round(x + 0.1, y + 1.97, z, 0.06, 0.1, 'ball', [236, 232, 226]);
+  pile.round(x + 0.17, y + 2.04, z, 0.035, 0.06, 'ball', [236, 232, 226]);
+}
 
-/** @param {import('./cityLayout.js').Lot} lot @returns {import('./blocks.js').Block[][]} its blocks from nearby, and from further away */
-export function buildGarden({ x, z, seed }) {
-  const { half, path, treeAt } = CITY.garden;
-  return [false, true].map((isFlat) => {
-    const random = createRandom(seed ^ 0x24680);
-    const pile = createPile(x, z, 1);
-    const base = HOUSE.kerb + 0.015;
-    const rim = pick([INTERIOR.stone, CITY.planterColor, INTERIOR.clay], random);
-    // Four quarters of earth, with a low rim. The tiles between them are the paths.
-    for (const [sideX, sideZ] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
-      const [x0, x1] = [sideX * path * 0.5, sideX * half].sort((a, b) => a - b);
-      const [z0, z1] = [sideZ * path * 0.5, sideZ * half].sort((a, b) => a - b);
-      pile.add([x0, x1, 0, base + 0.14, z0, z1], rim);
-      pile.add([x0 + 0.16, x1 - 0.16, 0, base + 0.15, z0 + 0.16, z1 - 0.16], YARD.lawn);
-      if (isFlat) continue;
-      // Flowers along the paths.
-      const crop = CROPS[2];
-      for (let at = 2.2; at < half - 0.5; at += 0.55) {
-        if (random() < 0.8) crop(pile, sideX * at, base + 0.15, sideZ * (path * 0.5 + 0.45), random);
-        if (random() < 0.8) crop(pile, sideX * (path * 0.5 + 0.45), base + 0.15, sideZ * at, random);
-      }
+/** Every house hangs its washing on a terrace. Other cells get cushions, a dovecote or pots. Nothing covers a terrace, and doors and stairs stay free.
+ * @param {Pile} pile @param {Plan} plan @param {number} detail @param {Random} random */
+export function furnishTerraces(pile, { terraces, xs, zs, hall, stories, walls, stairs }, detail, random) {
+  /** In front of doors. @type {(Rect & { level: number })[]} */
+  const kept = walls.flatMap((wall) => wall.openings.flatMap(({ from, to, kind }) => {
+    if (kind !== 'door' || !wall.floor) return [];
+    const [x0, x1, , , z0, z1] = onFace(wall, from - 0.1, to + 0.1, 0, 1, 0, 1.1);
+    return [{ x0, x1, z0, z1, level: wall.floor }];
+  }));
+  const places = terraces.flatMap(({ level, y, cells }) => cells.map(({ column, row }) => {
+    const isHall = level === stories && column === hall.column && row === hall.row;
+    return { level, y, isHall, area: { x0: xs[column] + 0.35, x1: xs[column + 1] - 0.35, z0: zs[row] + 0.35, z1: zs[row + 1] - 0.35 } };
+  }));
+  // The washing goes where the most sun is: on the highest roof without stairs.
+  const order = places.filter(({ isHall }) => !isHall).sort((a, b) => b.level - a.level || b.area.z0 - a.area.z0);
+  order.forEach(({ level, y, area }, number) => {
+    const [x, z, wide, deep] = [(area.x0 + area.x1) / 2, (area.z0 + area.z1) / 2, area.x1 - area.x0, area.z1 - area.z0];
+    const isFree = (/** @type {Rect} */ spot) => !kept.some((other) => other.level === level && overlaps(other, spot));
+    const choice = number ? random() : 0;
+    if (choice < YARD.terrace.washing) {
+      const isTurned = deep > wide;
+      const half = Math.min(Math.max(wide, deep) / 2 - 0.1, 1.9);
+      hangWashing(pile, x, y, z, half, isTurned, detail, random);
+      return;
     }
-    // A seat around the big tree.
-    pile.add([-1.35, 1.35, 0, base + 0.42, -1.35, 1.35], rim, PATTERN.plain, true);
-    pile.add([-0.85, 0.85, 0, base + 0.43, -0.85, 0.85], YARD.soil);
-    if (isFlat) return pile.blocks;
-    // Benches at the ends of one path, and a well or jars in a corner that has no trees.
-    for (const side of [-1, 1]) {
-      pile.add([side * (half - 1.3) - 0.75, side * (half - 1.3) + 0.75, base + 0.4, base + 0.47, -path * 0.5 - 0.02, -path * 0.5 + 0.4], HOUSE.wood, PATTERN.wood, true);
-      for (const leg of [-0.6, 0.6]) pile.add([side * (half - 1.3) + leg - 0.05, side * (half - 1.3) + leg + 0.05, base, base + 0.4, -path * 0.5 + 0.02, -path * 0.5 + 0.34], shade(HOUSE.wood, 0.8), PATTERN.wood);
-    }
-    const [wellX, wellZ] = [treeAt * 0.62, -treeAt * 0.62];
-    pile.add([wellX - 0.6, wellX + 0.6, base, base + 0.75, wellZ - 0.6, wellZ + 0.6], INTERIOR.stone, PATTERN.bricks, true);
-    pile.add([wellX - 0.42, wellX + 0.42, base + 0.7, base + 0.76, wellZ - 0.42, wellZ + 0.42], shade(INTERIOR.water, 0.6));
-    for (const side of [-1, 1]) pile.add([wellX + side * 0.52 - 0.05, wellX + side * 0.52 + 0.05, base + 0.75, base + 1.9, wellZ - 0.05, wellZ + 0.05], HOUSE.wood, PATTERN.wood);
-    pile.add([wellX - 0.6, wellX + 0.6, base + 1.84, base + 1.94, wellZ - 0.06, wellZ + 0.06], HOUSE.wood, PATTERN.wood);
-    pile.add([wellX - 0.015, wellX + 0.015, base + 1.05, base + 1.84, wellZ - 0.015, wellZ + 0.015], HOUSE.dark);
-    pile.add([wellX - 0.13, wellX + 0.13, base + 0.84, base + 1.08, wellZ - 0.13, wellZ + 0.13], shade(HOUSE.wood, 1.2), PATTERN.wood);
-    return pile.blocks;
+    if (choice < YARD.terrace.lounge) {
+      if (detail || !isFree({ x0: x - 1.2, x1: x + 1.2, z0: z - 1, z1: z + 1 })) return;
+      pile.add([x - 1.15, x + 1.15, y, y + 0.018, z - 0.95, z + 0.95], pick(INTERIOR.cloths, random), PATTERN.rug);
+      pile.round(x, y, z, 0.12, 0.22, 'papyrus', HOUSE.wood, PATTERN.wood);
+      pile.round(x, y + 0.22, z, 0.36, 0.05, 'pole', pick(INTERIOR.woods, random), PATTERN.wood);
+      pile.round(x + 0.06, y + 0.27, z, 0.07, 0.17, 'vase', HOUSE.gold, PATTERN.metal);
+      for (const [offX, offZ] of [[-0.75, 0.1], [0.75, -0.1], [0.1, 0.68], [-0.15, -0.68]]) pile.round(x + offX, y + 0.01, z + offZ, 0.25, 0.17, 'cushion', pick(INTERIOR.cloths, random));
+    } else if (choice < YARD.terrace.doves && isFree({ x0: x - 0.7, x1: x + 0.7, z0: z - 0.7, z1: z + 0.7 })) addDovecote(pile, x, y, z);
   });
+  if (detail) return;
+  for (const { y, area, isHall, level } of places) for (const [x, z] of [[area.x0, area.z0], [area.x1, area.z1], [area.x0, area.z1], [area.x1, area.z0]]) {
+    const spot = { x0: x - 0.3, x1: x + 0.3, z0: z - 0.3, z1: z + 0.3 };
+    if (random() > YARD.terrace.pots || kept.some((other) => other.level === level && overlaps(other, spot))) continue;
+    if (isHall && overlaps({ ...stairs.zone, z1: stairs.zone.z1 + 1.2 }, spot)) continue;
+    addFlowers(pile, x, y, z, 1.25, random);
+  }
+}
+
+// ============================================================================
+// PUBLIC GARDENS
+// Paths that cross under a big tree, beds, benches and a well. The trees are real plants, which the background worker sets; see listCityPlants.
+// ============================================================================
+
+/** @param {import('./cityLayout.js').Garden} garden @param {number} detail */
+export function buildGarden({ width, depth, seed }, detail) {
+  const { path, edge } = CITY.garden;
+  const random = createRandom(seed ^ 0x24680);
+  const pile = createPile();
+  pile.part = -2;
+  const rim = pick([INTERIOR.stone, CITY.planterColor, INTERIOR.clay], random);
+  const [halfX, halfZ] = [width / 2 - edge, depth / 2 - edge];
+  pile.add([-width / 2, width / 2, 0, BASE, -depth / 2, depth / 2], CITY.sandstone, PATTERN.paving);
+  for (const sideX of [1, -1]) for (const sideZ of [1, -1]) {
+    const [x0, x1] = [sideX * path * 0.5, sideX * halfX].sort((a, b) => a - b);
+    const [z0, z1] = [sideZ * path * 0.5, sideZ * halfZ].sort((a, b) => a - b);
+    pile.add([x0, x1, 0, BASE + 0.12, z0, z1], rim);
+    pile.add([x0 + 0.16, x1 - 0.16, 0, BASE + 0.13, z0 + 0.16, z1 - 0.16], YARD.lawn, PATTERN.lawn);
+    if (detail) continue;
+    for (let at = 2.6; at < halfX - 0.5; at += 0.6) if (random() < 0.8) CROPS[2](pile, sideX * at, BASE + 0.13, sideZ * (path * 0.5 + 0.45), random);
+    for (let at = 2.6; at < halfZ - 0.5; at += 0.6) if (random() < 0.8) CROPS[2](pile, sideX * (path * 0.5 + 0.45), BASE + 0.13, sideZ * at, random);
+  }
+  // A seat around the big tree.
+  pile.round(0, 0, 0, 1.55, BASE + 0.44, 'pole', rim, PATTERN.plain, { solid: true });
+  pile.round(0, BASE + 0.4, 0, 1.05, 0.06, 'pole', YARD.soil, PATTERN.earth);
+  if (detail) return pile.blocks;
+  for (const side of [-1, 1]) {
+    const x = side * halfX * 0.6;
+    pile.add([x - 0.8, x + 0.8, BASE + 0.4, BASE + 0.47, -path * 0.5 - 0.02, -path * 0.5 + 0.42], HOUSE.wood, PATTERN.wood, { solid: true });
+    for (const leg of [-0.64, 0.58]) pile.add([x + leg, x + leg + 0.08, BASE, BASE + 0.4, -path * 0.5 + 0.02, -path * 0.5 + 0.38], shade(HOUSE.wood, 0.8), PATTERN.wood);
+  }
+  const [wellX, wellZ] = [halfX * 0.45, -halfZ * 0.45];
+  pile.round(wellX, BASE, wellZ, 0.72, 0.85, 'pole', INTERIOR.stone, PATTERN.bricks, { solid: true });
+  pile.round(wellX, BASE + 0.8, wellZ, 0.56, 0.07, 'pole', shade(INTERIOR.water, 0.6), PATTERN.water);
+  for (const side of [-1, 1]) pile.round(wellX + side * 0.62, BASE + 0.8, wellZ, 0.05, 1.2, 'pole', HOUSE.wood, PATTERN.wood);
+  pile.add([wellX - 0.75, wellX + 0.75, BASE + 1.95, BASE + 2.05, wellZ - 0.05, wellZ + 0.05], HOUSE.wood, PATTERN.wood);
+  pile.add([wellX - 0.012, wellX + 0.012, BASE + 1.15, BASE + 1.95, wellZ - 0.012, wellZ + 0.012], HOUSE.dark);
+  pile.round(wellX, BASE + 0.95, wellZ, 0.15, 0.24, 'pot', shade(HOUSE.wood, 1.2), PATTERN.wood);
+  return pile.blocks;
 }

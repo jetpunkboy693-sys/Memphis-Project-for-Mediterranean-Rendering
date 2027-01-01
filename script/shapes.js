@@ -34,6 +34,32 @@ export const CUBE_CODE = `void faceCube(vec3 eye, inout vec3 corner, inout vec3 
 }`;
 
 // ============================================================================
+// ROUND SHAPE
+// 8 sides and 4 bands, from the foot to the top, and a lid. How wide it is at each height comes from a profile (PROFILES in blocks.js), which the
+// graphics card looks up. So pots, columns, cushions and lamps are all this one shape.
+// ============================================================================
+
+/** position: cosine, number of the ring from 0 to 4, sine. normal: the middle of the side it belongs to, as cosine and sine, and which ring is below it; 5 = it is the lid. */
+export const ROUND = (() => {
+  const [sides, bands] = [8, 4];
+  /** @type {number[]} */
+  const positions = [];
+  /** @type {number[]} */
+  const normals = [];
+  const turnOf = (/** @type {number} */ side) => ((side + 0.5) / sides) * Math.PI * 2;
+  for (let side = 0; side < sides; side++) {
+    const [a, b, middle] = [turnOf(side), turnOf(side + 1), turnOf(side + 0.5)];
+    const add = (/** @type {number} */ turn, /** @type {number} */ ring, /** @type {number} */ band) => {
+      positions.push(Math.cos(turn), ring, Math.sin(turn));
+      normals.push(Math.cos(middle), band, Math.sin(middle));
+    };
+    for (let band = 0; band < bands; band++) for (const [turn, ring] of [[a, band], [b, band + 1], [b, band], [a, band], [a, band + 1], [b, band + 1]]) add(turn, ring, band);
+    if (side < sides - 2) for (const corner of [0, side + 2, side + 1]) add(turnOf(corner), bands, 5);
+  }
+  return { positions, normals };
+})();
+
+// ============================================================================
 // BLADE
 // ============================================================================
 

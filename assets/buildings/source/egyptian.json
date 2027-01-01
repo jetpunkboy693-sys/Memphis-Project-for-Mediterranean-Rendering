@@ -1,0 +1,24 @@
+{
+  "note": "Kinds of buildings in the EGYPTIAN style, and special ones that are placed by hand. Run npm run buildings after a change. Every attribute is explained in References/buildingInfo.md. Add new ones only to the end of a list: cities use their numbers.",
+  "style": "egyptian",
+  "kinds": [
+    { "name": "shop", "weight": 3, "stories": [1, 2], "deep": [0.74, 0.86], "ground": ["block", "corner"], "upper": ["level", "side", "rear"], "window": [1, 1, 1.85], "spacing": 2.6, "bandHigh": 0.4, "parapet": 0.5, "merlon": "rounded",
+      "wall": [230, 184, 110], "band": [222, 152, 90], "trim": [162, 88, 44], "shutter": [122, 66, 36], "door": [138, 78, 42], "stripes": [58, 88, 148], "shop": true },
+    { "name": "white house", "weight": 4, "stories": [2, 2], "deep": [0.72, 0.84], "ground": ["block", "corner", "forecourt"], "upper": ["level", "side", "rear", "tower"], "window": [0.9, 0.95, 1.85], "spacing": 2.3, "bandHigh": 0.45, "parapet": 0.5, "merlon": "stepped",
+      "wall": [238, 222, 198], "band": [230, 202, 116], "trim": [202, 180, 152], "shutter": [88, 108, 156], "door": [80, 98, 146], "stripes": [66, 86, 152] },
+    { "name": "mud house", "weight": 3, "stories": [1, 1], "deep": [0.7, 0.8], "ground": ["block", "corner", "tee", "court"], "upper": ["level"], "window": [0.8, 1, 1.75], "spacing": 2.8, "bandHigh": 0, "parapet": 0.45, "merlon": "plain",
+      "wall": [206, 164, 116], "band": [188, 142, 96], "trim": [138, 100, 66], "shutter": [112, 80, 54], "door": [122, 86, 56], "stripes": [90, 96, 132], "beams": true },
+    { "name": "rose house", "weight": 3, "stories": [1, 2], "deep": [0.74, 0.84], "ground": ["block", "forecourt", "corner"], "upper": ["level", "side", "tower"], "window": [0.85, 0.95, 1.9], "spacing": 2.2, "bandHigh": 0.35, "parapet": 0.5, "merlon": "stepped",
+      "wall": [226, 178, 142], "band": [240, 214, 170], "trim": [170, 108, 82], "shutter": [92, 132, 118], "door": [150, 74, 58], "stripes": [74, 104, 150], "beams": true },
+    { "name": "sand store", "weight": 2, "stories": [2, 3], "deep": [0.76, 0.86], "ground": ["block"], "upper": ["level", "rear", "side"], "window": [1, 0.95, 1.85], "spacing": 2.5, "bandHigh": 0.4, "parapet": 0.55, "merlon": "rounded",
+      "wall": [222, 198, 152], "band": [198, 126, 78], "trim": [124, 90, 62], "shutter": [98, 124, 96], "door": [104, 76, 52], "stripes": [60, 92, 136], "shop": true },
+    { "name": "town house", "weight": 2, "stories": [3, 3], "deep": [0.74, 0.86], "ground": ["block", "corner"], "upper": ["tower", "side", "rear"], "window": [0.9, 0.9, 1.9], "spacing": 2.2, "bandHigh": 0.5, "parapet": 0.55, "merlon": "stepped",
+      "wall": [232, 204, 160], "band": [214, 172, 104], "trim": [178, 130, 84], "shutter": [70, 104, 122], "door": [66, 96, 116], "stripes": [52, 80, 150], "columns": true }
+  ],
+  "specials": [
+    { "name": "house of the scribes", "seed": 11, "cells": [5, 4], "weight": 0, "stories": [2, 2], "deep": [0.94, 0.94], "ground": ["court"], "upper": ["level"], "window": [0.9, 0.9, 2], "spacing": 2, "bandHigh": 0.6, "parapet": 0.6, "merlon": "stepped",
+      "wall": [240, 226, 200], "band": [226, 190, 110], "trim": [190, 150, 104], "shutter": [52, 84, 150], "door": [48, 78, 142], "stripes": [46, 78, 156], "columns": true },
+    { "name": "market hall", "seed": 5, "cells": [5, 4], "weight": 0, "stories": [2, 2], "deep": [0.9, 0.9], "ground": ["forecourt"], "upper": ["tower"], "window": [1.1, 0.95, 1.95], "spacing": 2.4, "bandHigh": 0.55, "parapet": 0.55, "merlon": "rounded",
+      "wall": [228, 176, 112], "band": [206, 122, 74], "trim": [150, 82, 46], "shutter": [60, 110, 104], "door": [54, 98, 94], "stripes": [50, 86, 146], "shop": true, "columns": true }
+  ]
+}
