@@ -268,7 +268,9 @@ export const FLOOD = { height: 0.3, seconds: 260 };
 export const PLACES = [
   { name: 'Saqqara, from the fields', x: -2300, z: -2000, y: 62, yaw: 1.1, pitch: -0.06 },
   { name: 'Saqqara plateau', x: -2650, z: -2600, y: 128, yaw: 1.06, pitch: -0.2 },
-  { name: 'Memphis', x: 250, z: 200, y: 118, yaw: 1.1, pitch: -0.3 },
+  { name: 'Memphis', x: 190, z: 190, y: 95, yaw: 0.75, pitch: -0.35 },
+  { name: 'Grid streets of Memphis', x: 42, z: 20, y: 24, yaw: 1.43, pitch: 0 },
+  { name: 'Winding streets of Memphis', x: -190, z: 48, y: 24, yaw: 1.5, pitch: 0 },
   { name: 'Nile', x: 4250, z: 750, y: 75, yaw: -0.5, pitch: -0.25 },
   { name: 'River bank, from the water', x: 4560, z: 400, y: 20, yaw: 0.6, pitch: -0.03 },
   { name: 'Island in the Nile', x: 2850, z: -6650, y: 150, yaw: 0, pitch: -0.3 },
@@ -371,9 +373,9 @@ export const INTERIOR = {
   lit: 0.7, // share of the windows that have light behind them at night
   // Lamps are off by day. power: how bright they make a room. fade: how quickly that gets less with distance. most: lamps that can shine at the same time, the nearest first.
   light: { power: 1.5, fade: 0.07, most: 24 },
-  // Shadows of furniture and people, away from the lamp. most: things in one room that throw one. day: brightness that is left in one by day, when light comes from everywhere.
+  // Shadows of furniture and people, away from the lamp. most: things in one room that throw one. room: brightness of a room by day, where the sun does not reach. day: what is left of that in a shadow.
   // night: share of the lamp's light that still gets there. block: they are drawn in squares of this size, in metres.
-  shadow: { most: 24, day: 0.6, night: 0.22, block: 0.0625 },
+  shadow: { most: 24, room: 0.72, day: 0.6, night: 0.22, block: 0.0625 },
 };
 
 // Day and night. The sun rises in the east at 6 and sets in the west at 18; the moon stands opposite it.
@@ -462,6 +464,8 @@ export const SHADOWS = {
   leaves: 0.45, // size of the leaves in a shadow: below 1 is bigger than the real ones, so they still show in the squares
   block: 0.0625, // they are drawn in squares of this size
   light: 0.66, // how bright the ground in a shadow still is
+  buildings: 24, // groups of boxes that can cast one at the same time, the nearest first: a house, or something on a street
+  boxes: 192, // that they are all made of: parts of houses, washing, awnings, lights, dumpsters
 };
 
 // Flowing water. Ripples drift along the river, in a few pictures per second.
@@ -502,6 +506,9 @@ export const PARTICLES = {
   splash: { ...bits, from: 0.4, full: 3, every: 0.42, count: 16, ahead: 0.35, size: [0.018, 0.05], up: [1.2, 3.1], out: 1.1, carried: 0.55, fall: 9.8, drag: 0, grow: 0, seconds: [0.5, 0.8], colors: [[186, 214, 224], [130, 172, 190], [224, 236, 238]], sinks: true },
   dust: { ...bits, from: 4.5, full: 7.5, every: 0.45, count: 22, ahead: 0.1, size: [0.012, 0.035], up: [0.4, 1.7], out: 1.1, carried: 0.3, fall: 0.3, drag: 2.4, grow: 1.6, seconds: [0.5, 1.3], colors: [[226, 200, 154], [210, 180, 132], [236, 214, 174]] },
 };
+
+// Bloom: what is brighter than `from` shines over its edges, in full from `full` on. In squares of `block` game pixels, `reach` squares far.
+export const BLOOM = { from: 0.92, full: 1.35, strength: 0.34, block: 2, reach: 5 };
 
 // Old TV look (V), drawn in game pixels. scanline: how dark every second row of game pixels is. 0 = not at all, 1 = black.
 // vignette: how dark the corners get. from, to: where that starts and is complete; 0 = the middle of the picture, 1 = the middle of a side.

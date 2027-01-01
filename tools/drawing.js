@@ -13,7 +13,7 @@ const middle = (/** @type {Spot} */ a, /** @type {Spot} */ b) => ({ x: (a.x + b.
 // READING
 // ============================================================================
 
-const SPACING = 120; // metres between the handles of a line that was drawn by hand
+const SPACING = 120; // metres between the handles of a line that was drawn by hand, unless readDrawing is told otherwise
 const SAMPLES = 12; // pieces that a hand-drawn curve is cut into
 
 /** Applies the transform of a layer or shape. Inkscape writes these when things are moved as a whole. @param {string} [text] @returns {(spot: Spot) => Spot} */
@@ -29,8 +29,8 @@ function readTransform(text) {
   return (spot) => steps.reduceRight((moved, step) => step(moved), spot);
 }
 
-/** Cuts a path into rings. @param {string} text the d attribute @param {(spot: Spot) => Spot} place @returns {Ring[]} */
-function readPath(text, place) {
+/** Cuts a path into rings. @param {string} text the d attribute @param {(spot: Spot) => Spot} place @param {number} spacing @returns {Ring[]} */
+function readPath(text, place, spacing) {
   const tokens = text.match(/[a-zA-Z]|-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi) ?? [];
   /** @type {{ curves: Spot[][], start: Spot, closed: boolean }[]} */
   const lines = [];
@@ -74,12 +74,12 @@ function readPath(text, place) {
   return lines.filter(({ curves }) => curves.length).map(({ curves, closed, start }) => {
     const end = curves[curves.length - 1].at(-1) ?? start;
     if (closed && Math.hypot(end.x - start.x, end.z - start.z) > 1) curves.push([end, start]);
-    return { points: toHandles(curves.map((curve) => curve.map(place)), closed), closed };
+    return { points: toHandles(curves.map((curve) => curve.map(place)), closed, spacing), closed };
   });
 }
 
-/** The handles of a line. A line that this file wrote gives back its own; any other one is measured out and drawn again. @param {Spot[][]} curves @param {boolean} closed */
-function toHandles(curves, closed) {
+/** The handles of a line. A line that this file wrote gives back its own; any other one is measured out and drawn again. @param {Spot[][]} curves @param {boolean} closed @param {number} spacing */
+function toHandles(curves, closed, spacing) {
   const joins = curves.length - Number(!closed);
   const isOurs = curves.length > 1 && curves.every((curve) => curve.length === 3) && curves.slice(0, joins).every((curve, i) => {
     const next = curves[(i + 1) % curves.length];
@@ -97,7 +97,7 @@ function toHandles(curves, closed) {
       spots.push(row[0]);
     }
   }
-  const even = spaceEvenly(spots, SPACING, closed);
+  const even = spaceEvenly(spots, spacing, closed);
   // Handles lie a bit outside the line they bend, so that the curve passes where it was drawn.
   return even.map((spot, i) => {
     if (!closed && (i === 0 || i === even.length - 1)) return spot;
@@ -124,8 +124,8 @@ export function spaceEvenly(spots, spacing, closed) {
   return out;
 }
 
-/** @param {string} svg @returns {Drawn[]} in the order they are painted */
-export function readDrawing(svg) {
+/** @param {string} svg @param {number} [spacing] metres between the handles of hand-drawn lines @returns {Drawn[]} in the order they are painted */
+export function readDrawing(svg, spacing = SPACING) {
   /** @type {Drawn[]} */
   const drawn = [];
   /** Open layers. @type {{ name: string, width: number, place: (spot: Spot) => Spot }[]} */
@@ -143,7 +143,7 @@ export function readDrawing(svg) {
     const place = (/** @type {Spot} */ spot) => outer.place(own(spot));
     if (tag === 'g') {
       if (!single) layers.push({ name: outer.name || attributes['inkscape:label'] || attributes.id || '', width, place });
-    } else if (attributes.d) drawn.push({ layer: outer.name, rings: readPath(attributes.d, place), width });
+    } else if (attributes.d) drawn.push({ layer: outer.name, rings: readPath(attributes.d, place, spacing), width });
   }
   return drawn;
 }

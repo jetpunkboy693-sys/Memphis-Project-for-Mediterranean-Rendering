@@ -1,0 +1,401 @@
+// City material: how the graphics card draws everything in a city. No pictures anywhere: bricks, painted bands, woven cloth and bread are all worked out per pixel,
+// from the place on the block and a few sums. Every pattern fades once it gets smaller than a pixel of the screen, which stops shimmering.
+import * as THREE from 'three';
+import { PATTERN, PROFILES } from './blocks.js';
+import { CITY, HOUSE, INTERIOR, YARD } from './config.js';
+import { casterUniforms, LAMP_CODE, ROOM_SHADOW_CODE } from './light.js';
+import { BLOTS_FRAGMENT, makeSolid, SHADOW_FRAGMENT, toGlsl, windTime } from './renderer.js';
+import { PAVING } from './roads.js';
+import { CUBE_CODE } from './shapes.js';
+import { toLinear } from './shorthands.js';
+
+const colorOf = (/** @type {number[]} */ color) => `vec3(${toLinear(color).map(toGlsl)})`;
+
+/** Doors that are not shut: x, y and z of each in the city's own metres, and how far it stands open, 0-1. */
+export const openDoors = { value: Array.from({ length: CITY.doors.most }, () => new THREE.Vector4()) };
+
+// ============================================================================
+// PATTERNS
+// ============================================================================
+
+/** Patterns that blocks and streets share. spot: metres along a surface. blur: how many metres of it one pixel of the screen covers. */
+const SHARED_PATTERNS = `float speck(vec2 spot, uint kind) { return float(scramble(uvec2(ivec2(floor(spot))), kind) & 255u) / 255.0; }
+// Shows a pattern from nearby and leaves it out from far away.
+float fadeOut(float blur, float size) { return 1.0 - smoothstep(size * 0.35, size * 1.1, blur); }
+// Everything has at least a little grain.
+vec3 addGrain(vec3 color, vec2 spot, float blur) {
+  float grain = speck(spot * 24.0, 520u);
+  return color * mix(1.0, grain > 0.86 ? 1.07 : grain < 0.16 ? 0.91 : 1.0, fadeOut(blur, 0.05));
+}
+vec3 addAsphalt(vec3 color, vec2 spot, float blur) {
+  float grain = speck(spot * 12.0, 501u);
+  color *= mix(1.0, grain > 0.9 ? 1.5 : grain < 0.16 ? 0.74 : 1.0, fadeOut(blur, 0.14));
+  return color * mix(1.0, speck(spot * 1.5, 502u) > 0.86 ? 1.16 : 1.0, fadeOut(blur, 1.1));
+}
+// Stone slabs with joints, and some chipped corners, as in cairostreets.png.
+vec3 addSlabs(vec3 color, vec2 spot, float blur, float size) {
+  vec2 slab = spot / size;
+  slab.x += mod(floor(slab.y), 2.0) * 0.5;
+  vec2 edge = abs(fract(slab) - 0.5);
+  float own = speck(slab, 504u);
+  float joint = max(edge.x, edge.y) > 0.46 ? 0.77 : 1.0;
+  if (own > 0.7 && edge.x + edge.y > 0.82) joint = 0.85;
+  return color * mix(0.95, joint, fadeOut(blur, size * 0.28)) * (0.96 + 0.08 * own);
+}
+// Grass and earth: square tufts of a few sizes.
+vec3 addTufts(vec3 color, vec2 spot, float blur, float power) {
+  float small = speck(spot * 9.0, 511u);
+  float big = speck(spot * 2.2, 512u);
+  color *= mix(1.0, small > 0.8 ? 1.0 + power : small < 0.24 ? 1.0 - power : 1.0, fadeOut(blur, 0.13));
+  return color * mix(1.0, big > 0.78 ? 1.0 + power * 0.6 : big < 0.2 ? 1.0 - power * 0.6 : 1.0, fadeOut(blur, 0.6));
+}`;
+
+const BLOCK_PATTERNS = `${SHARED_PATTERNS}
+varying vec3 vInside;
+flat varying vec3 vHalf;
+flat varying vec3 vTint;
+flat varying vec2 vPattern;
+uniform float windTime;
+const vec3 GOLD = ${colorOf(HOUSE.gold)};
+const vec3 LINEN = ${colorOf(INTERIOR.linen)};
+vec3 addPattern(vec3 color) {
+  int pattern = int(vPattern.x + 0.5);
+  bool isFlat = vFacing.y > 0.6;
+  bool facesEast = vFacing.x > vFacing.z;
+  vec2 spot = isFlat ? vPlace.xz : facesEast ? vPlace.zy : vPlace.xy;
+  float blur = max(fwidth(spot.x), fwidth(spot.y));
+  if (pattern == ${PATTERN.glow} || pattern == ${PATTERN.glass} || pattern == ${PATTERN.signal}) return color;
+  if (pattern == ${PATTERN.wall}) {
+    // Mud bricks that show faintly through the plaster, in some places a bit more.
+    if (isFlat) return addGrain(color, spot, blur);
+    float row = floor(spot.y / 0.16);
+    vec2 brick = vec2(spot.x / 0.4 + mod(row, 2.0) * 0.5, spot.y / 0.16);
+    float bare = speck(spot / vec2(1.3, 0.8), 508u);
+    float power = bare > 0.72 ? 1.0 : bare > 0.4 ? 0.55 : 0.3;
+    float joint = fract(brick.x) < 0.09 || fract(brick.y) < 0.17 ? -0.085 : 0.05 * (speck(brick, 507u) - 0.5);
+    return addGrain(color * (1.0 + joint * power * fadeOut(blur, 0.17)), spot, blur);
+  }
+  if (pattern == ${PATTERN.bricks}) {
+    float row = floor(spot.y / 0.13);
+    vec2 brick = vec2(spot.x / 0.32 + mod(row, 2.0) * 0.5, spot.y / 0.13);
+    float joint = fract(brick.x) < 0.1 || fract(brick.y) < 0.18 ? 1.18 : 0.9 + 0.16 * speck(brick, 507u);
+    return addGrain(color * mix(1.0, joint, fadeOut(blur, 0.15)), spot, blur);
+  }
+  if (pattern == ${PATTERN.bands}) {
+    // Gold lines around a blue band with a row of golden diamonds.
+    float up = vInside.y / vHalf.y;
+    float edge = abs(up);
+    vec3 flatColor = mix(color, GOLD, 0.45);
+    if (isFlat) return GOLD;
+    vec2 cell = vec2(abs(fract(spot.x / 0.42) - 0.5) * 2.0, edge / 0.5);
+    float pixel = floor((cell.x + cell.y) * 5.0) / 5.0;
+    vec3 shown = edge > 0.8 || (edge > 0.52 && edge < 0.64) ? GOLD : edge <= 0.52 && pixel < 0.8 ? (pixel < 0.35 ? LINEN : GOLD) : color;
+    return addGrain(mix(flatColor, shown, fadeOut(blur, 0.24)), spot, blur);
+  }
+  if (pattern == ${PATTERN.tiles}) return addGrain(addSlabs(color, spot, blur, 0.5), spot, blur);
+  if (pattern == ${PATTERN.paving}) return addGrain(addSlabs(color, spot, blur, 0.8), spot, blur);
+  if (pattern == ${PATTERN.earth}) return addTufts(color, spot, blur, 0.07);
+  if (pattern == ${PATTERN.lawn}) return addTufts(color, spot, blur, 0.16);
+  if (pattern == ${PATTERN.leaves}) return addTufts(color, spot * 2.4, blur * 2.4, 0.26);
+  if (pattern == ${PATTERN.cloth}) {
+    // Broad stripes, from one short side to the other. 9 = none.
+    float weave = mix(0.98, speck(spot * 20.0, 506u) > 0.7 ? 0.92 : 1.0, fadeOut(blur, 0.06));
+    if (vPattern.y > 8.0) return color * weave;
+    bool runsEast = vPattern.y > 1.5 ? false : vPattern.y > 0.5 || vHalf.x > vHalf.z;
+    return (fract((runsEast ? vPlace.x : vPlace.z) / 0.5) < 0.5 ? color : LINEN) * weave;
+  }
+  if (pattern == ${PATTERN.laundry}) {
+    float weave = mix(0.98, speck(spot * 20.0, 506u) > 0.7 ? 0.92 : 1.0, fadeOut(blur, 0.06));
+    return color * weave * (fract(spot.y * 1.2 + 0.3) < 0.1 ? 0.86 : 1.0);
+  }
+  if (pattern == ${PATTERN.rug}) {
+    // Borders, and diamonds in the middle.
+    vec2 edge = isFlat ? vHalf.xz - abs(vInside.xz) : vHalf.xy - abs(vInside.xy);
+    if (!isFlat && facesEast) edge = vHalf.zy - abs(vInside.zy);
+    float rim = min(edge.x, edge.y);
+    vec2 across = isFlat ? vInside.xz : facesEast ? vInside.zy : vInside.xy;
+    vec2 cell = abs(fract(across / 0.44 + 0.5) - 0.5) * 2.0;
+    float pixel = floor((cell.x + cell.y) * 5.0) / 5.0;
+    vec3 shown = rim < 0.05 ? color * 0.72 : rim < 0.11 ? LINEN : rim < 0.16 ? GOLD * 0.85 : pixel < 0.35 ? LINEN : pixel < 0.75 ? color * 0.66 : color;
+    return addGrain(mix(color * 0.95 + LINEN * 0.08, shown, fadeOut(blur, 0.2)), spot, blur);
+  }
+  if (pattern == ${PATTERN.door}) {
+    // Boards, two sunken panels and a knob.
+    bool isEast = vHalf.z > vHalf.x;
+    vec2 size = vec2(isEast ? vHalf.z : vHalf.x, vHalf.y);
+    vec2 up = vec2(isEast ? vInside.z : vInside.x, vInside.y) / size;
+    float panel = max(abs(up.x) / 0.68, abs(abs(up.y + 0.04) - 0.46) / 0.36);
+    float board = fract((up.x + 1.0) * size.x * 5.0) < 0.1 ? 0.86 : 1.0;
+    vec2 knob = abs(vec2(abs(up.x) - 0.82, up.y + 0.06)) * size;
+    if (vPattern.y * up.x <= 0.0 && max(knob.x, knob.y) < 0.045) return GOLD;
+    if (abs(up.y) > 0.9 || abs(abs(up.y + 0.04) - 0.02) < 0.012) return GOLD * 0.8;
+    return addGrain(color * (panel < 0.86 ? 0.84 * board : panel < 1.0 ? 0.66 : board), spot, blur);
+  }
+  if (pattern == ${PATTERN.wood}) {
+    bool runsEast = vHalf.x > vHalf.z;
+    float across = isFlat ? (runsEast ? vPlace.z : vPlace.x) : vHalf.y > max(vHalf.x, vHalf.z) ? spot.x : spot.y;
+    float along = isFlat ? (runsEast ? vPlace.x : vPlace.z) : vHalf.y > max(vHalf.x, vHalf.z) ? spot.y : spot.x;
+    float board = floor(across * 7.0);
+    float grain = speck(vec2(along * 3.0 + board * 3.7, across * 28.0), 505u);
+    float joint = fract(across * 7.0) < 0.08 ? 0.84 : 1.0;
+    return color * mix(0.97, joint * (grain > 0.76 ? 0.87 : grain < 0.14 ? 1.1 : 1.0), fadeOut(blur, 0.12));
+  }
+  if (pattern == ${PATTERN.reed}) {
+    float stick = fract(spot.x / 0.07);
+    float tie = abs(fract(spot.y / 0.45) - 0.5) < 0.05 ? 0.72 : 1.0;
+    return color * mix(0.92, (stick < 0.22 ? 0.72 : stick > 0.7 ? 1.08 : 1.0) * tie, fadeOut(blur, 0.07));
+  }
+  if (pattern == ${PATTERN.bread}) {
+    // The same dots as on the ground, only small and brown.
+    float dot1 = speck(spot * 46.0, 514u);
+    float dot2 = speck(spot * 22.0, 515u);
+    return color * mix(0.95, dot2 > 0.84 ? 0.58 : dot1 > 0.82 ? 0.72 : dot1 < 0.12 ? 1.12 : 1.0, fadeOut(blur, 0.04));
+  }
+  if (pattern == ${PATTERN.water}) {
+    float ripple = speck(spot * 7.0 + floor(windTime * 3.0) * vec2(1.0, 0.0), 516u);
+    return color * (ripple > 0.8 ? 1.3 : ripple < 0.2 ? 0.88 : 1.0);
+  }
+  if (pattern == ${PATTERN.metal}) {
+    float shine = fract((floor(spot.x * 24.0) + floor(spot.y * 24.0)) / 24.0 * 1.3);
+    return color * (shine < 0.16 ? 1.35 : speck(spot * 24.0, 517u) > 0.85 ? 0.88 : 1.0);
+  }
+  if (pattern == ${PATTERN.window}) {
+    // A dark pane with a cross and a glint in its upper corner.
+    vec2 size = facesEast ? vHalf.zy : vHalf.xy;
+    vec2 inside = facesEast ? vInside.zy : vInside.xy;
+    vec2 corner = vec2(size.x + inside.x, size.y - inside.y);
+    if (abs(corner.x + corner.y - 0.42) < 0.07 && corner.x > 0.1 && corner.y > 0.1) return vec3(0.75);
+    return color * (corner.y > size.y ? 1.0 : 0.8);
+  }
+  return addGrain(color, spot, blur);
+}`;
+
+// ============================================================================
+// BLOCKS
+// ============================================================================
+
+/** Shader code for both shapes: turns a corner from the block's own metres to the city's. place: its middle in the city, and the pattern. build: half its size, and an extra number for the pattern.
+ * look: its colour as one number, how it is turned, and two numbers that differ by shape. */
+const BLOCK_COMMON = `uniform vec4 openDoors[${CITY.doors.most}];
+uniform float windTime;
+attribute vec4 place;
+attribute vec4 build;
+attribute vec4 look;
+varying vec3 vPlace;
+varying vec3 vAway;
+varying vec3 vInside;
+flat varying vec3 vFacing;
+flat varying ivec2 vChunk;
+flat varying vec3 vHalf;
+flat varying vec3 vTint;
+flat varying vec2 vPattern;
+vec2 turnOut(vec2 spot) { return vec2(cos(look.y) * spot.x + sin(look.y) * spot.y, cos(look.y) * spot.y - sin(look.y) * spot.x); }
+vec2 turnIn(vec2 spot) { return vec2(cos(look.y) * spot.x - sin(look.y) * spot.y, cos(look.y) * spot.y + sin(look.y) * spot.x); }`;
+/** Needs `inside`: the corner, from the middle of the block; and `moved`: how far it is pushed away from there. */
+const BLOCK_END = `vInside = inside;
+vec2 ownPlace = turnIn(place.xz);
+vPlace = vec3(ownPlace.x, place.y, ownPlace.y) + inside;
+transformed = place.xyz + vec3(0.0, moved.y, 0.0);
+transformed.xz += turnOut(moved.xz);
+vAway = (modelMatrix * vec4(transformed, 1.0)).xyz - cameraPosition;
+vChunk = ivec2(0);
+vHalf = build.xyz;
+vTint = pow(vec3(mod(floor(look.x / 65536.0), 256.0), mod(floor(look.x / 256.0), 256.0), mod(look.x, 256.0)) / 255.0, vec3(2.2));
+vPattern = vec2(place.w, build.w);`;
+// Slightly nearer than it is, so that distant rough ground never pokes through a street.
+const PULL = `gl_Position = projectionMatrix * vec4(mvPosition.xyz * ${toGlsl(1 - CITY.depthPull)}, 1.0);`;
+
+const CUBE_VERTEX = {
+  common: `${CUBE_CODE}\n${BLOCK_COMMON}`,
+  beginnormal_vertex: `vec3 corner = position;
+vec3 eye = (cameraPosition - modelMatrix[3].xyz) * mat3(modelMatrix) - place.xyz;
+eye.xz = turnIn(eye.xz);
+// A door turns around its hinges. build.w: its sign says on which side they are; 1 or 2 which way around it opens.
+mat2 swing = mat2(1.0);
+vec2 hinge = vec2(0.0);
+if (int(place.w + 0.5) == ${PATTERN.door} && build.w != 0.0) {
+  float open = 0.0;
+  for (int i = 0; i < ${CITY.doors.most}; i++) if (distance(openDoors[i].xyz, place.xyz) < 0.05) open = smoothstep(0.0, 1.0, openDoors[i].w);
+  float angle = (abs(build.w) < 1.5 ? 1.0 : -1.0) * open * 1.5;
+  swing = mat2(cos(angle), sin(angle), -sin(angle), cos(angle));
+  hinge = sign(build.w) * (build.x > build.z ? vec2(build.x, 0.0) : vec2(0.0, build.z));
+  eye.xz = (eye.xz - hinge) * swing + hinge;
+}
+faceCube(eye, corner, objectNormal);
+vFacing = abs(objectNormal);
+if (abs(objectNormal.y) < 0.5) objectNormal = normalize(objectNormal - vec3(0.0, look.z / (build.y * 2.0), 0.0));
+objectNormal.xz = turnOut(swing * objectNormal.xz);`,
+  begin_vertex: `vec3 inside = corner * build.xyz;
+inside.xz += sign(corner.xz) * look.z * (corner.y * 0.5 + 0.5); // flare
+inside.y -= look.w * 0.5 * (build.w > 1.5 ? corner.x : corner.z); // lean
+vec3 moved = vec3(hinge.x, inside.y, hinge.y);
+moved.xz += swing * (inside.xz - hinge);
+if (int(place.w + 0.5) == ${PATTERN.laundry}) {
+  // Washing: the further below the line, the further the wind takes it. build.w: metres from the line to the middle of this part.
+  float below = build.w - inside.y;
+  float own = place.x * 1.7 + place.z * 2.3;
+  float gust = 0.55 + 0.45 * sin(windTime * 0.9 + own * 0.13);
+  float wave = gust * (0.34 + 0.3 * sin(windTime * 2.3 + own) + 0.1 * sin(windTime * 5.1 + own * 2.0 + corner.x + corner.z));
+  vec2 push = (build.x < build.z ? vec2(1.0, 0.0) : vec2(0.0, 1.0)) * wave * below * (0.35 + 0.5 * below);
+  moved.xz += push;
+  moved.y += dot(push, push) * 0.35;
+}
+${BLOCK_END}`,
+  project_vertex: PULL,
+};
+
+const ROUND_VERTEX = {
+  common: `${BLOCK_COMMON}
+const float PROFILE[${Object.keys(PROFILES).length * 5}] = float[](${Object.values(PROFILES).flat().map(toGlsl)});
+float wideAt(int ring) { return PROFILE[int(look.z + 0.5) * 5 + ring]; }`,
+  beginnormal_vertex: `int band = int(normal.y + 0.5);
+bool isLid = band == 5;
+vec3 facing = vec3(0.0, 1.0, 0.0);
+if (!isLid) {
+  float slope = (wideAt(band) - wideAt(band + 1)) * build.x / (build.y * 0.5);
+  facing = normalize(vec3(normal.x, slope, normal.z));
+}
+vFacing = isLid ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0);
+objectNormal = facing;
+objectNormal.xz = turnOut(facing.xz);`,
+  begin_vertex: `int ring = int(position.y + 0.5);
+vec3 inside = vec3(position.x * build.x * wideAt(ring), (position.y * 0.5 - 1.0) * build.y, position.z * build.z * wideAt(ring));
+vec3 moved = inside;
+${BLOCK_END}
+// Patterns run around it.
+if (!isLid) vPlace.x = atan(normal.z, normal.x) * build.x + place.x;`,
+  project_vertex: PULL,
+};
+
+const LAMP_COLOR = colorOf(INTERIOR.lamp);
+/** Light on everything in a city: shadows outside, lamps and the shadows of furniture in rooms, streetlights. Rays are only sent where they can change something:
+ * rooms are always in the shade, and what looks away from the sun gets no light from it anyway. */
+const ADD_LIGHT = `vec3 spotNow = vAway + cameraPosition;
+vec3 sideNow = inverseTransformDirection(normal, viewMatrix);
+int lamp = dot(vAway, vAway) < ${toGlsl((CITY.insideUntil + 16) ** 2)} ? findLamp(spotNow) : -1;
+if (lamp >= 0) {
+  vec3 place = toFrame(lampFrames[lamp], spotNow);
+  vec3 side = turnTo(lampFrames[lamp], sideNow);
+  bool isDark = isShaded(lamp, place, side);
+  gl_FragColor.rgb *= isDark ? ${toGlsl(INTERIOR.shadow.day * INTERIOR.shadow.room)} : ${toGlsl(INTERIOR.shadow.room)};
+  gl_FragColor.rgb += diffuseColor.rgb * lampLight(lamp, place, side) * (isDark ? ${toGlsl(INTERIOR.shadow.night)} : 1.0);
+} else {
+  if (dot(sideNow, SUN) > 0.0) gl_FragColor.rgb *= shadowAt(spotNow);
+  gl_FragColor.rgb += diffuseColor.rgb * streetLight(spotNow, sideNow);
+}`;
+
+const BLOCK_FRAGMENT = {
+  common: `${BLOTS_FRAGMENT}
+${SHADOW_FRAGMENT}
+${LAMP_CODE}
+${ROOM_SHADOW_CODE}
+${BLOCK_PATTERNS}`,
+  color_fragment: `int kind = int(vPattern.x + 0.5);
+diffuseColor.rgb *= addPattern(kind == ${PATTERN.wall} || kind == ${PATTERN.earth} || kind == ${PATTERN.paving} ? addAllBlots(vTint, 1.0) : vTint);`,
+  // Lamps, traffic lights, and windows seen from outside, shine by themselves.
+  opaque_fragment: `if (kind == ${PATTERN.glow}) {
+  float lit = vPattern.y > 0.5 ? 1.0 : lampPower; // embers glow by day too
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, vTint * 1.9, lit);
+} else if (kind == ${PATTERN.signal}) {
+  // vPattern.y: 0 = red, 1 = yellow, 2 = green, and 3 more for the streets that cross.
+  float time = fract(windTime / ${toGlsl(CITY.signals.seconds)} + (vPattern.y > 2.5 ? 0.5 : 0.0));
+  int shown = time < ${toGlsl(0.5 - CITY.signals.yellow)} ? 2 : time < 0.5 ? 1 : 0;
+  gl_FragColor.rgb = shown == int(mod(vPattern.y + 0.5, 3.0)) ? vTint * 2.2 : gl_FragColor.rgb * 0.3;
+} else if (kind == ${PATTERN.window}) {
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, ${LAMP_COLOR} * (0.8 + 0.3 * vInside.y / vHalf.y), vPattern.y < ${toGlsl(INTERIOR.lit)} ? 0.9 * lampPower : 0.0);
+} else {
+  ${ADD_LIGHT}
+}`,
+};
+
+const uniforms = { ...casterUniforms, openDoors, windTime };
+const SOLID = { solid: ['normal', 'fog'] };
+
+/** For the shared cube. */
+export const createCubeMaterial = () => makeSolid(new THREE.MeshLambertMaterial(), 'city cube', { uniforms, vertex: CUBE_VERTEX, fragment: BLOCK_FRAGMENT, ...SOLID });
+/** For the shared round shape. */
+export const createRoundMaterial = () => makeSolid(new THREE.MeshLambertMaterial(), 'city round', { uniforms, vertex: ROUND_VERTEX, fragment: BLOCK_FRAGMENT, ...SOLID });
+/** For glass: a thin pane with a pale slanted streak, drawn after everything else, so that it can let it shine through. At night, windows further off fill up with light. */
+export const createGlassMaterial = () => makeSolid(new THREE.MeshLambertMaterial({ transparent: true, depthWrite: false }), 'city glass', {
+  uniforms, vertex: CUBE_VERTEX, ...SOLID,
+  fragment: {
+    common: `varying vec3 vPlace;
+varying vec3 vAway;
+varying vec3 vInside;
+flat varying vec3 vFacing;
+flat varying vec3 vHalf;
+flat varying vec3 vTint;
+flat varying vec2 vPattern;
+uniform float lampPower;`,
+    color_fragment: 'diffuseColor.rgb *= vTint;',
+    opaque_fragment: `vec2 pane = vFacing.x > vFacing.z ? vPlace.zy : vPlace.xy;
+float streak = fract((floor(pane.x * 16.0) + floor(pane.y * 16.0)) / 16.0 * 0.9) < 0.2 ? 1.0 : 0.0;
+float lit = vPattern.y < ${toGlsl(INTERIOR.lit)} ? lampPower * smoothstep(4.0, 11.0, length(vAway)) : 0.0;
+gl_FragColor.rgb = mix(gl_FragColor.rgb * (1.0 + 0.25 * streak), ${LAMP_COLOR} * (0.8 + 0.3 * vInside.y / vHalf.y), 0.9 * lit);
+gl_FragColor.a = mix(0.28 + 0.18 * streak, 0.9, lit);`,
+  },
+});
+
+// ============================================================================
+// STREETS
+// ============================================================================
+
+/** For the triangles of roads.js. road: metres along the street, metres to the right of its middle, and metres past the crossing at both ends. */
+export const createStreetMaterial = () => makeSolid(new THREE.MeshLambertMaterial(), 'city street', {
+  uniforms, ...SOLID,
+  vertex: {
+    common: `attribute vec4 road;
+attribute float kind;
+varying vec3 vPlace;
+varying vec3 vAway;
+varying vec4 vRoad;
+flat varying vec3 vFacing;
+flat varying ivec2 vChunk;
+flat varying float vKind;`,
+    begin_vertex: `vPlace = position;
+vFacing = abs(normal);
+vAway = (modelMatrix * vec4(position, 1.0)).xyz - cameraPosition;
+vChunk = ivec2(0);
+vRoad = road;
+vKind = kind;`,
+    project_vertex: PULL,
+  },
+  fragment: {
+    common: `${BLOTS_FRAGMENT}
+${SHADOW_FRAGMENT}
+${LAMP_CODE}
+${ROOM_SHADOW_CODE}
+${SHARED_PATTERNS}
+varying vec4 vRoad;
+flat varying float vKind;
+vec3 drawStreet() {
+  int kind = int(vKind + 0.5);
+  float beside = abs(vRoad.y);
+  vec2 spot = vPlace.xz;
+  float blur = max(fwidth(spot.x), fwidth(spot.y));
+  if (kind == ${PAVING.asphalt}) {
+    vec3 color = addAsphalt(addAllBlots(${colorOf(CITY.asphalt)}, 1.0), spot, blur);
+    // A broken line down the middle, and a line across where cars wait at a crossing. Both are a bit worn.
+    float free = min(vRoad.z, vRoad.w);
+    bool isMiddle = beside < 0.075 && fract(vRoad.x / 3.0) < 0.5 && free > 0.6;
+    bool isStop = (vRoad.w > -0.05 && vRoad.w < 0.3 && vRoad.y > 0.25) || (vRoad.z > -0.05 && vRoad.z < 0.3 && vRoad.y < -0.25);
+    if ((isMiddle || isStop) && speck(spot * 8.0, 503u) > 0.14) color = mix(color, ${colorOf(CITY.lineColor)} * (isMiddle ? 1.0 : 1.1), fadeOut(blur, 0.5));
+    return color;
+  }
+  if (kind == ${PAVING.sidewalk}) {
+    // Slabs that follow the street, and a rim of darker stone along the kerb.
+    vec3 color = addAllBlots(${colorOf(CITY.sandstone)}, 1.0);
+    if (beside < ${toGlsl(CITY.kerbWide)}) return addGrain(${colorOf(CITY.kerbColor)} * (fract(vRoad.x / 1.2) < 0.05 ? 0.8 : 1.0), spot, blur);
+    return addGrain(addSlabs(color, vec2(vRoad.x, beside - ${toGlsl(CITY.kerbWide)}), blur, 1.09), spot, blur);
+  }
+  if (kind == ${PAVING.kerb}) return addGrain(${colorOf(CITY.kerbColor)} * 0.86, vec2(vRoad.x, vPlace.y), blur);
+  // Green ground: grass, with some trodden earth close to the street.
+  float green = clamp((beside - 2.0) / 13.0, 0.0, 1.0);
+  float chance = speck(spot / 2.0, 518u) * 0.5 + speck(spot / 0.5, 519u) * 0.3 + speck(spot / 8.0, 521u) * 0.2;
+  bool isGrass = chance < 0.52 + green * 0.6;
+  return addTufts(addAllBlots(isGrass ? ${colorOf(YARD.lawn)} : ${colorOf(YARD.earth)}, 1.0), spot, blur, isGrass ? 0.14 : 0.07);
+}`,
+    color_fragment: 'diffuseColor.rgb *= drawStreet();',
+    opaque_fragment: ADD_LIGHT,
+  },
+});

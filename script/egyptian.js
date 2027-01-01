@@ -28,15 +28,15 @@ function crownWall(pile, face, y, { wall, trim, blue }, { parapet, merlon, bandH
   if (bandHigh) pile.add(onFace(face, from - 0.03, to + 0.03, y - 0.2 - bandHigh, y - 0.2, 0, 0.035), blue, PATTERN.bands);
   pile.add(onFace(face, from, to, y - 0.16, y + 0.04, 0, 0.05), trim, PATTERN.plain, { flare: detail ? 0 : 0.07 });
   pile.add(onFace(face, from, to, y - 0.02, edge, -HOUSE.parapetWall, 0), wall, PATTERN.wall, { solid: true });
-  if (detail) { // from further away the graphics card cuts the gaps out of one strip
-    pile.add(onFace(face, from, to, edge, edge + 0.34, -0.1, -0.02), wall, PATTERN.merlons);
-    return;
-  }
-  pile.add(onFace(face, from, to, edge, edge + 0.05, -HOUSE.parapetWall - 0.02, 0.03), shade(trim, 1.1));
+  if (!detail) pile.add(onFace(face, from, to, edge, edge + 0.05, -HOUSE.parapetWall - 0.02, 0.03), shade(trim, 1.1));
   const count = Math.max(1, Math.round((to - from) / HOUSE.merlons));
   for (let i = 0; i < count; i++) {
     const at = lerp(from, to, (i + 0.5) / count);
     const light = shade(wall, i % 2 ? 1 : 0.97);
+    if (detail) { // one block is enough from further away
+      pile.add(onFace(face, at - 0.24, at + 0.24, edge, edge + 0.34, -HOUSE.parapetWall + 0.01, -0.01), light);
+      continue;
+    }
     const part = (/** @type {number} */ half, /** @type {number} */ low, /** @type {number} */ high, flare = 0) => pile.add(onFace(face, at - half, at + half, edge + low, edge + high, -HOUSE.parapetWall + 0.01, -0.01), light, PATTERN.plain, { flare });
     if (MERLONS[merlon] === 'stepped') {
       part(0.25, 0.05, 0.2);

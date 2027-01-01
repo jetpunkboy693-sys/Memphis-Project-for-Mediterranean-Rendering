@@ -2,12 +2,13 @@
 // - Somebody in a room sees only that room, and what shows through its windows, doors and stairwells. Through every opening the view gets narrower.
 // - The same goes for looking into a house from outside.
 // - A house hides what lies right behind it.
-// Whenever it is not sure, it says that something can be seen. There is no three.js here. All places are in a city's own metres.
+// Whenever it is not sure, it says that something can be seen. There is no three.js here. Places are in a city's own metres, or in a house's: turnView goes from one to the other.
 
 /** What lies inside all of these planes may be seen: x, y, z and a distance each. @typedef {number[][]} View */
 /** @typedef {{ x0: number, x1: number, y0: number, y1: number, z0: number, z1: number }} Box */
 /** @typedef {{ x: number, y: number, z: number }} Eye */
 /** A hole in a wall or ceiling, and the two rooms it joins. OUTSIDE counts as one. isDoor: it can be shut. @typedef {Box & { a: number, b: number, isDoor: boolean }} Portal */
+/** Where a house stands, and how it is turned. @typedef {{ x: number, z: number, turn: number }} Stand */
 
 export const OUTSIDE = -1;
 /** For the debug panel: with this off, everything is drawn, to check that culling never hides too much. */
@@ -44,8 +45,18 @@ function lookThrough(view, eye, { x0, x1, y0, y1, z0, z1 }) {
   })];
 }
 
+/** A view in the own metres of a house, or back again in the city's. @param {View} view @param {Stand} stand @param {boolean} [isBack] @returns {View} */
+export function turnView(view, { x: atX, z: atZ, turn }, isBack = false) {
+  const [c, s] = [Math.cos(turn), Math.sin(turn)];
+  if (isBack) return view.map(([x, y, z, distance]) => {
+    const [ownX, ownZ] = [c * x + s * z, c * z - s * x];
+    return [ownX, y, ownZ, distance - ownX * atX - ownZ * atZ];
+  });
+  return view.map(([x, y, z, distance]) => [c * x - s * z, y, s * x + c * z, distance + x * atX + z * atZ]);
+}
+
 /** Looks around a house, starting in one of its rooms or outside. @param {Portal[]} portals of the house @param {number} start the room the eye is in, or OUTSIDE @param {Eye} eye @param {View} view
- * @param {boolean} isShut is its front door shut? @returns {{ rooms: Set<number>, outside: View[] }} rooms: those that can be seen. outside: every view that leads out of the house */
+ * @param {(door: Portal) => boolean} isShut is this door shut? @returns {{ rooms: Set<number>, outside: View[] }} rooms: those that can be seen. outside: every view that leads out of the house */
 export function lookAround(portals, start, eye, view, isShut) {
   /** @type {Set<number>} */
   const rooms = new Set(start === OUTSIDE ? [] : [start]);
@@ -54,7 +65,7 @@ export function lookAround(portals, start, eye, view, isShut) {
   /** @param {number} room @param {View} seen @param {Portal | null} from @param {number} depth */
   const visit = (room, seen, from, depth) => {
     for (const portal of portals) {
-      if (portal === from || (portal.a !== room && portal.b !== room) || (portal.isDoor && isShut) || !isInView(seen, portal)) continue;
+      if (portal === from || (portal.a !== room && portal.b !== room) || (portal.isDoor && isShut(portal)) || !isInView(seen, portal)) continue;
       const next = portal.a === room ? portal.b : portal.a;
       const through = lookThrough(seen, eye, portal);
       if (next === OUTSIDE) {
@@ -88,21 +99,29 @@ function isBehind(eye, x, y, z, box) {
 const SLACK = 0.3; // metres; how far the eye may move before this has to be worked out again
 const TOO_CLOSE = 5; // metres; from this close, somebody could look right through a house: in at one window and out at another
 
+const MOST = 14; // houses that are asked; the nearest ones hide the most
+
 /** Which things are hidden behind a house? If all corners of a box are behind the same one, all of the box is.
- * @param {Eye} eye @param {Box[]} things @param {Box[]} houses solid ones. House number i may not hide thing number i @returns {boolean[]} */
+ * @param {Eye} eye @param {Box[]} things in the city's metres @param {{ stand: Stand, box: Box, number: number }[]} houses solid ones, each box in the own metres of its house. It may not hide thing `number`, which is the house itself @returns {boolean[]} */
 export function findHidden(eye, things, houses) {
-  const walls = houses.flatMap(({ x0, x1, y0, y1, z0, z1 }, number) => {
-    const distance = Math.hypot(Math.max(x0 - eye.x, 0, eye.x - x1), Math.max(z0 - eye.z, 0, eye.z - z1));
-    return distance < TOO_CLOSE ? [] : [{ number, distance, box: { x0: x0 + SLACK, x1: x1 - SLACK, y0, y1: y1 - SLACK, z0: z0 + SLACK, z1: z1 - SLACK } }];
-  }).sort((a, b) => a.distance - b.distance);
+  const walls = houses.flatMap(({ stand, box: { x0, x1, y0, y1, z0, z1 }, number }) => {
+    const [offX, offZ] = [eye.x - stand.x, eye.z - stand.z];
+    if (Math.abs(offX) + Math.abs(offZ) > 120) return [];
+    const [c, s] = [Math.cos(stand.turn), Math.sin(stand.turn)];
+    const own = { x: c * offX - s * offZ, y: eye.y, z: s * offX + c * offZ };
+    const distance = Math.hypot(Math.max(x0 - own.x, 0, own.x - x1), Math.max(z0 - own.z, 0, own.z - z1));
+    return distance < TOO_CLOSE ? [] : [{ number, distance, own, stand, c, s, box: { x0: x0 + SLACK, x1: x1 - SLACK, y0, y1: y1 - SLACK, z0: z0 + SLACK, z1: z1 - SLACK } }];
+  }).sort((a, b) => a.distance - b.distance).slice(0, MOST);
   return things.map(({ x0, x1, y0, y1, z0, z1 }, thing) => {
     const nearest = Math.hypot(Math.max(x0 - eye.x, 0, eye.x - x1), Math.max(z0 - eye.z, 0, eye.z - z1));
-    for (const { number, distance, box } of walls) {
+    for (const { number, distance, own, stand, c, s, box } of walls) {
       if (distance > nearest + 30) break;
       if (number === thing) continue;
       let isHidden = true;
       // The highest corners first: those are the ones that usually show.
-      for (const y of [y1 + SLACK, y0]) for (const x of [x0 - SLACK, x1 + SLACK]) for (const z of [z0 - SLACK, z1 + SLACK]) isHidden &&= isBehind(eye, x, y, z, box);
+      for (const y of [y1 + SLACK, y0]) for (const x of [x0 - SLACK, x1 + SLACK]) for (const z of [z0 - SLACK, z1 + SLACK]) {
+        isHidden &&= isBehind(own, c * (x - stand.x) - s * (z - stand.z), y, s * (x - stand.x) + c * (z - stand.z), box);
+      }
       if (isHidden) return true;
     }
     return false;

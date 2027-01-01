@@ -5,8 +5,8 @@
 
 /** What the graphics card draws on a block; see cityMaterial.js. */
 export const PATTERN = {
-  plain: 0, wall: 1, bricks: 2, bands: 3, merlons: 4, tiles: 5, wood: 6, cloth: 7, laundry: 8, window: 9, glass: 10, door: 11, glow: 12, signal: 13,
-  bread: 14, water: 15, leaves: 16, metal: 17, reed: 18, rug: 19, earth: 20, lawn: 21, paving: 22, street: 23,
+  plain: 0, wall: 1, bricks: 2, bands: 3, tiles: 4, wood: 5, cloth: 6, laundry: 7, window: 8, glass: 9, door: 10, glow: 11, signal: 12,
+  bread: 13, water: 14, leaves: 15, metal: 16, reed: 17, rug: 18, earth: 19, lawn: 20, paving: 21,
 };
 
 /** How wide the round shape is at five heights from its foot to its top, as shares of its radius. The order is the number that the graphics card gets. */

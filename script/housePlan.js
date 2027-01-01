@@ -332,6 +332,7 @@ export function planHouse({ width, depth, seed }, kind) {
 /** Joins cells of equal height into as few boxes as possible. @param {Plan} plan @returns {{ rect: Rect, height: number }[]} the biggest first */
 export function joinCells({ columns, rows, heights, xs, zs }) {
   const done = new Set();
+  /** @type {{ rect: Rect, height: number }[]} */
   const boxes = [];
   for (let row = 0; row < rows; row++) for (let column = 0; column < columns; column++) {
     const height = heights[row * columns + column];

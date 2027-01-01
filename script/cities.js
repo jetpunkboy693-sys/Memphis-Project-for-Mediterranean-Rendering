@@ -1,0 +1,534 @@
+// Cities: draws the streets, buildings and street things near the camera, and tells the player where floors, walls and doors are.
+// Everything is a block (blocks.js). Blocks become lists of numbers once, and a whole city is drawn as four meshes: cubes, round shapes, glass, and the triangles of its streets.
+// Which lists are handed to the graphics card is chosen again whenever the camera sees something else; see culling.js.
+import * as THREE from 'three';
+import { PART, PATTERN } from './blocks.js';
+import { openBuildings } from './buildingDecompresser.js';
+import { buildHouse, findCasters } from './buildings.js';
+import { openCities } from './cityDecompresser.js';
+import { layOutCity, placeAt, placeFrom, toCity } from './cityLayout.js';
+import { createCubeMaterial, createGlassMaterial, createRoundMaterial, createStreetMaterial, openDoors } from './cityMaterial.js';
+import { CITY, HOUSE, INTERIOR, SHADOWS, VIEW } from './config.js';
+import { CULLING, findHidden, isInView, lookAround, OUTSIDE, turnView } from './culling.js';
+import { setLamps, setShadowBuildings, setStreetLamps } from './light.js';
+import { PAVING_NUMBERS, paveStreets } from './roads.js';
+import { lampOf } from './rooms.js';
+import { CUBE, ROUND } from './shapes.js';
+import { clamp, createRandom } from './shorthands.js';
+import { buildAlley, buildIsland, buildLight, buildPlanter, buildPocketGarden, buildSignal } from './streetThings.js';
+import { buildGarden } from './yards.js';
+
+/** @typedef {import('./blocks.js').Block} Block */
+/** @typedef {import('./blocks.js').Rect} Rect */
+/** @typedef {import('./cityLayout.js').Stand} Stand */
+/** @typedef {import('./cityLayout.js').Lot} Lot */
+/** @typedef {import('./cityDecompresser.js').City} City */
+/** @typedef {import('./culling.js').Box} Box */
+/** @typedef {import('./culling.js').View} View */
+/** Blocks as numbers, sorted by what draws them. @typedef {{ cubes: Float32Array, rounds: Float32Array, panes: Float32Array }} Numbers */
+
+const MATERIALS = { cubes: createCubeMaterial(), rounds: createRoundMaterial(), panes: createGlassMaterial(), street: createStreetMaterial() };
+
+// ============================================================================
+// BLOCKS AS NUMBERS
+// ============================================================================
+
+const SIZE = 12; // numbers for each block: middle, pattern; half its size, extra; colour, turn, flare or profile, lean
+
+/** Blocks that stand somewhere, as numbers for the graphics card. @param {Block[]} blocks @param {Stand} stand @returns {Numbers} */
+function toNumbers(blocks, stand) {
+  /** @param {Block[]} own */
+  const write = (own) => {
+    const numbers = new Float32Array(own.length * SIZE);
+    own.forEach(({ x0, x1, y0, y1, z0, z1, color, pattern, extra, flare, lean, profile }, i) => {
+      const { x, z } = placeAt(stand, (x0 + x1) / 2, (z0 + z1) / 2);
+      const [red, green, blue] = color;
+      numbers.set([x, (y0 + y1) / 2, z, pattern, (x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2, extra, Math.round(red) * 65536 + Math.round(green) * 256 + Math.round(blue), stand.turn, profile < 0 ? flare : profile, lean], i * SIZE);
+    });
+    return numbers;
+  };
+  return { cubes: write(blocks.filter(({ profile, pattern }) => profile < 0 && pattern !== PATTERN.glass)), rounds: write(blocks.filter(({ profile }) => profile >= 0)), panes: write(blocks.filter(({ pattern }) => pattern === PATTERN.glass)) };
+}
+
+/** A mesh with a list of blocks. @param {{ positions: number[], normals: number[] }} shape @param {THREE.Material} material */
+function createField({ positions, normals }, material) {
+  const geometry = new THREE.InstancedBufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  let room = 0;
+  /** @type {THREE.InstancedInterleavedBuffer} */
+  let buffer;
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.frustumCulled = false;
+  return {
+    mesh,
+    /** @param {Float32Array[]} lists */
+    fill(lists) {
+      const count = lists.reduce((sum, list) => sum + list.length, 0);
+      mesh.visible = count > 0;
+      if (!count) return;
+      if (count > room) {
+        room = Math.ceil((count * 1.3) / SIZE) * SIZE;
+        geometry.dispose(); // the graphics card needs a new, bigger list
+        buffer = new THREE.InstancedInterleavedBuffer(new Float32Array(room), SIZE);
+        geometry.setAttribute('place', new THREE.InterleavedBufferAttribute(buffer, 4, 0));
+        geometry.setAttribute('build', new THREE.InterleavedBufferAttribute(buffer, 4, 4));
+        geometry.setAttribute('look', new THREE.InterleavedBufferAttribute(buffer, 4, 8));
+      }
+      let at = 0;
+      for (const list of lists) {
+        buffer.array.set(list, at);
+        at += list.length;
+      }
+      buffer.clearUpdateRanges();
+      buffer.addUpdateRange(0, count);
+      buffer.needsUpdate = true;
+      geometry.instanceCount = count / SIZE;
+    },
+  };
+}
+
+/** The streets of a city. @param {import('./cityLayout.js').Layout} layout */
+function createStreets({ network, depthOfGreen, bounds }) {
+  const around = network.reach;
+  const buffer = new THREE.InterleavedBuffer(paveStreets(network, depthOfGreen, { x0: bounds.x0 - around, x1: bounds.x1 + around, z0: bounds.z0 - around, z1: bounds.z1 + around }), PAVING_NUMBERS);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.InterleavedBufferAttribute(buffer, 3, 0));
+  geometry.setAttribute('kind', new THREE.InterleavedBufferAttribute(buffer, 1, 3));
+  geometry.setAttribute('road', new THREE.InterleavedBufferAttribute(buffer, 4, 4));
+  const { array, count } = buffer;
+  const normals = new Float32Array(count * 3);
+  for (let i = 0; i < count; i += 3) {
+    const [a, b, c] = [i, i + 1, i + 2].map((corner) => [array[corner * PAVING_NUMBERS], array[corner * PAVING_NUMBERS + 1], array[corner * PAVING_NUMBERS + 2]]);
+    const [u, v] = [b.map((value, n) => value - a[n]), c.map((value, n) => value - a[n])];
+    const normal = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    const length = Math.hypot(...normal) || 1;
+    for (let corner = 0; corner < 3; corner++) normals.set(normal.map((value) => value / length), (i + corner) * 3);
+  }
+  geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  const mesh = new THREE.Mesh(geometry, MATERIALS.street);
+  mesh.frustumCulled = false;
+  return mesh;
+}
+
+// ============================================================================
+// ONE CITY
+// ============================================================================
+
+const isIn = (/** @type {Rect} */ { x0, x1, z0, z1 }, /** @type {number} */ x, /** @type {number} */ z, room = 0) => x > x0 - room && x < x1 + room && z > z0 - room && z < z1 + room;
+const HIGHEST = 2.4; // metres that washing and dovecotes reach above a terrace, at most
+const BUDGET = 3; // milliseconds per frame for houses that were not seen from this near before, so that the game never stutters. Until their turn they stay simpler
+
+/** A box around a turned one. @param {Stand} stand @param {number} halfX @param {number} halfZ @param {number} high @returns {Box} */
+function boxAround({ x, z, turn }, halfX, halfZ, high) {
+  const [c, s] = [Math.abs(Math.cos(turn)), Math.abs(Math.sin(turn))];
+  const [wide, deep] = [c * halfX + s * halfZ, s * halfX + c * halfZ];
+  return { x0: x - wide, x1: x + wide, y0: 0, y1: high, z0: z - deep, z1: z + deep };
+}
+
+/** Something on a street. until: metres from which it is no longer drawn. @typedef {{ stand: Stand, whole: Box, until: number, has: (detail: number) => boolean, get: (detail: number) => Numbers, solids: () => Block[], boxes: () => number[][] }} Thing */
+/** What a house has once its rooms are worked out. @typedef {{ shell: Numbers, yard: Numbers, rooms: Numbers[], solids: Block[], blocks: Block[], doors: Block[], lamps: import('./buildings.js').Lamp[], boxes: number[][] }} Inside */
+
+/** @param {City} city @param {import('./buildingDecompresser.js').Catalog} catalog */
+function createCity(city, { kinds, specials }) {
+  const layout = layOutCity(city);
+  const chances = kinds.flatMap((kind) => Array.from({ length: kind.weight }, () => kind));
+
+  // --- Houses. Plans are quick; walls and rooms are only worked out when somebody gets near ---
+  const houses = layout.lots.map((lot) => {
+    const kind = lot.special >= 0 ? specials[lot.special].kind : chances[Math.floor(createRandom(lot.seed ^ 0x1234)() * chances.length)];
+    const house = buildHouse(lot.special >= 0 ? { ...lot, seed: specials[lot.special].seed } : lot, kind);
+    /** @type {(Numbers | undefined)[]} */
+    const flat = [];
+    /** @type {Inside | undefined} */
+    let inside;
+    const sort = (/** @type {Block[]} */ blocks, /** @type {(part: number) => boolean} */ fits) => toNumbers(blocks.filter(({ part }) => fits(part)), lot);
+    return {
+      lot, ...house,
+      whole: boxAround(lot, lot.width / 2 + 0.3, lot.depth / 2 + 0.3, house.top + HIGHEST),
+      /** From further away. @param {number} level 1 or 2 */
+      getFlat: (level) => (flat[level] ??= toNumbers(house.build(level), lot)),
+      hasFlat: (/** @type {number} */ level) => flat[level] !== undefined,
+      hasInside: () => inside !== undefined,
+      getInside() {
+        if (inside) return inside;
+        const blocks = house.build(0);
+        const lamps = house.plan.rooms.map((room) => {
+          const { x, y, z } = lampOf(room);
+          return { x, y, z, floor: room.base, room: room.area, casters: findCasters(blocks, room, y) };
+        });
+        // What casts a shadow outside: the house itself, and the biggest things on and around it.
+        const size = (/** @type {Block} */ { x0, x1, y0, y1, z0, z1 }) => Math.max((x1 - x0) * (z1 - z0), (y1 - y0) * Math.max(x1 - x0, z1 - z0));
+        const extras = blocks.filter((block) => block.y1 > 0.5 && ((block.part === PART.outside && block.y1 - block.y0 + size(block) > 0.3) || (block.part === PART.shell && block.y0 >= HOUSE.ground + HOUSE.storey && block.solid && Math.min(block.x1 - block.x0, block.z1 - block.z0) < 0.21)))
+          .sort((a, b) => size(b) - size(a)).slice(0, 16);
+        return (inside = {
+          blocks: blocks.filter(({ pattern }) => pattern !== PATTERN.door && pattern !== PATTERN.glow), lamps,
+          shell: sort(blocks, (part) => part === PART.shell), yard: sort(blocks, (part) => part === PART.outside), rooms: house.plan.rooms.map(({ number }) => sort(blocks, (part) => part === number)),
+          solids: blocks.filter(({ solid }) => solid), doors: blocks.filter(({ pattern }) => pattern === PATTERN.door),
+          boxes: extras.map(({ x0, x1, y0, y1, z0, z1 }) => [x0, x1, y0, y1, z0, z1]),
+        });
+      },
+      /** The house as boxes. @returns {number[][]} */
+      getBodies: () => house.bodies.map(({ x0, x1, z0, z1, y1 }) => [x0 + 0.04, x1 - 0.04, 0, y1 - 0.08, z0 + 0.04, z1 - 0.04]),
+    };
+  });
+
+  // --- Street things ---
+  /** @param {Stand} stand @param {number} halfX @param {number} halfZ @param {number} high @param {number} until @param {(detail: number) => Block[]} build @param {number} [flatFrom] metres from which it is simpler @returns {Thing & { flatFrom: number }} */
+  const createThing = (stand, halfX, halfZ, high, until, build, flatFrom = 30) => {
+    /** @type {(Numbers | undefined)[]} */
+    const numbers = [];
+    /** @type {Block[] | undefined} */
+    let solids;
+    return {
+      stand, until, flatFrom, whole: boxAround(stand, halfX, halfZ, high), has: (detail) => numbers[detail] !== undefined, get: (detail) => (numbers[detail] ??= toNumbers(build(detail), stand)),
+      solids: () => (solids ??= build(0).filter(({ solid }) => solid)),
+      boxes: () => build(1).filter(({ y0, y1, pattern }) => y1 - y0 > 0.1 && pattern !== PATTERN.glow).sort((a, b) => b.y1 - b.y0 - a.y1 + a.y0).slice(0, 9).map(({ x0, x1, y0, y1, z0, z1, profile }) => {
+        const inset = profile < 0 ? 0 : (x1 - x0) * 0.08; // a round thing throws a shadow nearly as wide
+        return [x0 + inset, x1 - inset, y0, y1, z0 + inset, z1 - inset];
+      }),
+    };
+  };
+  const { lights: { high } } = CITY;
+  const things = [
+    ...layout.lights.map((stand) => createThing(stand, 1.5, 1.5, high + 0.6, 190, buildLight)),
+    ...layout.signals.map((signal) => createThing(signal, 0.3, 0.3, 3.6, 150, (detail) => buildSignal(signal.phase, detail))),
+    ...layout.alleys.map((alley) => createThing(alley, alley.width / 2, alley.depth / 2, 3, 110, (detail) => buildAlley(alley, detail))),
+    ...layout.gardens.map((garden) => createThing(garden, garden.width / 2, garden.depth / 2, 2.4, 220, (detail) => (garden.width > 8 ? buildGarden(garden, detail) : buildPocketGarden(garden, detail)), 55)),
+    ...layout.network.islands.map((island, i) => createThing({ ...island, turn: 0 }, 3, 3, 1.5, 250, (detail) => buildIsland(city.seed + i, detail), 50)),
+  ];
+  const planters = layout.planters.map((stand) => createThing(stand, CITY.planter.long / 2, CITY.planter.wide / 2, 0.3, 130, buildPlanter));
+
+  // --- Meshes ---
+  const fields = { cubes: createField(CUBE, MATERIALS.cubes), rounds: createField(ROUND, MATERIALS.rounds), panes: createField(CUBE, MATERIALS.panes) };
+  const streets = createStreets(layout);
+  const mesh = new THREE.Group();
+  mesh.rotation.y = city.turn;
+  mesh.add(streets, fields.cubes.mesh, fields.rounds.mesh, fields.panes.mesh);
+  // Buildings are painted first, then the streets, then the land and its plants.
+  [streets, fields.cubes.mesh, fields.rounds.mesh].forEach((child, i) => (child.renderOrder = [-1, -3, -2][i]));
+
+  /** Houses that lie behind others, and where the eye was when that was worked out. @type {boolean[]} */
+  let hidden = [];
+  const hiddenFrom = new THREE.Vector3(Infinity, 0, 0);
+  const occluders = houses.map(({ lot, bodies }, number) => ({ stand: lot, number, box: { ...bodies[0], y0: -1, y1: bodies[0].y1 } }));
+  const wholes = houses.map(({ whole }) => whole);
+  let shownKey = -1;
+  const [frustum, matrix, eye] = [new THREE.Frustum(), new THREE.Matrix4(), new THREE.Vector3()];
+
+  /** The room that a spot of a house lies in, or -1. @param {typeof houses[0]} house @param {{ x: number, z: number }} spot @param {number} y */
+  const findRoom = ({ plan }, { x, z }, y) => plan.rooms.findIndex(({ area, base, top }) => x > area.x0 && x < area.x1 && z > area.z0 && z < area.z1 && y > base - 0.05 && y < top);
+
+  return {
+    city, layout, mesh, houses, things,
+
+    /** Chooses what is drawn: only what the camera can see. Runs every frame, but hands the graphics card a new list only when something changed.
+     * @param {THREE.PerspectiveCamera} camera @param {(door: Block) => boolean} isShut @returns {boolean} can anything outside be seen? */
+    choose(camera, isShut) {
+      mesh.updateMatrixWorld();
+      frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(mesh.matrixWorld));
+      mesh.worldToLocal(eye.copy(camera.position));
+      const picture = frustum.planes.map(({ normal: { x, y, z }, constant }) => [x, y, z, constant]);
+      const { isOn } = CULLING;
+      /** Looks around a house, from one of its rooms or from outside. @param {typeof houses[0]} house @param {number} start @param {View} view in the city's metres */
+      const look = (house, start, view) => {
+        const { doors } = house.getInside();
+        const own = { ...placeFrom(house.lot, eye.x, eye.z), y: eye.y };
+        const found = lookAround(house.portals, start, own, turnView(view, house.lot), ({ x0, x1, y0, z0, z1 }) => {
+          const door = doors.find((other) => Math.abs(other.y0 - y0) < 0.2 && isIn({ x0, x1, z0, z1 }, (other.x0 + other.x1) / 2, (other.z0 + other.z1) / 2, 0.05));
+          return door !== undefined && isShut(door);
+        });
+        return { rooms: found.rooms, outside: found.outside.map((own) => turnView(own, house.lot, true)) };
+      };
+
+      // --- Is the camera in a house? Then it sees the rest of the world only through what is open ---
+      let [home, room] = [-1, -1];
+      if (eye.y > 0 && eye.y < 14) home = houses.findIndex(({ lot, whole, bodies }) => {
+        if (!isIn(whole, eye.x, eye.z)) return false;
+        const own = placeFrom(lot, eye.x, eye.z);
+        return bodies.some((body) => isIn(body, own.x, own.z) && eye.y < body.y1);
+      });
+      let views = [picture];
+      /** Rooms of the house the camera is in; null = all of them. @type {Set<number> | null} */
+      let ownRooms = null;
+      if (home >= 0) {
+        room = findRoom(houses[home], placeFrom(houses[home].lot, eye.x, eye.z), eye.y);
+        if (room >= 0 && isOn) { // not in a doorway or on the stairs between two floors, where everything may show
+          const { rooms, outside } = look(houses[home], room, picture);
+          [views, ownRooms] = [outside, rooms];
+        }
+      } else if (isOn && hiddenFrom.distanceTo(eye) > 0.25) {
+        hiddenFrom.copy(eye);
+        hidden = findHidden(eye, wholes, occluders);
+      }
+      const isIndoors = room >= 0 && isOn;
+      const isSeen = (/** @type {Box} */ box) => !isOn || views.some((view) => isInView(view, box));
+
+      // --- What to draw. The key says what was chosen, so that nothing is sent twice ---
+      /** @type {Record<keyof Numbers, Float32Array[]>} */
+      const lists = { cubes: [], rounds: [], panes: [] };
+      let key = 17;
+      const show = (/** @type {Numbers} */ numbers, /** @type {number} */ name) => {
+        for (const sort of /** @type {const} */ (['cubes', 'rounds', 'panes'])) if (numbers[sort].length) lists[sort].push(numbers[sort]);
+        key = (Math.imul(key, 31) + name) | 0;
+      };
+      const up = Math.max(0, eye.y - 8);
+      const distanceTo = (/** @type {Box} */ { x0, x1, z0, z1 }) => Math.hypot(Math.max(x0 - eye.x, 0, eye.x - x1), Math.max(z0 - eye.z, 0, eye.z - z1), up);
+      streets.visible = views.length > 0;
+      const start = performance.now();
+      const isLate = () => performance.now() - start > BUDGET;
+      // The nearest first: what they cover does not have to be painted at all.
+      const order = houses.map((house, number) => ({ house, number, distance: number === home ? 0 : distanceTo(house.whole) })).sort((a, b) => a.distance - b.distance);
+      order.forEach(({ house, number, distance }) => {
+        const isHome = number === home;
+        if (!isHome && ((isIndoors && distance > CITY.adjacent) || (home < 0 && isOn && hidden[number]) || !isSeen(house.whole))) return;
+        let level = distance < CITY.roomsUntil ? 0 : distance < CITY.detailUntil ? 1 : 2;
+        if (level === 0 && !house.hasInside() && !isHome && distance > 6 && isLate()) level = 1;
+        if (level === 1 && !house.hasFlat(1) && isLate()) level = 2;
+        const name = number * 64;
+        if (level) return show(house.getFlat(level), name + level);
+        const inside = house.getInside();
+        show(inside.shell, name);
+        if (!isHome || views.length) show(inside.yard, name + 3);
+        if (isHome) {
+          for (const own of ownRooms ?? inside.rooms.keys()) show(inside.rooms[own], name + 4 + own);
+          return;
+        }
+        // While somebody is indoors, the insides of other houses are left out.
+        if (isIndoors || distance > CITY.insideUntil) return;
+        const rooms = new Set(views.flatMap((view) => [...look(house, OUTSIDE, view).rooms]));
+        for (const own of isOn ? rooms : inside.rooms.keys()) show(inside.rooms[own], name + 4 + own);
+      });
+      [things, planters].forEach((list, sort) => list.forEach((thing, number) => {
+        const distance = distanceTo(thing.whole);
+        if (distance > thing.until || (isIndoors && distance > CITY.adjacent) || !isSeen(thing.whole)) return;
+        const detail = distance < thing.flatFrom || sort ? 0 : 1;
+        if (!thing.has(detail) && isLate()) return;
+        show(thing.get(detail), (number + 1) * 1000003 + sort * 7 + detail);
+      }));
+      if (key !== shownKey) {
+        shownKey = key;
+        for (const sort of /** @type {const} */ (['cubes', 'rounds', 'panes'])) fields[sort].fill(lists[sort]);
+      }
+      return views.length > 0;
+    },
+    free() {
+      for (const child of mesh.children) /** @type {THREE.Mesh} */ (child).geometry.dispose();
+    },
+  };
+}
+
+// ============================================================================
+// CITIES
+// ============================================================================
+
+const STEP = 3; // metres the camera moves before shadows and lamps are chosen again
+const STEP_UP = 0.6; // metres; a floor this much above the feet can still be stepped on
+
+/** @param {THREE.Scene} scene @param {ReturnType<typeof import('./worldOrigin.js').createWorldOrigin>} origin @param {{ cities: Uint8Array, buildings: Uint8Array }} files */
+export function createCities(scene, origin, files) {
+  const source = openCities(files.cities);
+  const catalog = openBuildings(files.buildings);
+  /** Doors that somebody opened, the oldest first. share: how far each stands open now. spot: its middle, in the city's metres.
+   * @type {Map<Block, { city: City, spot: { x: number, z: number }, isOpen: boolean, share: number }>} */
+  const moving = new Map();
+  /** Cities in sight. @type {Map<City, ReturnType<typeof createCity>>} */
+  const shown = new Map();
+  const place = (/** @type {ReturnType<typeof createCity>} */ { city, mesh }) => {
+    const local = origin.toWorld({ x: 0, z: 0 });
+    mesh.position.set(city.x - local.x, city.y, city.z - local.z);
+  };
+  const last = new THREE.Vector3(Infinity, 0, 0);
+  origin.register(() => {
+    shown.forEach(place);
+    last.setX(Infinity);
+  });
+
+  /** The city at a spot, and the spot in its own metres. @param {number} x @param {number} z local position */
+  function findCity(x, z) {
+    for (const found of shown.values()) {
+      const { position } = found.mesh;
+      if (Math.hypot(x - position.x, z - position.z) > found.layout.radius) continue;
+      const world = origin.toWorld({ x, z });
+      return { found, spot: toCity(found.city, world.x, world.z) };
+    }
+    return null;
+  }
+  /** Houses or things near a spot, with the spot in their own metres. @template {{ whole: Box }} T @param {T[]} list @param {(item: T) => Stand} standOf @param {{ x: number, z: number }} spot @param {number} reach */
+  const findNear = (list, standOf, spot, reach) => list.flatMap((item) => (isIn(item.whole, spot.x, spot.z, reach) ? [{ item, own: placeFrom(standOf(item), spot.x, spot.z) }] : []));
+  const lotOf = (/** @type {{ lot: Lot }} */ { lot }) => lot;
+  /** Where something stands, in local metres. @param {ReturnType<typeof createCity>} found @param {Stand} stand @returns {Stand} */
+  const toLocal = ({ city, mesh }, stand) => {
+    const { x, z } = placeAt({ x: mesh.position.x, z: mesh.position.z, turn: city.turn }, stand.x, stand.z);
+    return { x, z, turn: stand.turn + city.turn };
+  };
+
+  /** Shadows and lamps around the camera. @param {THREE.Vector3} eye */
+  function castShadows(eye) {
+    let nearest = null;
+    for (const found of shown.values()) if (Math.hypot(eye.x - found.mesh.position.x, eye.z - found.mesh.position.z) < found.layout.radius + 150) nearest = found;
+    if (!nearest) {
+      setShadowBuildings(0, []);
+      setLamps([]);
+      return setStreetLamps([]);
+    }
+    const found = nearest;
+    const world = origin.toWorld(eye);
+    const spot = toCity(found.city, world.x, world.z);
+    /** @template {{ whole: Box }} T @param {T[]} list @param {number} reach @returns {{ item: T, away: number }[]} */
+    const sortNear = (list, reach) => list.map((item) => ({ item, away: Math.hypot(Math.max(item.whole.x0 - spot.x, 0, spot.x - item.whole.x1), Math.max(item.whole.z0 - spot.z, 0, spot.z - item.whole.z1)) })).filter(({ away }) => away < reach).sort((a, b) => a.away - b.away);
+    const near = sortNear(found.houses, 70);
+    const groups = [
+      ...near.slice(0, SHADOWS.buildings).map(({ item, away }) => ({ away, frame: toLocal(found, item.lot), boxes: [...item.getBodies(), ...(item.hasInside() && away < 16 ? item.getInside().boxes : [])] })),
+      ...sortNear(found.things, 26).slice(0, 10).map(({ item, away }) => ({ away: away + 6, frame: toLocal(found, item.stand), boxes: item.boxes() })),
+    ].filter(({ boxes }) => boxes.length).sort((a, b) => a.away - b.away);
+    setShadowBuildings(found.mesh.position.y, groups);
+    setLamps(near.filter(({ item, away }) => away < CITY.insideUntil && item.hasInside()).slice(0, 5).flatMap(({ item }) => {
+      const [frame, own] = [toLocal(found, item.lot), placeFrom(item.lot, spot.x, spot.z)];
+      return item.getInside().lamps.map((lamp) => ({ frame, lamp, away: Math.hypot(lamp.x - own.x, lamp.y + found.city.y - eye.y, lamp.z - own.z) }));
+    }).sort((a, b) => a.away - b.away));
+    const height = found.mesh.position.y + CITY.kerb + CITY.lights.high - 0.2;
+    setStreetLamps(found.layout.lights.map((light) => ({ light, away: Math.hypot(light.x - spot.x, light.z - spot.z) })).sort((a, b) => a.away - b.away).slice(0, CITY.lights.most).map(({ light }) => ({ ...toLocal(found, light), y: height })));
+  }
+
+  /** Swings the doors. @param {THREE.Vector3} player local @param {number} seconds */
+  function moveDoors(player, seconds) {
+    if (!moving.size) return;
+    const world = origin.toWorld(player);
+    for (const [door, state] of moving) {
+      const spot = toCity(state.city, world.x, world.z);
+      if (Math.hypot(spot.x - state.spot.x, spot.z - state.spot.z) > CITY.doors.shutsAt) state.isOpen = false;
+      state.share = clamp(state.share + (seconds / CITY.doors.seconds) * (state.isOpen ? 1 : -1), 0, 1);
+      if (!state.isOpen && !state.share) moving.delete(door);
+    }
+    const states = [...moving];
+    openDoors.value.forEach((value, i) => {
+      if (!states[i]) return void value.set(0, -99, 0, 0);
+      const [door, { spot, share }] = states[i];
+      value.set(spot.x, (door.y0 + door.y1) / 2, spot.z, share);
+    });
+  }
+  const isOpen = (/** @type {Block} */ door) => (moving.get(door)?.share ?? 0) >= 0.6;
+  let isFirst = true;
+  let wait = 0;
+
+  return {
+    shown, catalog,
+
+    /** @param {THREE.PerspectiveCamera} camera in its place for this frame @param {THREE.Vector3} [player] @param {number} [seconds] since the last frame
+     * @returns {boolean} can anything outside be seen? Not from a room without a window in view */
+    update(camera, player = camera.position, seconds = 0) {
+      const { position } = camera;
+      moveDoors(player, seconds);
+      const isShut = (/** @type {Block} */ door) => !moving.has(door);
+      wait -= seconds;
+      const hasMoved = last.distanceTo(position) >= STEP;
+      if (hasMoved || isFirst) {
+        last.copy(position);
+        const world = origin.toWorld(position);
+        const near = new Set(source.findCities(world.x, world.z, VIEW.far));
+        for (const [city, { mesh, free }] of shown) {
+          if (near.has(city)) continue;
+          scene.remove(mesh);
+          free();
+          shown.delete(city);
+        }
+        for (const city of near) {
+          if (shown.has(city)) continue;
+          const found = createCity(city, catalog);
+          shown.set(city, found);
+          place(found);
+          scene.add(found.mesh);
+        }
+        isFirst = false;
+      }
+      const seesOutside = [...shown.values()].map((found) => found.choose(camera, isShut)).every(Boolean);
+      if (hasMoved || wait <= 0) { // also now and then, because houses get their rooms one after another
+        wait = 0.5;
+        castShadows(position);
+      }
+      return seesOutside;
+    },
+
+    /** Is a house so close that the camera must see what is right in front of it? @param {{ x: number, y: number, z: number }} place local position */
+    isNearWall({ x, y, z }) {
+      const here = findCity(x, z);
+      return here !== null && findNear(here.found.houses, lotOf, here.spot, CITY.nearWall).some(({ item, own }) => y < here.found.city.y + item.top + HIGHEST && item.bodies.some((body) => isIn(body, own.x, own.z, CITY.nearWall)));
+    },
+
+    /** The floor under somebody's feet: a street, a room or a roof. null outside every city. @param {number} x @param {number} z local position
+     * @param {number} [feet] height of the feet; floors above them do not count. Without it, the highest one is given */
+    getGround(x, z, feet = Infinity) {
+      const here = findCity(x, z);
+      if (!here) return null;
+      const { found: { city, layout, houses }, spot } = here;
+      const ground = layout.groundAt(spot.x, spot.z);
+      if (ground === null) return null;
+      let [height, slope, turn] = [ground, 0, 0];
+      for (const { item, own } of findNear(houses, lotOf, spot, 0)) for (const surface of item.surfaces) {
+        if (own.x < surface.x0 || own.x > surface.x1 || own.z < surface.z0 || own.z > surface.z1 || (surface.hole && isIn(surface.hole, own.x, own.z))) continue;
+        const y = surface.y + surface.slopeZ * (own.z - surface.z0);
+        if (y > height && city.y + y <= feet + STEP_UP) [height, slope, turn] = [y, surface.slopeZ, item.lot.turn + city.turn];
+      }
+      return { height: city.y + height, slopeX: slope * Math.sin(turn), slopeZ: slope * Math.cos(turn), grass: 0, isStreet: true };
+    },
+
+    /** The door in front of somebody, or null. @param {{ x: number, y: number, z: number }} place local position @param {number} [yaw] where they look; without it, any door nearby will do */
+    findDoor({ x, y, z }, yaw) {
+      const here = findCity(x, z);
+      if (!here) return null;
+      const { found, spot } = here;
+      for (const { item, own } of findNear(found.houses, lotOf, spot, CITY.doors.reach)) for (const door of item.getInside().doors) {
+        const [offX, offZ] = [(door.x0 + door.x1) / 2 - own.x, (door.z0 + door.z1) / 2 - own.z];
+        const away = Math.hypot(offX, offZ);
+        const height = y - found.city.y;
+        if (away > CITY.doors.reach || height < door.y0 - 0.5 || height > door.y1 + 0.5) continue;
+        // In the doorway itself it does not matter where they look.
+        const turn = (yaw ?? 0) - found.city.turn - item.lot.turn;
+        if (yaw !== undefined && away > 0.3 && -Math.sin(turn) * offX - Math.cos(turn) * offZ < away * 0.5) continue;
+        return { door, city: found.city, lot: item.lot };
+      }
+      return null;
+    },
+
+    /** Opens a door, or shuts it. @param {{ door: Block, city: City, lot: Lot }} found see findDoor */
+    useDoor({ door, city, lot }) {
+      const state = moving.get(door);
+      if (state) {
+        state.isOpen = !state.isOpen;
+        return;
+      }
+      if (moving.size >= CITY.doors.most) moving.delete(/** @type {Block} */ (moving.keys().next().value));
+      moving.set(door, { city, spot: placeAt(lot, (door.x0 + door.x1) / 2, (door.z0 + door.z1) / 2), isOpen: true, share: 0 });
+    },
+
+    /** Walls and furniture near a spot, doors that are shut, and what stands on the streets. @param {number} x @param {number} z local position @returns {import('./playerPhysics.js').Solid[]} */
+    getSolids(x, z) {
+      const here = findCity(x, z);
+      if (!here) return [];
+      const { found, spot } = here;
+      const REACH = 2;
+      /** @param {Block[]} blocks @param {Stand} stand @param {{ x: number, z: number }} own */
+      const collect = (blocks, stand, own) => {
+        const frame = toLocal(found, stand);
+        return blocks.filter((block) => isIn(block, own.x, own.z, REACH)).map(({ x0, x1, y0, y1, z0, z1 }) => ({ frame, box: { x0, x1, z0, z1 }, bottom: found.city.y + y0, top: found.city.y + y1 }));
+      };
+      return [
+        ...findNear(found.houses, lotOf, spot, REACH).flatMap(({ item, own }) => {
+          const { solids, doors } = item.getInside();
+          return collect([...solids, ...doors.filter((door) => !isOpen(door))], item.lot, own);
+        }),
+        ...findNear(found.things, ({ stand }) => stand, spot, REACH).flatMap(({ item, own }) => collect(item.solids(), item.stand, own)),
+      ];
+    },
+
+    /** Is a spot inside a wall, a floor or a piece of furniture? For the camera. @param {{ x: number, y: number, z: number }} place local position @param {number} room metres to stay away */
+    isBlocked({ x, y, z }, room) {
+      const here = findCity(x, z);
+      if (!here) return false;
+      const height = y - here.found.city.y;
+      if (height > HOUSE.storey * 4 + 3) return false;
+      return findNear(here.found.houses, lotOf, here.spot, room).some(({ item, own }) => item.getInside().blocks.some((block) => height > block.y0 - room && height < block.y1 + room && isIn(block, own.x, own.z, room)));
+    },
+  };
+}

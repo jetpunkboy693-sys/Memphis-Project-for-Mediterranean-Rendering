@@ -1,0 +1,19 @@
+{
+  "note": "Cities. x, z: the middle, in world metres. turn: degrees. road, sidewalk: metres wide. trees, shrubs: what grows in planters, gardens and between houses. grids: parts with straight streets, each with the middle at x, z in the city's own metres, and a plan with one letter per block, north up. '.' is empty, '*' is PROCEDURAL: houses that follow from the seed, 'g' is a public garden, and the letters under specials are SPECIAL blocks with a building from buildings.bin in them. Winding streets are drawn in streets.svg, in the layer with the city's name. Without a height, the city lies at the height of the land.",
+  "cities": [
+    {
+      "name": "Memphis", "x": 0, "z": 0, "turn": 8, "seed": 4, "road": 7, "sidewalk": 3.5,
+      "trees": ["sycamore fig", "date palm", "Nile acacia", "olive"], "shrubs": ["henna", "bush"],
+      "specials": { "S": "house of the scribes", "M": "market hall" },
+      "grids": [
+        { "x": 30, "z": 0, "plan": [
+          "***..",
+          "*S*g*",
+          "**M**",
+          "*g***",
+          "..***"
+        ] }
+      ]
+    }
+  ]
+}

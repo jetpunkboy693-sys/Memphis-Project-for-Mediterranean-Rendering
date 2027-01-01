@@ -1,6 +1,6 @@
 // Renderer: the 320 x 240 screen, and what the land looks like.
 import * as THREE from 'three';
-import { BLOT_SEED, BLOTS, CHUNK, FOG, GRASS, GREEN, GROOVES, HEAT, SCREEN, SHAPE, SHORE, STRATA, SURFACES, VIEW, WATER, WIND } from './config.js';
+import { BLOOM, BLOT_SEED, BLOTS, CHUNK, FOG, GRASS, GREEN, GROOVES, HEAT, SCREEN, SHAPE, SHORE, STRATA, SURFACES, VIEW, WATER, WIND } from './config.js';
 import { casterUniforms, haze, RAY_CODE, REFLECTED_COLORS, SKY_CODE } from './light.js';
 import { toLinear } from './shorthands.js';
 import { WATERLINE_CODE } from './waterline.js';
@@ -70,17 +70,46 @@ export function createRenderer(canvas, camera, onFit) {
 }
 
 // ============================================================================
-// HEAT
+// HEAT AND BLOOM
 // The picture is drawn into memory first, and then onto the screen. On the way, far land and the air above the horizon
-// waver by a game pixel or so, as they do over hot ground.
+// waver by a game pixel or so, as they do over hot ground. Bright things, such as lamps and the sun, also shine a little over their edges:
+// a small copy with only what is bright is blurred sideways and then up and down, and laid over the picture in squares of BLOOM.block game pixels.
 // ============================================================================
+
+/** One step of the bloom: a flat picture that reads another one. @param {THREE.Texture} source @param {string} body sets `sum` @param {number} [way] 0 = sideways, 1 = up and down */
+function createGlowStep(source, body, way = 0) {
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+    uniforms: { source: { value: source }, way: { value: way } },
+    vertexShader: 'void main() {\n  gl_Position = vec4(position.xy, 0.0, 1.0);\n}',
+    fragmentShader: `uniform sampler2D source;\nuniform float way;\nvoid main() {\n  ivec2 spot = ivec2(gl_FragCoord.xy);\n  vec3 sum = vec3(0.0);\n${body}\n  gl_FragColor = vec4(sum, 1.0);\n}`,
+    depthTest: false,
+    depthWrite: false,
+  }));
+  mesh.frustumCulled = false;
+  return mesh;
+}
 
 /** @param {THREE.WebGLRenderer} renderer */
 export function createHeat(renderer) {
   const picture = new THREE.WebGLRenderTarget(SCREEN.width, SCREEN.height, {
     minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(SCREEN.width, SCREEN.height, THREE.UnsignedIntType),
   });
-  const uniforms = { picture: { value: picture.texture }, depths: { value: picture.depthTexture }, windTime, heat: { value: 0 }, pitch: { value: 0 } };
+  // --- Bloom ---
+  const size = [SCREEN.width / BLOOM.block, SCREEN.height / BLOOM.block];
+  const [glow, aside] = [0, 1].map(() => new THREE.WebGLRenderTarget(size[0], size[1], { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, type: THREE.HalfFloatType, depthBuffer: false }));
+  const weights = Array.from({ length: BLOOM.reach + 1 }, (_, i) => Math.exp(-((i / BLOOM.reach) ** 2) * 2.5));
+  const total = weights.reduce((sum, weight, i) => sum + weight * (i ? 2 : 1), 0);
+  const blur = `  ivec2 last = ivec2(${size[0] - 1}, ${size[1] - 1});
+  ivec2 next = way > 0.5 ? ivec2(0, 1) : ivec2(1, 0);
+${weights.map((weight, i) => (i ? [1, -1] : [1]).map((side) => `  sum += texelFetch(source, clamp(spot + next * ${i * side}, ivec2(0), last), 0).rgb * ${toGlsl(weight / total)};`).join('\n')).join('\n')}`;
+  const bright = `  for (int i = 0; i < ${BLOOM.block ** 2}; i++) {
+    vec3 color = min(texelFetch(source, spot * ${BLOOM.block} + ivec2(i % ${BLOOM.block}, i / ${BLOOM.block}), 0).rgb, vec3(3.0));
+    float most = max(color.r, max(color.g, color.b));
+    sum += color * smoothstep(${toGlsl(BLOOM.from)}, ${toGlsl(BLOOM.full)}, most) / ${toGlsl(BLOOM.block ** 2)};
+  }`;
+  /** @type {[THREE.Mesh, THREE.WebGLRenderTarget][]} */
+  const glowSteps = [[createGlowStep(picture.texture, bright), glow], [createGlowStep(glow.texture, blur), aside], [createGlowStep(aside.texture, blur, 1), glow]];
+  const uniforms = { picture: { value: picture.texture }, depths: { value: picture.depthTexture }, windTime, heat: { value: 0 }, pitch: { value: 0 }, near: { value: VIEW.near }, glow: { value: glow.texture } };
   const screen = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
     uniforms,
     vertexShader: 'void main() {\n  gl_Position = vec4(position.xy, 0.0, 1.0);\n}',
@@ -89,9 +118,11 @@ uniform sampler2D depths;
 uniform float windTime;
 uniform float heat;
 uniform float pitch;
+uniform float near;
+uniform sampler2D glow;
 const ivec2 LAST = ivec2(${SCREEN.width - 1}, ${SCREEN.height - 1});
 float distanceAt(ivec2 spot) {
-  return ${toGlsl(VIEW.near * VIEW.far)} / (${toGlsl(VIEW.far)} - texelFetch(depths, spot, 0).r * ${toGlsl(VIEW.far - VIEW.near)});
+  return near * ${toGlsl(VIEW.far)} / (${toGlsl(VIEW.far)} - texelFetch(depths, spot, 0).r * (${toGlsl(VIEW.far)} - near));
 }
 void main() {
   ivec2 spot = ivec2(gl_FragCoord.xy);
@@ -105,7 +136,7 @@ void main() {
     ivec2 other = clamp(spot + ivec2(int(floor(wave * 0.6 * power + 0.5)), 0), ivec2(0), LAST);
     if (distanceAt(other) > ${toGlsl(HEAT.from)}) spot = other; // nothing near may smear
   }
-  gl_FragColor = vec4(texelFetch(picture, spot, 0).rgb, 1.0);
+  gl_FragColor = vec4(texelFetch(picture, spot, 0).rgb + texelFetch(glow, spot / ${BLOOM.block}, 0).rgb * ${toGlsl(BLOOM.strength)}, 1.0);
   #include <colorspace_fragment>
 }`,
     depthTest: false,
@@ -119,9 +150,14 @@ void main() {
     render(scene, camera, heat) {
       uniforms.heat.value = heat * HEAT.strongest;
       uniforms.pitch.value = camera.rotation.x;
+      uniforms.near.value = camera.near;
       renderer.info.reset();
       renderer.setRenderTarget(picture);
       renderer.render(scene, camera);
+      for (const [step, target] of glowSteps) {
+        renderer.setRenderTarget(target);
+        renderer.render(step, camera);
+      }
       renderer.setRenderTarget(null);
       renderer.render(screen, camera);
     },
@@ -228,7 +264,7 @@ vFacing = abs(normal);
 vAway = (modelMatrix * vec4(position, 1.0)).xyz - cameraPosition;
 vChunk = ivec2(floor(modelMatrix[3].xz / ${toGlsl(CHUNK.size)} + 0.5) + originChunk);`,
 };
-const BLOTS_FRAGMENT = `varying vec3 vPlace;
+export const BLOTS_FRAGMENT = `varying vec3 vPlace;
 varying vec3 vAway;
 flat varying vec3 vFacing;
 flat varying ivec2 vChunk;
@@ -482,8 +518,8 @@ vec3 addWater(vec3 color) {
 }`;
 
 /** Shader code of everything that shadows fall on. The spot is in the world's own metres. */
-const SHADOW_FRAGMENT = `${SKY_CODE}\n${RAY_CODE}`;
-const ADD_SHADOW = 'gl_FragColor.rgb *= shadowAt(vAway + cameraPosition);';
+export const SHADOW_FRAGMENT = `${SKY_CODE}\n${RAY_CODE}`;
+export const ADD_SHADOW = 'gl_FragColor.rgb *= shadowAt(vAway + cameraPosition);';
 
 /**
  * Ground: one colour per triangle, with rock layers, grooves and blots. Under a shape, the ground is pushed to the very back of the scene:
