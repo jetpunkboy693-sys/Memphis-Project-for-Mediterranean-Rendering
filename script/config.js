@@ -333,17 +333,34 @@ export const BUILDINGS = [
 ];
 export const HOUSE = {
   wall: 0.28, storey: 3.2, roof: 0.22, yard: 0.9, kerb: CITY.kerb, door: [1.25, 2.35], frame: 0.11, // metres
-  stairs: { long: 4.7, wide: 1.2, steps: 15, headroom: 2.05, rail: 0.9 },
+  stairs: { long: 4.7, wide: 1.2, steps: 15, headroom: 2.05, rail: 0.9, aisle: 0.7 },
   dark: [44, 34, 28], glass: [170, 204, 214], wood: [150, 104, 62],
   goods: [[232, 170, 60], [196, 72, 48], [128, 148, 74], [236, 206, 120], [150, 60, 66]],
 };
-// Rooms. required: what every house must have: how many, and where it goes if there is room: the front or back of the ground floor, upstairs, or spread over all rooms.
+// What makes a house look lived in from outside; see yards.js. Metres, and shares of the houses that have something.
+export const YARD = {
+  earth: [202, 166, 116], soil: [112, 82, 56], greens: [[116, 156, 74], [84, 124, 58], [132, 164, 96]], tomato: [206, 70, 48],
+  bed: { deep: 1.15, long: [3.2, 6], high: 0.4, spacing: 0.42 }, // raised garden beds
+  awning: { chance: 0.55, deep: 0.95, drop: 0.1 }, // cloth over doors; shops always have one over their window
+  beams: 0.95, // metres between two beam ends
+  worn: 0.45, // chance that a wall has a place where its plaster came off
+  terrace: { lounge: 0.6, washing: 0.5, rug: 0.35 },
+  tint: 0.05, // how much the walls of two houses of one kind differ
+  repainted: 0.45, // share of the houses whose owners chose one of these for their door and shutters
+  paints: [[74, 112, 150], [86, 134, 118], [150, 70, 54], [178, 132, 62], [112, 88, 126], [98, 120, 76]],
+};
+
+// Rooms. required: what every house must have: how many, and where it goes if there is room: the front or back of the ground floor, somewhere private (upstairs, or else in the back), or spread over all rooms.
+// The first in the list chooses its place first.
 // To add something, give it a line here and a function in REQUIRED (rooms.js). spots: where cabinets can stand after that: a wall, seen from inside, and how far along it, 0-1. filled: how many of them are used.
 export const INTERIOR = {
+  // The place right behind the front door: metres to each side of the door, and into the room. Nothing that says awayFromDoor may lie in it.
+  entrance: { beside: 0.7, deep: 2.9 },
   required: [
-    { name: 'dining', count: [1, 1], likes: 'front' }, // a carpet or a table to eat at
+    { name: 'dining', count: [1, 1], likes: 'front', awayFromDoor: true }, // a carpet or a table to eat at
+    { name: 'bed', count: [1, 1], likes: 'private', awayFromDoor: true }, // on a raised frame
+    { name: 'mattress', count: [1, 2], likes: 'private', awayFromDoor: true, isLow: true }, // isLow: people can step over it, so it may lie in the way to the stairs
     { name: 'kitchen', count: [1, 1], likes: 'back' },
-    { name: 'mattress', count: [2, 3], likes: 'upstairs' },
     { name: 'flowers', count: [2, 2], likes: 'any' },
   ],
   // A floor is only used where its colour lies at least floorGap away from that of the walls.
@@ -357,6 +374,7 @@ export const INTERIOR = {
     { wall: 'left', share: 0.72 }, { wall: 'right', share: 0.72 }, { wall: 'front', share: 0.2 }, { wall: 'front', share: 0.8 },
   ],
   filled: 0.5,
+  hangings: 0.6, // chance that a room has a cloth on its wall
   woods: [[156, 108, 66], [128, 84, 52], [176, 132, 84]],
   jars: [[186, 104, 66], [214, 178, 128], [92, 116, 136], [150, 72, 52]],
   cloths: [[168, 54, 48], [58, 92, 142], [196, 140, 58], [92, 118, 76], [134, 74, 110]],

@@ -1,10 +1,11 @@
 // Buildings: works out houses from a few attributes. Nothing about a house is stored except the number of its plot.
 // blocks.js has the cubes that everything is made of, and rooms.js what stands inside.
 import { addWall, createPile, onWall, PATTERN, shade } from './blocks.js';
-import { BUILDINGS, HOUSE, INTERIOR } from './config.js';
+import { BUILDINGS, HOUSE, INTERIOR, YARD } from './config.js';
 import { PLOT } from './cityDecompresser.js';
-import { addFlowers, divideFloor, furnishHouse, lampOf } from './rooms.js';
+import { divideFloor, furnishHouse, lampOf } from './rooms.js';
 import { createRandom, lerp } from './shorthands.js';
+import { addYard, dressWalls, furnishTerrace } from './yards.js';
 
 /** @typedef {import('./blocks.js').Block} Block */
 /** @typedef {import('./blocks.js').Opening} Opening */
@@ -14,9 +15,9 @@ import { createRandom, lerp } from './shorthands.js';
 /** Something to stand on: a floor, the stairs, or the roof. y: its height, on stairs at their west end. slope: metres they climb per metre east. hole: where the stairs come up.
  * @typedef {{ x0: number, x1: number, z0: number, z1: number, y: number, slope?: number, hole?: { x0: number, x1: number, z0: number, z1: number } }} Surface */
 /** A lamp, and the room it lights. floor: height of that room's floor. @typedef {{ x: number, y: number, z: number, floor: number, room: Rect }} Lamp */
-/** levels: its blocks for each distance: with rooms, without them, and as a plain shape. body: the whole house as one box. things: what the rooms have, see rooms.js.
- * All of it in the city's own metres, y from its streets up; only things are in the house's own.
- * @typedef {{ levels: Block[][], surfaces: Surface[], lamps: Lamp[], things: import('./rooms.js').Thing[], floors: number[][], wall: number[], body: Rect & { y1: number } }} House */
+/** levels: its blocks for each distance: with rooms, without them, and as a plain shape. body: the whole house as one box. things: what the rooms have, and entrance: the place behind the front door; see rooms.js.
+ * All of it in the city's own metres, y from its streets up; only things and entrance are in the house's own.
+ * @typedef {{ levels: Block[][], surfaces: Surface[], lamps: Lamp[], things: import('./rooms.js').Thing[], entrance: Rect, floors: number[][], wall: number[], body: Rect & { y1: number } }} House */
 
 // ============================================================================
 // WINDOWS AND DOORS
@@ -102,8 +103,11 @@ export function buildHouse({ x, z, width, depth, plot, faces, seed }) {
   const [w, d] = [(width * between(kind.wide)) / 2, (depth * between(kind.deep)) / 2]; // half of each
   const shiftZ = depth / 2 - HOUSE.yard - d; // the front stands a little back from the sidewalk
   const middleZ = z + shiftZ * faces;
-  const tint = lerp(0.96, 1.04, random());
-  const [wallColor, bandColor, trim] = [shade(kind.wall, tint), shade(kind.band, tint), kind.trim];
+  // No two houses are painted quite alike.
+  const tint = lerp(1 - YARD.tint, 1 + YARD.tint, random());
+  const warm = (random() - 0.5) * YARD.tint * 2;
+  const paint = (/** @type {number[]} */ [red, green, blue]) => shade([red * (1 + warm), green, blue * (1 - warm)], tint);
+  const [wallColor, bandColor, trim] = [paint(kind.wall), paint(kind.band), kind.trim];
   const { wall: thick, storey } = HOUSE;
   const ground = HOUSE.kerb + 0.15; // the floor is one step above the yard
   const isTall = random() < kind.tall;
@@ -148,7 +152,9 @@ export function buildHouse({ x, z, width, depth, plot, faces, seed }) {
   }
 
   const floors = storeys.map(() => pickFloor(wallColor, random));
-  const colors = { trim, shutter: kind.shutter, door: kind.door };
+  const own = random() < YARD.repainted ? YARD.paints[Math.floor(random() * YARD.paints.length)] : null;
+  const colors = { trim, shutter: own ?? kind.shutter, door: own ? shade(own, 0.9) : kind.door };
+  const plotEdge = back - (depth - HOUSE.yard - d * 2); // the far side of its plot
 
   /** @type {import('./rooms.js').Room[]} */
   let rooms = [];
@@ -160,6 +166,7 @@ export function buildHouse({ x, z, width, depth, plot, faces, seed }) {
     // The roof is an open terrace. Its floor has the colour of the cloth that hangs over its edge.
     const terrace = [-w, w, roof - 0.05, roof, back, d];
     const inner = [back + thick, d - thick];
+    pile.add([-width / 2, width / 2, 0, HOUSE.kerb + 0.015, plotEdge, back], YARD.earth);
     if (level === 2) {
       pile.add([-w, w, 0, roof - 0.05, back, d], wallColor);
       pile.add(terrace, bandColor);
@@ -177,7 +184,7 @@ export function buildHouse({ x, z, width, depth, plot, faces, seed }) {
         const ceiling = [-w + thick, w - thick, floor.top, floor.top + HOUSE.roof - 0.05, ...inner];
         for (const part of cutHole(ceiling, hole)) pile.add(part, shade(wallColor, 0.93));
         if (above) for (const part of cutHole([-w + thick, w - thick, floor.top + HOUSE.roof - 0.05, floor.top + HOUSE.roof, ...inner], hole)) pile.add(part, above.color, PATTERN[above.pattern]);
-        return divideFloor(pile, { w, d, number, floor, split, color: shade(wallColor, 0.97), door: number ? null : door, kept: clearStairs(zone, climbs, number) });
+        return divideFloor(pile, { w, d, number, floor, split, color: shade(wallColor, 0.97), door: number ? null : door, kept: clearStairs(zone, climbs, number), aisle: (fromX, fromZ) => planAisle(zone, climbs, number, fromX, fromZ) });
       });
       flights.forEach((flight, number) => addStairs(pile, flight, wallColor, floors[number].color, number > 0, number === flights.length - 1 ? kind.parapet + 0.1 : HOUSE.stairs.rail));
       things = furnishHouse(pile, rooms, chance);
@@ -193,10 +200,13 @@ export function buildHouse({ x, z, width, depth, plot, faces, seed }) {
       if (kind.stripe) pile.add(onWall(wall, from, to, roof - kind.bandHeight - 0.28, roof - kind.bandHeight - 0.12, 0, 0.03), kind.stripe, PATTERN.stripe);
       if (kind.plinth) pile.add(onWall(wall, from, to, 0, HOUSE.kerb + 0.3, 0, 0.05), trim);
     }
-    for (const { base, walls: own } of storeys) for (const wall of Object.values(own)) fillOpenings(pile, wall, base, colors, level === 1, chance);
+    for (const { base, walls: sides } of storeys) for (const wall of Object.values(sides)) fillOpenings(pile, wall, base, colors, level === 1, chance);
     if (kind.plinth) for (const side of [-1, 1]) pile.add([side * w - 0.09, side * w + 0.09, 0, edge, d - 0.07, d + 0.09], trim);
-    const pots = createRandom(seed ^ 0x33333); // the same ones from near and far
-    for (const side of [-1, 1]) if (pots() < 0.7) addFlowers(pile, side * (w - 0.55), roof, lerp(0, d - 0.6, pots()), 1.3, pots); // not where the stairs come up
+    dressWalls(pile, {
+      walls, ground, floorLines: storeys.slice(1).map(({ base }) => base), beamLine: kind.stripe ? null : roof - kind.bandHeight - 0.1, lowest: HOUSE.kerb + (kind.plinth ? 0.32 : 0.05), color: wallColor, trim,
+    }, seed, level === 1);
+    addYard(pile, { w, back, half: width / 2, edge: plotEdge }, seed, level === 1);
+    furnishTerrace(pile, { w, d, roof, edge, front: walls.front }, seed);
     return pile.blocks;
   });
 
@@ -212,7 +222,7 @@ export function buildHouse({ x, z, width, depth, plot, faces, seed }) {
     const { x0, z0 } = pile.span(lamp.x, lamp.x, lamp.z, lamp.z);
     return { x: x0, y: lamp.y, z: z0, floor: room.base, room: pile.span(room.area.x0, room.area.x1, room.area.z0, room.area.z1) };
   });
-  return { levels, surfaces, lamps, things, floors: floors.map(({ color }) => color), wall: wallColor, body: { ...outline, y1: roof - 0.06 } };
+  return { levels, surfaces, lamps, things, entrance: /** @type {Rect} */ (rooms[0].entrance), floors: floors.map(({ color }) => color), wall: wallColor, body: { ...outline, y1: roof - 0.06 } };
 }
 
 // ============================================================================
@@ -234,6 +244,13 @@ function planStairs(w, z, low, high, climbs) {
 
 /** The stairs, and the floor where people step on and off: nothing may stand there. @param {Rect} zone @param {number} climbs @param {number} floor 0 = downstairs. Upstairs, one flight ends and the next one begins @returns {Rect[]} */
 const clearStairs = (zone, climbs, floor) => [{ ...zone, x0: zone.x0 - (floor || climbs > 0 ? 1 : 0), x1: zone.x1 + (floor || climbs < 0 ? 1 : 0) }];
+
+/** The way from the opening between the rooms to the stairs: straight back, and then along them. @param {Rect} zone @param {number} climbs @param {number} floor @param {number} x @param {number} z where that opening is @returns {Rect[]} */
+function planAisle(zone, climbs, floor, x, z) {
+  const half = HOUSE.stairs.aisle / 2;
+  const feet = [...(floor || climbs > 0 ? [zone.x0 - 0.5] : []), ...(floor || climbs < 0 ? [zone.x1 + 0.5] : [])]; // where people step on or off
+  return [{ x0: x - half, x1: x + half, z0: zone.z1, z1: z }, { x0: Math.min(x, ...feet) - half, x1: Math.max(x, ...feet) + half, z0: zone.z1, z1: zone.z1 + half * 2 }];
+}
 
 /** What is left of a ceiling around a hole at its back edge. @param {number[]} ceiling x0, x1, y0, y1, z0, z1 @param {Stairs['hole']} hole */
 const cutHole = ([x0, x1, y0, y1, z0, z1], hole) => [[x0, x1, y0, y1, hole.z1, z1], [x0, hole.x0, y0, y1, z0, hole.z1], [hole.x1, x1, y0, y1, z0, hole.z1]];

@@ -7,7 +7,7 @@ import { lerp } from './shorthands.js';
 /** @typedef {import('./blocks.js').Pile} Pile */
 /** @typedef {import('./blocks.js').Wall} Wall */
 /** @typedef {import('./blocks.js').Rect} Rect */
-/** walls: by side, seen from inside, each only as long as the room. taken: places where nothing more fits. floor: 0 = downstairs. @typedef {{ walls: Record<string, Wall>, area: Rect, base: number, top: number, taken: Rect[], isBack: boolean, floor: number }} Room */
+/** walls: by side, seen from inside, each only as long as the room. taken: places where nothing more fits. entrance: the place right behind the front door, if it is in this room. aisles: the way to the stairs. Mattresses may lie in it, but nothing that blocks it. floor: 0 = downstairs. @typedef {{ walls: Record<string, Wall>, area: Rect, base: number, top: number, taken: Rect[], isBack: boolean, floor: number, entrance: Rect | null, aisles: Rect[] }} Room */
 /** Something from the list, and where it ended up. @typedef {{ name: string, floor: number, area: Rect }} Thing */
 /** @typedef {() => number} Random */
 
@@ -32,6 +32,13 @@ function fitOnWall(room, wall, middle, { wide, deep, high }) {
   const [x0, x1, , , z0, z1] = onWall(wall, from, to, 0, 1, -HOUSE.wall - 0.02 - deep, -HOUSE.wall);
   return isFree(room, { x0, x1, z0, z1 }) ? { x0, x1, z0, z1 } : null;
 }
+
+/** Do two places overlap? @param {Rect} a @param {Rect} b */
+export const overlaps = (a, b) => a.x0 < b.x1 && a.x1 > b.x0 && a.z0 < b.z1 && a.z1 > b.z0;
+
+/** The same rooms, with the places taken where one kind of thing may not stand. @param {Room[]} rooms @param {{ awayFromDoor?: boolean, isLow?: boolean }} thing */
+const keepFree = (rooms, { awayFromDoor, isLow }) => rooms.map((room) =>
+  ({ ...room, own: room, taken: [...room.taken, ...(awayFromDoor && room.entrance ? [room.entrance] : []), ...(isLow ? [] : room.aisles)] }));
 
 /** Looks for a place against any wall of these rooms, the best room first, and takes it. @param {Room[]} rooms @param {{ wide: number, deep: number, high: number }} size @param {Random} random */
 function findWall(rooms, size, random) {
@@ -96,13 +103,36 @@ export function addFlowers(pile, x, y, z, size, random) {
   }
 }
 
+/** Finds a place for something to lie on, with its head or its side to a wall. part: adds a block to it: metres from the head, metres across (0 is its middle), and up from the floor.
+ * @param {Room[]} rooms @param {number} wide @param {number} long @param {number} high @param {Random} random */
+function layDown(rooms, wide, long, high, random) {
+  for (const room of rooms) {
+    const upright = findWall([room], { wide, deep: long, high }, random);
+    const place = upright ?? findWall([room], { wide: long, deep: wide, high }, random);
+    if (!place) continue;
+    const { wall, middle } = place;
+    const back = -HOUSE.wall - 0.02;
+    return {
+      ...place,
+      half: wide / 2,
+      /** @param {Pile} pile @param {number} from @param {number} to @param {number} left @param {number} right @param {number} low @param {number} top @param {number[]} color @param {number} [pattern] @param {boolean} [solid] */
+      part: (pile, from, to, left, right, low, top, color, pattern, solid) => pile.add(upright
+        ? onWall(wall, middle + left, middle + right, room.base + low, room.base + top, back - to, back - from)
+        : onWall(wall, middle - long / 2 + from, middle - long / 2 + to, room.base + low, room.base + top, back - wide / 2 - right, back - wide / 2 - left), color, pattern, solid),
+    };
+  }
+  return null;
+}
+
 /** Every kind of required thing: finds its place and builds it. Gives back where it stands, or null when there was no room.
  * @type {Record<string, (pile: Pile, rooms: Room[], random: Random) => { room: Room, area: Rect } | null>} */
 const REQUIRED = {
   // A carpet with cushions, or a table with stools, where the family eats.
   dining(pile, rooms, random) {
     const isTable = random() < 0.5;
-    const place = findFloor(rooms, 2.5, 2.1) ?? findFloor(rooms, 2.1, 2.5);
+    // With plenty of room around it if there is some, and in another room only when its own is full.
+    let place = null;
+    for (const choice of [rooms.slice(0, 1), rooms]) for (const [wide, deep] of [[2.5, 2.1], [2.1, 2.5], [2.1, 1.9]]) place ??= findFloor(choice, wide, deep);
     if (!place) return null;
     const { x, z, room: { base } } = place;
     const [main, second] = [pick(INTERIOR.cloths, random), pick(INTERIOR.cloths, random)];
@@ -156,26 +186,34 @@ const REQUIRED = {
     return place;
   },
 
+  // For the parents: a wide bed on a raised frame, with a board at its head. In a small house it is narrower.
+  bed(pile, rooms, random) {
+    const place = layDown(rooms, 1.5, 2.1, 0.95, random) ?? layDown(rooms, 1.05, 2.1, 0.95, random);
+    if (!place) return null;
+    const { part, half } = place;
+    const [wood, cloth] = [pick(INTERIOR.woods, random), pick(INTERIOR.cloths, random)];
+    part(pile, 0, 0.07, -half, half, 0, 0.92, wood, PATTERN.wood);
+    part(pile, 0.07, 2.08, -half, half, 0.16, 0.34, shade(wood, 0.88), PATTERN.wood, true);
+    for (const along of [0.1, 1.98]) for (const side of [-half, half - 0.09]) part(pile, along, along + 0.09, side, side + 0.09, 0, 0.16, shade(wood, 0.7));
+    part(pile, 0.09, 2.04, -half + 0.04, half - 0.04, 0.34, 0.48, INTERIOR.linen);
+    part(pile, 0.72, 2.06, -half + 0.02, half - 0.02, 0.36, 0.52, cloth);
+    part(pile, 0.72, 0.9, -half + 0.015, half - 0.015, 0.36, 0.53, shade(cloth, 1.25));
+    const pillows = half > 0.6 ? [-half / 2, half / 2] : [0];
+    for (const middle of pillows) part(pile, 0.14, 0.5, middle - 0.28, middle + 0.28, 0.48, 0.58, shade(INTERIOR.linen, 1.08));
+    return place;
+  },
+
+  // For the children: mattresses on the floor.
   mattress(pile, rooms, random) {
-    const size = { wide: 0.95, deep: 1.95, high: 0.3 };
-    for (const room of rooms) {
-      const upright = findWall([room], size, random);
-      const place = upright ?? findWall([room], { ...size, wide: size.deep, deep: size.wide }, random);
-      if (!place) continue;
-      const { wall, middle, room: { base } } = place;
-      const back = -HOUSE.wall - 0.02;
-      const cloth = pick(INTERIOR.cloths, random);
-      // along: metres from the head, across: metres from its middle
-      const part = (/** @type {number} */ from, /** @type {number} */ to, /** @type {number} */ half, /** @type {number} */ low, /** @type {number} */ high, /** @type {number[]} */ color) => pile.add(upright
-        ? onWall(wall, middle - half, middle + half, base + low, base + high, back - to, back - from)
-        : onWall(wall, middle - size.deep / 2 + from, middle - size.deep / 2 + to, base + low, base + high, back - size.wide / 2 - half, back - size.wide / 2 + half), color);
-      part(0, 1.95, 0.475, 0, 0.14, INTERIOR.linen);
-      part(0.62, 1.9, 0.485, 0.02, 0.17, cloth);
-      part(0.62, 0.76, 0.487, 0.02, 0.18, shade(cloth, 1.2));
-      part(0.08, 0.46, 0.33, 0.14, 0.23, shade(INTERIOR.linen, 1.08));
-      return place;
-    }
-    return null;
+    const place = layDown(rooms, 0.95, 1.95, 0.3, random);
+    if (!place) return null;
+    const { part, half } = place;
+    const cloth = pick(INTERIOR.cloths, random);
+    part(pile, 0, 1.95, -half, half, 0, 0.14, INTERIOR.linen);
+    part(pile, 0.62, 1.9, -half - 0.01, half + 0.01, 0.02, 0.17, cloth);
+    part(pile, 0.62, 0.76, -half - 0.012, half + 0.012, 0.02, 0.18, shade(cloth, 1.2));
+    part(pile, 0.08, 0.46, -0.33, 0.33, 0.14, 0.23, shade(INTERIOR.linen, 1.08));
+    return place;
   },
 
   flowers(pile, rooms, random) {
@@ -236,13 +274,29 @@ function addCabinets(pile, room, random) {
   }
 }
 
+/** A woven cloth on a wall that is still bare. @param {Pile} pile @param {Room} room @param {Random} random */
+function hangCloth(pile, room, random) {
+  const wide = lerp(0.9, 1.4, random());
+  const place = findWall([room], { wide, deep: 0.05, high: 9 }, random);
+  if (!place) return;
+  const { wall, middle } = place;
+  const [cloth, second, base] = [pick(INTERIOR.cloths, random), pick(INTERIOR.cloths, random), room.base + 1.15];
+  const layer = (/** @type {number} */ inset, /** @type {number} */ thick, /** @type {number[]} */ color) =>
+    pile.add(onWall(wall, middle - wide / 2 + inset, middle + wide / 2 - inset, base + inset, base + 1 - inset, -HOUSE.wall - thick, -HOUSE.wall), color);
+  layer(0, 0.012, cloth);
+  layer(0.1, 0.018, INTERIOR.linen);
+  layer(0.17, 0.024, second);
+  layer(0.34, 0.03, INTERIOR.linen);
+  pile.add(onWall(wall, middle - wide / 2 - 0.06, middle + wide / 2 + 0.06, base + 0.99, base + 1.03, -HOUSE.wall - 0.04, -HOUSE.wall), HOUSE.wood);
+}
+
 // ============================================================================
 // ROOMS
 // ============================================================================
 
 /** Divides one floor into a front and a back room, and builds the wall between them. @param {Pile} pile
- * @param {{ w: number, d: number, number: number, floor: import('./buildings.js').Storey, split: number, color: number[], door: { from: number, to: number } | null, kept: Rect[] }} plan kept: where the stairs are @returns {Room[]} */
-export function divideFloor(pile, { w, d, number, floor: { base, top, walls, passageAt }, split, color, door, kept }) {
+ * @param {{ w: number, d: number, number: number, floor: import('./buildings.js').Storey, split: number, color: number[], door: { from: number, to: number } | null, kept: Rect[], aisle: (x: number, z: number) => Rect[] }} plan kept: where the stairs are. aisle: the way to them from a spot @returns {Room[]} */
+export function divideFloor(pile, { w, d, number, floor: { base, top, walls, passageAt }, split, color, door, kept, aisle }) {
   const { wall: thick } = HOUSE;
   /** @type {import('./blocks.js').Opening[]} */
   const passage = [{ from: passageAt - 0.6, to: passageAt + 0.6, low: 0, high: 2.2, kind: 'passage' }];
@@ -253,7 +307,8 @@ export function divideFloor(pile, { w, d, number, floor: { base, top, walls, pas
   const way = { x0: passageAt - 0.7, x1: passageAt + 0.7 };
   return [
     {
-      isBack: false, floor: number, base, top,
+      isBack: false, floor: number, base, top, aisles: [],
+      entrance: door && { x0: door.from - INTERIOR.entrance.beside, x1: door.to + INTERIOR.entrance.beside, z0: d - thick - INTERIOR.entrance.deep, z1: d },
       area: { x0, x1, z0: front, z1: d - thick },
       taken: [{ ...way, z0: front, z1: front + 0.9 }, ...(door ? [{ x0: door.from - 0.1, x1: door.to + 0.1, z0: d - thick - HOUSE.door[0] - 0.15, z1: d }] : [])], // doors need room to swing
       walls: {
@@ -262,7 +317,7 @@ export function divideFloor(pile, { w, d, number, floor: { base, top, walls, pas
       },
     },
     {
-      isBack: true, floor: number, base, top,
+      isBack: true, floor: number, base, top, entrance: null, aisles: aisle(passageAt, back),
       area: { x0, x1, z0: -d + thick, z1: back },
       taken: [{ ...way, z0: back - 0.9, z1: back }, ...kept],
       walls: {
@@ -277,20 +332,27 @@ export function divideFloor(pile, { w, d, number, floor: { base, top, walls, pas
 export function furnishHouse(pile, rooms, random) {
   /** @type {Thing[]} */
   const things = [];
-  for (const { name, count: [low, high], likes } of INTERIOR.required) {
+  for (const { name, count: [low, high], likes, ...needs } of INTERIOR.required) {
     // Rooms it likes come first, the others only if those are full.
-    const order = [...rooms].sort((a, b) => Number(b.isBack === (likes === 'back')) - Number(a.isBack === (likes === 'back')));
-    if (likes === 'upstairs') order.sort((a, b) => b.floor - a.floor);
+    const isLiked = (/** @type {Room} */ room) => Number(room.isBack === (likes !== 'front'));
+    const order = keepFree(rooms, needs).sort((a, b) => isLiked(b) - isLiked(a));
+    if (likes === 'private') order.sort((a, b) => b.floor - a.floor);
     else if (likes !== 'any') order.sort((a, b) => a.floor - b.floor);
     const count = low + Math.floor(random() * (high - low + 1));
     for (let i = 0; i < count; i++) {
       const own = likes === 'any' ? order.map((_, n) => order[(n + i) % order.length]) : order; // flowers spread over the house
       const place = REQUIRED[name](pile, own, random);
-      if (place) things.push({ name, floor: place.room.floor, area: place.area });
+      if (!place) continue;
+      things.push({ name, floor: place.room.floor, area: place.area });
+      for (const room of order) if (room.floor === place.room.floor && room.isBack === place.room.isBack) {
+        room.own.taken.push(place.area); // for everything that comes after it
+      }
     }
   }
   for (const room of rooms) {
-    addCabinets(pile, room, random);
+    const [left] = keepFree([room], {});
+    addCabinets(pile, left, random);
+    if (random() < INTERIOR.hangings) hangCloth(pile, left, random);
     const { x, y, z } = lampOf(room);
     pile.add([x - 0.02, x + 0.02, y + 0.12, room.top, z - 0.02, z + 0.02], HOUSE.dark);
     pile.add([x - 0.13, x + 0.13, y - 0.12, y + 0.12, z - 0.13, z + 0.13], INTERIOR.lamp, PATTERN.glow);
