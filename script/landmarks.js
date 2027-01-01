@@ -4,7 +4,7 @@ import { addWall, createPile, cutHole, onFace, PART, PATTERN, PROFILES, shade } 
 import { OUTSIDE } from './culling.js';
 import { EGYPTIAN } from './egyptian.js';
 import { HOUSE, INTERIOR, STONE } from './config.js';
-import { ITEM } from './landmarkDecompresser.js';
+import { ITEM, SPOTS } from './landmarkDecompresser.js';
 import { createRandom, lerp } from './shorthands.js';
 import { INKS, signOf } from './signs.js';
 
@@ -32,7 +32,8 @@ function spread(item, groups, pose, put) {
       const [x, y, z] = [item.x + a * counts[0].x + b * counts[1].x, item.y + a * counts[0].y + b * counts[1].y, item.z + a * counts[0].z + b * counts[1].z].map((value) => value * pose.size);
       const way = join(pose.way, [flipX, 0, 0, flipZ]);
       const next = { x: pose.x + way[0] * x + way[1] * z, y: pose.y + y, z: pose.z + way[2] * x + way[3] * z, size: pose.size, way };
-      if (item.shape === ITEM.group) for (const part of groups[item.inX]) spread({ ...part, level: Math.min(part.level, item.level), room: item.room }, groups, { ...next, size: pose.size * item.wide, way: join(way, TURNS[item.turn]) }, put);
+      if (item.shape === ITEM.artifact) put(item, { ...next, size: pose.size * item.wide, way: join(way, TURNS[item.turn]) });
+      else if (item.shape === ITEM.group) for (const part of groups[item.inX]) spread({ ...part, level: Math.min(part.level, item.level), room: item.room }, groups, { ...next, size: pose.size * item.wide, way: join(way, TURNS[item.turn]) }, put);
       else put(item, next);
     }
   }
@@ -71,9 +72,9 @@ function frameOpening(pile, wall, opening, detail, random) {
 /** x, y and z of a spot on a wall. @param {LandmarkWall} wall @param {number} middle @param {number} away @param {number} y @returns {[number, number, number]} */
 const spotAt = ({ along, at, sign }, middle, away, y) => (along === 'x' ? [middle, y, at + sign * away] : [at + sign * away, y, middle]);
 
-/** @param {import('./cityLayout.js').Place} place @param {LandmarkFile} file */
-export function buildLandmark(place, { palette, groups, landmarks }) {
-  const { rooms: areas, walls, items, top, reach, bodies, slopes, width, depth } = landmarks[place.tower < 0 ? place.number : 0];
+/** @param {import('./cityLayout.js').Place} place @param {LandmarkFile} file @param {import('./artifactDecompresser.js').Artifact[]} artifacts */
+export function buildLandmark(place, { palette, groups, landmarks }, artifacts) {
+  const { rooms: areas, walls, items, top, reach, bodies, slopes, pits, spots, width, depth } = landmarks[place.tower < 0 ? place.number : 0];
 
   /** @type {Surface[]} */
   const surfaces = areas.map(({ x0, x1, z0, z1, base }) => ({ x0: x0 - 0.5, x1: x1 + 0.5, z0: z0 - 0.5, z1: z1 + 0.5, y: base, slopeZ: 0, hole: null }));
@@ -97,6 +98,21 @@ export function buildLandmark(place, { palette, groups, landmarks }) {
     };
     surfaces.push({ x0: x - half, x1: x + half, z0: z - half, z1: z + half, y: 0, slopeZ: 0, hole: null, rise });
   }
+
+  // --- Sculptures: where they stand, and boxes that stand for them where people walk and shadows fall ---
+  /** @type {(import('./artifacts.js').Model & { room: number })[]} */
+  const models = [];
+  /** @type {{ box: number[], room: number }[]} */
+  const ghosts = [];
+  for (const item of items) spread(item, groups, HOME, (own, { x, y, z, size, way }) => {
+    if (own.shape !== ITEM.artifact) return;
+    models.push({ number: own.inX, x, y, z, size, yaw: Math.atan2(way[1], way[3]), room: own.room });
+    for (const [x0, x1, y0, y1, z0, z1] of artifacts[own.inX].solids) {
+      const [a, b] = [[x0, z0], [x1, z1]].map(([atX, atZ]) => [x + (way[0] * atX + way[1] * atZ) * size, z + (way[2] * atX + way[3] * atZ) * size]);
+      ghosts.push({ room: own.room, box: [Math.min(a[0], b[0]), Math.max(a[0], b[0]), y + y0 * size, y + y1 * size, Math.min(a[1], b[1]), Math.max(a[1], b[1])] });
+    }
+  });
+  for (const [x0, x1, z0, z1, floor] of pits) surfaces.push({ x0, x1, z0, z1, y: floor, slopeZ: 0, hole: null });
 
   /** @param {number} level 0 = from nearby */
   function build(level) {
@@ -122,18 +138,28 @@ export function buildLandmark(place, { palette, groups, landmarks }) {
     for (const item of items) {
       if (item.level < level) continue;
       spread(item, groups, HOME, (own, pose) => {
-        if (own.level < level) return;
+        if (own.level < level || own.shape === ITEM.artifact) return;
         pile.part = own.room >= 0 ? own.room : PART.outside;
         const box = boxOf(own, pose);
         const color = palette[own.color];
         const options = { solid: own.isSolid, extra: own.text ? signOf(own.text, INK_NAMES[own.ink]) : own.extra };
+        const before = pile.blocks.length;
         if (own.shape === ITEM.box) pile.add(box, color, own.pattern, options);
         else if (own.shape === ITEM.taper) {
           const [inX, inZ] = (pose.way[0] ? [own.inX, own.inZ] : [own.inZ, own.inX]).map((value) => value * pose.size);
           pile.taper(box, inX, inZ, color, own.pattern, options);
         } else if (own.shape === ITEM.steps) addSteps(pile, own, pose, color, level);
         else pile.oval(box, PROFILE_NAMES[own.shape - ITEM.round], color, own.pattern, options);
+        if (!own.yaw) return;
+        const angle = (own.yaw / 180) * Math.PI;
+        const [sin, cos] = [pose.way[0] * Math.sin(angle) + pose.way[1] * Math.cos(angle), pose.way[2] * Math.sin(angle) + pose.way[3] * Math.cos(angle)];
+        for (const block of pile.blocks.slice(before)) block.turn = Math.atan2(sin, cos);
+        if (own.isSolid && !level) addGhosts(pile, pile.blocks[before], Math.atan2(sin, cos));
       });
+    }
+    for (const { box, room } of level ? [] : ghosts) {
+      pile.part = room >= 0 ? room : PART.outside;
+      pile.add(box, [0, 0, 0], PATTERN.plain, { solid: true, isGhost: true });
     }
     pile.part = PART.shell;
     if (!level) areas.forEach(({ x0, x1, z0, z1, top: high, lampY }, room) => { // a big lamp on a chain, with a ring of small ones
@@ -159,9 +185,24 @@ export function buildLandmark(place, { palette, groups, landmarks }) {
     return [{ x0, x1, y0, y1, z0, z1, a: wall.inner, b: wall.outer, isDoor: kind === 'door', isPane: kind === 'tall' }];
   }));
   return {
-    plan: { rooms }, kind: null, colors: COLORS, top, reach, width, depth, surfaces, portals, build,
+    plan: { rooms }, kind: null, colors: COLORS, top, reach, width, depth, surfaces, portals, build, models, pits,
+    spots: [...spots, ...walls.flatMap((wall) => wall.openings.flatMap(({ kind, from, to, low }) => (kind === 'gate' ? [[...spotAt(wall, (from + to) / 2, 0, wall.low + low + 1.2), SPOTS.indexOf('locked'), 0]] : [])))],
     bodies: bodies.map(([x0, x1, y1, z0, z1]) => ({ x0, x1, y0: 0, y1, z0, z1 })),
   };
+}
+
+/** A wall at an angle cannot be solid itself, so a row of small boxes stands for it. @param {Pile} pile @param {import('./blocks.js').Block} block changed: no longer solid @param {number} turn */
+function addGhosts(pile, block, turn) {
+  block.solid = false;
+  const { x0, x1, y0, y1, z0, z1 } = block;
+  const [x, z, halfX, halfZ] = [(x0 + x1) / 2, (z0 + z1) / 2, (x1 - x0) / 2, (z1 - z0) / 2];
+  const half = Math.min(halfX, halfZ);
+  const count = Math.max(1, Math.round((Math.max(halfX, halfZ) / half) * 1.4));
+  for (let i = 0; i < count; i++) {
+    const along = count > 1 ? lerp(-1, 1, i / (count - 1)) * (Math.max(halfX, halfZ) - half) : 0;
+    const [offX, offZ] = halfX > halfZ ? [Math.cos(turn) * along, -Math.sin(turn) * along] : [Math.sin(turn) * along, Math.cos(turn) * along];
+    pile.add([x + offX - half * 0.85, x + offX + half * 0.85, y0, y1, z + offZ - half * 0.85, z + offZ + half * 0.85], [0, 0, 0], PATTERN.plain, { solid: true, isGhost: true });
+  }
 }
 
 /** A flight of steps. @param {Pile} pile @param {Item} item @param {Pose} pose @param {number[]} color @param {number} level */

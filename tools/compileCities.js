@@ -45,9 +45,14 @@ function readHouse(name, names) {
 function readSite({ landmark, x = 0, z = 0, turn = 0 }) {
   const number = LANDMARKS.findIndex(({ name }) => name === landmark);
   if (number < 0) throw new Error(`cities.json: there is no landmark called ${landmark}`);
-  const { area, ground, ponds = [], groves = [], clear = [] } = LANDMARKS[number];
+  const { area, ground, ponds = [], groves = [], clear = [], trees = [] } = LANDMARKS[number];
   return {
     number, x, z, turn: (turn / 180) * Math.PI, area, isPaved: ground === 'paved', clear: clear.map((rect) => rect.map(Math.round)),
+    trees: trees.flatMap(({ at: [treeX, treeZ, up = 0.15], plant, size, rows = [], mirror = false }) => {
+      // Every row but the first becomes a list of its own.
+      const [[count, stepX = 0, , stepZ = 0] = [1], [more, moreX = 0, , moreZ = 0] = [1]] = rows;
+      return Array.from({ length: more }, (_, i) => ({ x: treeX + i * moreX, z: treeZ + i * moreZ, up, id: findPlants([plant])[0], size, count, stepX, stepZ, isPair: mirror }));
+    }),
     ponds: ponds.map(([pondX, pondZ, halfX, halfZ, deep]) => ({ x: pondX, z: pondZ, halfX, halfZ, deep })),
     groves: groves.map(({ at: [groveX, groveZ, halfX, halfZ], every, size, where, plants }) => ({ x: groveX, z: groveZ, halfX, halfZ, every, size, where: ['land', 'shore', 'water'].indexOf(where), plants: findPlants(plants) })),
   };
@@ -64,7 +69,7 @@ export const readCities = ({ cities }, streets, { specialNames, towerNames, kind
       return { x: gridX, z: gridZ, columns, rows: plan.length, plan: plan.flatMap((row) => [...row].map((letter) => readBlock(letter, specials, specialNames, towerNames))) };
     }),
     bends: drawn.filter(({ layer }) => layer === name).flatMap(({ rings }) => rings.map(({ points }) => ({ handles: points.map((spot) => ({ x: Math.round(spot.x), z: Math.round(spot.z) })) }))),
-    sites: sites.map(readSite), house: house ? readHouse(house, kindNames) : 0, dock,
+    sites: sites.map(readSite), house: house === 'none' ? -1 : house ? readHouse(house, kindNames) : 0, dock,
   })));
 };
 

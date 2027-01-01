@@ -81,7 +81,7 @@ function createSketch(/** @type {Tower} */ { name, facade }) {
   /** @type {Item[]} */
   const items = [];
   const add = (/** @type {number} */ shape, /** @type {number[]} */ [x0, x1, y0, y1, z0, z1], /** @type {number} */ color, pattern = PATTERN.marble, more = {}) => items.push({
-    shape, x: (x0 + x1) / 2, y: y0, z: (z0 + z1) / 2, wide: x1 - x0, high: y1 - y0, deep: z1 - z0, inX: 0, inZ: 0, color, pattern, extra: pattern === PATTERN.facade ? facade : 0, room: -1, isSolid: false, isFloor: false, level: 2, turn: 0, text: '', ink: 0, rows: [], mirror: 0, ...more,
+    shape, x: (x0 + x1) / 2, y: y0, z: (z0 + z1) / 2, wide: x1 - x0, high: y1 - y0, deep: z1 - z0, inX: 0, inZ: 0, color, pattern, extra: pattern === PATTERN.facade ? facade : 0, room: -1, isSolid: false, isFloor: false, level: 2, turn: 0, yaw: 0, text: '', ink: 0, rows: [], mirror: 0, ...more,
   });
   return {
     items, add,
@@ -164,7 +164,7 @@ export function designTower(tower, width, depth) {
   return {
     palette, groups: [],
     landmarks: [{
-      width, depth, top: high + 14, reach: [45, 420], bodies, slopes: [], items,
+      width, depth, top: high + 14, reach: [45, 420], bodies, slopes: [], pits: [], spots: [], items,
       rooms: [{ x0: -x + 0.4, x1: x - 0.4, z0: -z + 0.4, z1: z - 0.4, base, top: top - 0.1, lampY: base + 4, floor: FLOOR, floorPattern: PATTERN.tiles, ceiling: STONE_COLOR }],
       walls: [wallOf('x', z, x, true), wallOf('x', -z, x, false), wallOf('z', x, z, false), wallOf('z', -x, z, false)],
     }],

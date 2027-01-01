@@ -24,12 +24,21 @@
           "ABC**",
           "DEF**"
         ] }
-      ],
+      ]
+    },
+    {
+      "name": "National Mall", "x": 250, "z": -455, "seed": 12, "road": 9, "sidewalk": 4, "house": "none",
+      "trees": ["date palm", "sycamore fig"], "shrubs": ["henna", "bush"],
       "sites": [
-        { "landmark": "Parliament of Aegypt", "x": -96, "z": -81 },
-        { "landmark": "National Bank of Aegypt", "x": -16, "z": -77 },
-        { "landmark": "National Museum of Aegypt", "x": 76, "z": -89 },
-        { "landmark": "Palace of the Pharaoh", "x": -60, "z": 105, "turn": 180 }
+        { "landmark": "National Mall" },
+        { "landmark": "Parliament of Aegypt", "x": -343, "z": 0, "turn": 90 },
+        { "landmark": "Palace of the Pharaoh", "x": 365, "z": 0, "turn": 270 },
+        { "landmark": "National Museum of Aegypt", "x": 0, "z": -95 },
+        { "landmark": "Treasury of Aegypt", "x": 130, "z": -89 },
+        { "landmark": "National Aegyptian Stock Exchange", "x": -130, "z": -93 },
+        { "landmark": "National Library", "x": 0, "z": 89, "turn": 180 },
+        { "landmark": "Hall of Maat", "x": 130, "z": 89, "turn": 180 },
+        { "landmark": "Ministry of the Nile", "x": -130, "z": 89, "turn": 180 }
       ]
     },
     {

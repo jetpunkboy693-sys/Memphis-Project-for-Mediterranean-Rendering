@@ -298,7 +298,7 @@ export function setLamps(lamps) {
   roomThings.needsUpdate = true;
 }
 
-/** Streetlights. @param {{ x: number, y: number, z: number, turn: number }[]} spots nearest first, local. Their arms point along their turn */
+/** Streetlights, and fires in front of big buildings. @param {{ x: number, y: number, z: number, turn: number }[]} spots nearest first, local. Their arms point along their turn; 100 = it has no arms */
 export function setStreetLamps(spots) {
   lampUniforms.streetCount.value = Math.min(spots.length, CITY.lights.most);
   spots.slice(0, CITY.lights.most).forEach(({ x, y, z, turn }, i) => lampUniforms.streetLamps.value[i].set(x, y, z, turn));
@@ -491,12 +491,13 @@ vec3 streetLight(vec3 spot, vec3 side) {
     vec4 lamp = streetLamps[i];
     vec2 off = spot.xz - lamp.xz;
     if (dot(off, off) > ${glsl(CITY.lights.reach ** 2)}) continue;
+    bool isFire = lamp.w > 50.0; // a fire or a lantern: one light without arms
     // The head on the nearer arm shines here.
-    vec2 arm = vec2(sin(lamp.w), cos(lamp.w)) * (dot(off, vec2(sin(lamp.w), cos(lamp.w))) > 0.0 ? ${glsl(CITY.lights.arm)} : ${glsl(-CITY.lights.arm)});
+    vec2 arm = vec2(sin(lamp.w), cos(lamp.w)) * (isFire ? 0.0 : dot(off, vec2(sin(lamp.w), cos(lamp.w))) > 0.0 ? ${glsl(CITY.lights.arm)} : ${glsl(-CITY.lights.arm)});
     vec3 way = lamp.xyz + vec3(arm.x, 0.0, arm.y) - spot;
     float away = length(way);
     // Less with the square of the distance, as real light, and nothing above the lampshade.
-    float fade = (1.0 - smoothstep(0.55, 1.0, away / ${glsl(CITY.lights.reach)})) / (1.0 + away * away * ${glsl(CITY.lights.fade)}) * smoothstep(-0.12, 0.25, way.y / away);
+    float fade = (1.0 - smoothstep(0.55, 1.0, away / ${glsl(CITY.lights.reach)})) / (1.0 + away * away * ${glsl(CITY.lights.fade)}) * (isFire ? 0.8 : smoothstep(-0.12, 0.25, way.y / away));
     float facing = isLeaf ? 0.55 : max(0.0, dot(side, way / away));
     float light = fade * facing;
     if (light < 0.03) { // too weak to see its shadow: no ray

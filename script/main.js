@@ -1,5 +1,6 @@
 // Main: loads the terrain, connects the parts and runs the game loop.
 import * as THREE from 'three';
+import artifactsUrl from '../assets/artifacts/artifacts.bin?url';
 import buildingsUrl from '../assets/buildings/buildings.bin?url';
 import modelUrl from '../assets/models/player.model?url';
 import citiesUrl from '../assets/cities/cities.bin?url';
@@ -7,8 +8,9 @@ import landmarksUrl from '../assets/landmarks/landmarks.bin?url';
 import plantsUrl from '../assets/plants/plants.bin?url';
 import terrainUrl from '../assets/terrain/terrain.bin?url';
 import { createArcade } from './arcadeGames.js';
+import { createArtifacts } from './artifacts.js';
 import { createAtmosphere } from './atmosphere.js';
-import { HEAT, PLACES, PROMPT, VIEW } from './config.js';
+import { HEAT, PLACES, PLUNGE, PROMPT, VIEW } from './config.js';
 import { createCities } from './cities.js';
 import { createCrt } from './crt.js';
 import { createWedge, CULLING } from './culling.js';
@@ -16,13 +18,15 @@ import { setCasters } from './light.js';
 import { createGroundCover } from './grass.js';
 import { createParticles } from './particles.js';
 import { createPlants } from './plants.js';
-import { createPlayer } from './player.js';
+import { createPlayer, EYE_HEIGHT } from './player.js';
 import { createPlayerCamera } from './playerCamera.js';
 import { createHeat, createRenderer, windTime } from './renderer.js';
 import { createChunkManager } from './chunkManager.js';
 import { createPrompt } from './prompt.js';
 import { createScatter } from './scatter.js';
 import { createSounds } from './sounds.js';
+import { writeBill, writeBlurb } from './blurbs.js';
+import { createTheatre } from './theatre.js';
 import { createSurroundings } from './surroundings.js';
 import { createWorldOrigin } from './worldOrigin.js';
 
@@ -30,7 +34,7 @@ const MAX_FRAME_TIME = 0.1; // seconds; stops huge jumps after a pause
 
 async function startGame() {
   // --- Files ---
-  const [terrainFile, modelFile, plantFile, cityFile, buildingFile, landmarkFile] = await Promise.all([terrainUrl, modelUrl, plantsUrl, citiesUrl, buildingsUrl, landmarksUrl].map(async (url) => {
+  const [terrainFile, modelFile, plantFile, cityFile, buildingFile, landmarkFile, artifactFile] = await Promise.all([terrainUrl, modelUrl, plantsUrl, citiesUrl, buildingsUrl, landmarksUrl, artifactsUrl].map(async (url) => {
     const response = await fetch(url);
     if (!response.ok) throw new Error(`${url} did not load (${response.status})`);
     return response.arrayBuffer();
@@ -53,9 +57,10 @@ async function startGame() {
   });
   const heat = createHeat(renderer);
   const origin = createWorldOrigin();
-  const chunkManager = createChunkManager(scene, origin, { terrain: new Uint8Array(terrainFile), plants: new Uint8Array(plantFile), cities: new Uint8Array(cityFile) }, showError);
+  const chunkManager = createChunkManager(scene, origin, { terrain: new Uint8Array(terrainFile), plants: new Uint8Array(plantFile), cities: new Uint8Array(cityFile), artifacts: new Uint8Array(artifactFile) }, showError);
+  const artifacts = createArtifacts(new Uint8Array(artifactFile), chunkManager.sculpt);
   const plants = createPlants(scene, origin, chunkManager);
-  const cities = createCities(scene, origin, { cities: new Uint8Array(cityFile), buildings: new Uint8Array(buildingFile), landmarks: new Uint8Array(landmarkFile) });
+  const cities = createCities(scene, origin, { cities: new Uint8Array(cityFile), buildings: new Uint8Array(buildingFile), landmarks: new Uint8Array(landmarkFile) }, artifacts);
   /** What is underfoot: a street or floor, or else the land. @param {number} x @param {number} z local position @param {number} [feet] floors above these do not count */
   const getGround = (x, z, feet) => cities.getGround(x, z, feet) ?? chunkManager.getGround(x, z);
   /** The same for water: pools, and then the river. @param {number} x @param {number} z local position */
@@ -70,11 +75,22 @@ async function startGame() {
   const findMachine = () => (player.walking || player.physics ? cities.findMachine(player.position, player.yaw) : -1);
   addEventListener('keydown', (event) => {
     if (event.code !== 'KeyE' || event.repeat || arcade.isOpen()) return;
+    if (prompt.isReading()) return prompt.read(null);
     const [door, machine] = [findDoor(), findMachine()];
     if (door?.door.isLocked) return;
     if (door) cities.useDoor(door);
     else if (machine >= 0) arcade.open(machine);
+    else {
+      const spot = findSpot();
+      if (spot?.kind === 'read') prompt.read(writeBlurb(spot.text));
+      else if (spot?.kind === 'bill') prompt.read(writeBill(++billsSold));
+      else if (spot?.kind === 'film') theatre.start();
+    }
   });
+  /** What else there is to press E at: boards, counters, the theatre, locked gates. */
+  const findSpot = () => (player.walking || player.physics ? cities.findSpot(player.position, player.yaw) : null);
+  let billsSold = 0;
+  const theatre = createTheatre(artifacts, renderer);
   const surroundings = createSurroundings(player, chunkManager);
   const sounds = createSounds();
   player.goTo(PLACES[0]);
@@ -98,7 +114,9 @@ async function startGame() {
     groundCover.update(camera.position, wedge);
     plants.update(camera.position, wedge);
     const seesOutside = cities.update(camera, player.position, seconds);
-    prompt.show(arcade.isOpen() ? '' : findDoor() ? (findDoor()?.door.isLocked ? PROMPT.locked : PROMPT.door) : findMachine() >= 0 ? PROMPT.game : '');
+    prompt.show(choosePrompt());
+    splashIn(seconds);
+    theatre.update(seconds, cities.isInCellar(camera.position));
     setCasters([playerCamera.getCasters()], plants.getCasters());
     atmosphere.update(origin.toWorld(player.position), camera.position, seconds);
     const { hearing, water } = surroundings.update(seconds);
@@ -109,6 +127,31 @@ async function startGame() {
     for (const object of hidden) object.visible = true;
     debugPanel?.update(seconds);
   });
+
+  /** The line of text for what the player could do now. */
+  function choosePrompt() {
+    if (arcade.isOpen()) return '';
+    const door = findDoor();
+    if (door) return door.door.isLocked ? PROMPT.locked : PROMPT.door;
+    if (findMachine() >= 0) return PROMPT.game;
+    const spot = findSpot();
+    if (prompt.isReading() && !spot) prompt.read(null); // they walked away from it
+    return spot ? PROMPT[spot.kind] : '';
+  }
+
+  let lastFeet = Infinity;
+  /** Water flies up when somebody jumps or falls into it. @param {number} seconds since the last frame */
+  function splashIn(seconds) {
+    const { x, z } = player.position;
+    const feet = player.position.y - EYE_HEIGHT;
+    const water = getWater(x, z);
+    const speed = (lastFeet - feet) / Math.max(seconds, 0.001);
+    if (player.physics && water !== null && lastFeet > water && feet <= water && speed > PLUNGE.from && speed < 90) {
+      particles.plunge({ x, y: water + 0.03, z }, speed);
+      sounds.plunge(speed);
+    }
+    lastFeet = feet;
+  }
 
   /** Is the camera right beside a trunk? */
   const isNearTrunk = () => plants.getSolids(camera.position.x, camera.position.z).some((solid) => 'radius' in solid && Math.hypot(solid.x - camera.position.x, solid.z - camera.position.z) < solid.radius + 0.8);
@@ -131,7 +174,7 @@ async function startGame() {
   async function startDebugging() {
     const { createDebugPanel } = await import('./debugPanel.js');
     const { floodRise } = await import('./renderer.js');
-    Object.assign(window, { memphis: { CULLING, windTime, floodRise, scene, camera, player, playerCamera, origin, chunkManager, arcade, renderer, groundCover, plants, cities, particles, atmosphere, surroundings } }); // for browser tests
+    Object.assign(window, { memphis: { CULLING, windTime, floodRise, scene, camera, player, playerCamera, origin, chunkManager, arcade, artifacts, theatre, prompt, renderer, groundCover, plants, cities, particles, atmosphere, surroundings } }); // for browser tests
     return createDebugPanel({ scene, renderer, atmosphere, chunkManager, origin, player, playerCamera, terrainFile: new Uint8Array(terrainFile) });
   }
 }

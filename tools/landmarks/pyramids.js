@@ -94,7 +94,7 @@ export const PYRAMIDS = [
     name: 'Great Sphinx', area: [-28, 28, -52, 52], top: 40, reach: [60, 500], ground: 'open', bodies: [[-9, 9, 12, -33, 16], [-7, 7, 19, 8, 15]],
     build({ use, box }) {
       box([-26, 26, -4, 0.2, -50, 50], 'limestone', { pattern: 'courses', extra: 1.2, floor: true });
-      use('sphinx', 0, 0.2, 0, 18);
+      use('sphinx', 0, 0.2, 0, 17);
       box([-2, 2, 0.2, 3.6, 17, 17.8], 'granite', { solid: true }); // the stone that tells of a dream
       for (const [x0, x1, z0, z1] of [[-26, -25, -50, 50], [25, 26, -50, 50], [-25, 25, -50, -49]]) box([x0, x1, 0, 2.4, z0, z1], 'limestone', { pattern: 'courses', extra: 0.8, solid: true });
     },

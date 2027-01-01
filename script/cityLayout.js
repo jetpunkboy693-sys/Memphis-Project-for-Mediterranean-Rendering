@@ -21,7 +21,7 @@ import { clamp, createRandom, lerp, smooth } from './shorthands.js';
 /** Two lantern posts of a boulevard, which stand on both sides of its middle along their own z. @typedef {Stand} Lanterns */
 /** A parking bay. Its front is the street. @typedef {Stand & { width: number, depth: number }} Bay */
 /** A tree or bush that stands by itself. @typedef {{ x: number, z: number, id: number, size: number, random: number }} Greenery */
-/** Something from landmarks.bin, or an office tower, on ground of its own. tower: its number in buildings.bin, or -1. width, depth: of the ground. @typedef {Stand & { number: number, tower: number, width: number, depth: number, seed: number, area: number[], isPaved: boolean, ponds: import('./cityDecompresser.js').Pond[], groves: import('./cityDecompresser.js').Grove[], clear: number[][] }} Place */
+/** Something from landmarks.bin, or an office tower, on ground of its own. tower: its number in buildings.bin, or -1. width, depth: of the ground. @typedef {Stand & { number: number, tower: number, width: number, depth: number, seed: number, area: number[], isPaved: boolean, ponds: import('./cityDecompresser.js').Pond[], groves: import('./cityDecompresser.js').Grove[], clear: number[][], trees: import('./cityDecompresser.js').Tree[] }} Place */
 /** blocks: the paved ground between grid streets. @typedef {{ network: import('./roads.js').Network, blocks: Rect[], lots: Lot[], gardens: Garden[], grounds: Ground[], places: Place[], alleys: Alley[], planters: Planter[], lights: Stand[], signals: Signal[], lanterns: Lanterns[], bays: Bay[], greenery: Greenery[], radius: number, bounds: Rect,
  *   depthOfGround: (x: number, z: number) => number, depthAt: (x: number, z: number, isCover?: boolean) => number, groundAt: (x: number, z: number) => number | null }} Layout */
 
@@ -112,7 +112,7 @@ function shareOutCells(cells, random) {
 // ============================================================================
 
 /** @param {City} city @returns {Layout} */
-function createLayout({ road, sidewalk, seed, trees, shrubs, grids, bends, sites, dock }) {
+function createLayout({ road, sidewalk, seed, trees, shrubs, grids, bends, sites, house, dock }) {
   const [half, cell] = [road / 2, CITY.cell];
   const between = half + sidewalk;
   const random = createRandom(seed * 7919 + 5);
@@ -157,7 +157,7 @@ function createLayout({ road, sidewalk, seed, trees, shrubs, grids, bends, sites
     }
     if (kind >= BLOCK.tower) {
       const [width, depth] = [x1 - x0, z1 - z0];
-      places.push({ ...middle, turn: 0, number: 0, tower: kind - BLOCK.tower, width, depth, seed: seedOf(9000 + places.length), area: [-width / 2, width / 2, -depth / 2, depth / 2], isPaved: true, ponds: [], groves: [], clear: [] });
+      places.push({ ...middle, turn: 0, number: 0, tower: kind - BLOCK.tower, width, depth, seed: seedOf(9000 + places.length), area: [-width / 2, width / 2, -depth / 2, depth / 2], isPaved: true, ponds: [], groves: [], clear: [], trees: [] });
       continue;
     }
     const deep = CITY.grid.row * cell;
@@ -225,7 +225,7 @@ function createLayout({ road, sidewalk, seed, trees, shrubs, grids, bends, sites
   for (const own of places) obstacles.push({ ...placeAt(own, (own.area[0] + own.area[1]) / 2, (own.area[2] + own.area[3]) / 2), turn: own.turn, width: own.width, depth: own.depth });
   const { houses, depths, gap: [narrowest, widest] } = CITY.winding;
   const built = network.edges.filter(({ isBend }) => isBend);
-  for (const edge of built) for (const side of [-1, 1]) {
+  if (house >= 0) for (const edge of built) for (const side of [-1, 1]) {
     const [clearStart, clearEnd] = clearEnds(edge);
     /** @type {Lot | null} */
     let before = null;
@@ -311,7 +311,12 @@ function createLayout({ road, sidewalk, seed, trees, shrubs, grids, bends, sites
             const own = placeFrom(ground, spot.x, spot.z);
             return ground.sort === 'station' && Math.abs(own.x) < ground.width / 2 + 0.5 && own.z > 0 && own.z < ground.depth / 2 + 5;
           });
-          if (!isInTheWay) planters.push({ ...standBeside(edge, along, side * beside), plants: [pick(trees, random), shrub, shrub], random: random() });
+          // And nothing hides the middle of a landmark from those who come to it.
+          const isInFront = places.some((place) => {
+            const own = placeFrom(place, spot.x, spot.z);
+            return place.tower < 0 && Math.abs(own.x) < CITY.openFront[0] && own.z > 0 && own.z < place.area[3] + CITY.openFront[1];
+          });
+          if (!isInTheWay && !isInFront) planters.push({ ...standBeside(edge, along, side * beside), plants: [pick(trees, random), shrub, shrub], random: random() });
         }
         // Lights stand on the edge between street and sidewalk, in turn on the left and on the right.
         if (i < count - 1 && (i % 2 === 0) === side > 0) {
@@ -391,6 +396,12 @@ function createLayout({ road, sidewalk, seed, trees, shrubs, grids, bends, sites
     const isTree = random() < 0.4;
     const [id, size, own] = [trees.length && shrubs.length ? pick(isTree ? trees : shrubs, random) : 0, isTree ? lerp(0.7, 1, random()) : lerp(0.7, 1.1, random()), random()];
     if (!id || findRoad(spot.x, spot.z).away < between + 1.2 || depthOfGreen(spot.x, spot.z) < 3) continue;
+    // Landmarks bring trees of their own.
+    const isOnSquare = places.some((place) => {
+      const at = placeFrom(place, spot.x, spot.z);
+      return place.area[0] < at.x && at.x < place.area[1] && place.area[2] < at.z && at.z < place.area[3];
+    });
+    if (isOnSquare) continue;
     const box = { ...spot, turn: 0, width: isTree ? 2.4 : 1, depth: isTree ? 2.4 : 1 };
     if ([...lots, ...obstacles, ...alleys].some((other) => Math.hypot(other.x - box.x, other.z - box.z) < 20 && collide(box, other, 0.2))) continue;
     if (greenery.some((other) => Math.hypot(other.x - spot.x, other.z - spot.z) < (isTree ? 5 : 2))) continue;
@@ -577,6 +588,10 @@ export function listCityPlants(city) {
   const plant = ({ x, z }, up, id, size, random) => ({ ...fromCity(city, x, z), y: city.y + up, id, size, random: random % 1 });
   const list = planters.flatMap((own) => own.plants.map((id, i) => plant(placeAt(own, [0, -1, 1][i] * planter.bushAt, 0), CITY.kerb, id, i ? planter.bushSize : planter.treeSize, own.random + i * 0.31)));
   for (const place of places) list.push(...growGroves(place).map(({ x, z, up, id, size, random }) => plant({ x, z }, up, id, size, random)));
+  for (const place of places) for (const [i, { x, z, up, id, size, count, stepX, stepZ, isPair }] of place.trees.entries()) for (let n = 0; n < count; n++) for (const side of isPair ? [1, -1] : [1]) {
+    const chance = (Math.sin(i * 12.9 + n * 78.2 + side * 3.7) * 43758.5) % 1;
+    list.push(plant(placeAt(place, side * (x + n * stepX), z + n * stepZ), up, id, size * (1 + chance * 0.12), Math.abs(chance)));
+  }
   list.push(...greenery.map(({ x, z, id, size, random }) => plant({ x, z }, 0.1, id, size, random)));
   if (!city.trees.length || !city.shrubs.length) return list;
   const random = createRandom(city.seed ^ 0x13579);

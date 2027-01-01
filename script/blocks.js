@@ -9,7 +9,7 @@
 export const PATTERN = {
   plain: 0, wall: 1, bricks: 2, bands: 3, tiles: 4, wood: 5, cloth: 6, laundry: 7, window: 8, glass: 9, door: 10, glow: 11, signal: 12,
   bread: 13, water: 14, leaves: 15, metal: 16, reed: 17, rug: 18, earth: 19, lawn: 20, paving: 21,
-  sign: 22, courses: 23, facade: 24, screen: 25, pool: 26, marble: 27, net: 28, scales: 29, logo: 30, glyphs: 31, ticker: 32, movie: 33,
+  sign: 22, courses: 23, facade: 24, screen: 25, pool: 26, marble: 27, net: 28, scales: 29, logo: 30, glyphs: 31, ticker: 32, movie: 33, stripes: 34,
 };
 /** Patterns that let light through. They are drawn after everything else. */
 export const isClear = (/** @type {number} */ pattern) => pattern === PATTERN.glass || pattern === PATTERN.pool;
@@ -23,10 +23,10 @@ export const PROFILES = {
 };
 export const PROFILE_NUMBERS = Object.fromEntries(Object.keys(PROFILES).map((name, number) => [name, number]));
 
-/** From x0 to x1, y0 to y1 and z0 to z1. solid: nobody can walk through it. extra: one more number for the pattern. flare: metres its top reaches further out than its foot, on every side.
+/** From x0 to x1, y0 to y1 and z0 to z1. solid: nobody can walk through it. isLocked: a door that nobody can open. isGhost: not drawn; it stands for a sculpture. turn: how it is turned around its own middle; such a block is never solid. extra: one more number for the pattern. flare: metres its top reaches further out than its foot, on every side.
  * lean: metres its far edge (+z) hangs lower than the near one. For a taper, both mean something else: metres that its top is shorter than its foot on each side, along x and along z. profile: a number from PROFILES, CUBE_BLOCK for a cube, BLOSSOM_BLOCK or TAPER_BLOCK. part: a PART, or the number of the room it stands in.
- * @typedef {{ x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, color: number[], pattern: number, solid: boolean, extra: number, flare: number, lean: number, profile: number, part: number, isLocked?: boolean }} Block */
-/** @typedef {{ solid?: boolean, extra?: number, flare?: number, lean?: number, isLocked?: boolean }} Options */
+ * @typedef {{ x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, color: number[], pattern: number, solid: boolean, extra: number, flare: number, lean: number, profile: number, part: number, isLocked?: boolean, isGhost?: boolean, turn?: number }} Block */
+/** @typedef {{ solid?: boolean, extra?: number, flare?: number, lean?: number, isLocked?: boolean, isGhost?: boolean }} Options */
 /** Seen from above. @typedef {{ x0: number, x1: number, z0: number, z1: number }} Rect */
 
 export const [CUBE_BLOCK, BLOSSOM_BLOCK, TAPER_BLOCK] = [-1, -2, -3];
@@ -46,9 +46,9 @@ export function createPile() {
     blocks,
     part: PART.shell, // of the blocks that are added next
     /** @param {number[]} box x0, x1, y0, y1, z0, z1 @param {number[]} color 0-255 @param {number} [pattern] @param {Options} [options] */
-    add([x0, x1, y0, y1, z0, z1], color, pattern = PATTERN.plain, { solid = false, extra = 0, flare = 0, lean = 0, isLocked } = {}) {
+    add([x0, x1, y0, y1, z0, z1], color, pattern = PATTERN.plain, { solid = false, extra = 0, flare = 0, lean = 0, isLocked, isGhost } = {}) {
       if (x1 - x0 < 0.004 || y1 - y0 < 0.004 || z1 - z0 < 0.004) return;
-      blocks.push({ x0, x1, y0, y1, z0, z1, color, pattern, solid, extra, flare, lean, profile: CUBE_BLOCK, part: this.part, ...(isLocked && { isLocked }) });
+      blocks.push({ x0, x1, y0, y1, z0, z1, color, pattern, solid, extra, flare, lean, profile: CUBE_BLOCK, part: this.part, ...(isLocked && { isLocked }), ...(isGhost && { isGhost }) });
     },
     /** A flower that looks up and a bit to one side. Its petals, and which way it looks, follow from where it grows. @param {number} x @param {number} y @param {number} z its middle @param {number} radius @param {number[]} color of the petals
      * @param {number} [tilt] how far it looks to the side: 0 = straight up, 1.5 = like a flower on a wall */

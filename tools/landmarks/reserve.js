@@ -13,6 +13,7 @@ export const RESERVE = {
     { at: [0, 0, 84, 60], every: 9, size: 1.1, where: 'land', plants: ['date palm', 'sycamore fig', 'Nile acacia', 'doum palm', 'date palm', 'olive'] },
     { at: [0, 0, 84, 60], every: 4.6, size: 1, where: 'land', plants: ['bush', 'henna', 'bush'] },
   ],
+  trees: [{ at: [63, -13, 0.8], plant: 'date palm', size: 0.42, rows: [[4, 3.4, 0, 0], [3, 0, 0, 11]] }, { at: [64.7, -13, 0.8], plant: 'henna', size: 0.9, rows: [[3, 3.4, 0, 0], [3, 0, 0, 11]] }],
   clear: [[-4, 4, 40, 62], [-76, 52, 36, 44], [-76, -69, -53, 44], [-76, 52, -53, -46], [7, 13, -50, 40], [10, 18, -10, 0], [44, 52, -53, 44], [48, 58, -6, 2], [54, 82, -21, 17], [-70, -54, 43, 59]],
   build({ box, taper, round, sign, use, room, wall }) {
     /** @param {number[]} area */
@@ -65,7 +66,6 @@ export const RESERVE = {
     for (const z of [-13, -2, 9]) { // long beds
       box([61, 75, 0.1, 0.8, z - 2.2, z + 2.2], 'clay', { pattern: 'bricks', solid: true, room: glass });
       box([61.2, 74.8, 0.8, 0.85, z - 2, z + 2], 'earth', { pattern: 'earth', room: glass });
-      use('palm', 63, 0.6, z, 1.5, { rows: [[4, 3.4, 0, 0]], room: glass });
       round(61.9, 0.85, z - 1.3, 0.45, 0.7, 'ball', 'green', { pattern: 'leaves', rows: [[9, 1.5, 0, 0], [2, 0, 0, 2.6]], room: glass });
       round(62.6, 0.85, z - 1.4, 0.16, 0.9, 'lotus', z ? 'red' : 'turquoise', { rows: [[8, 1.5, 0, 0], [2, 0, 0, 2.8]], room: glass });
     }
@@ -75,7 +75,7 @@ export const RESERVE = {
     box([-68, -56, -0.6, 0.27, 45, 46], 'marble', { pattern: 'marble', floor: true });
     use('column', -67, 0.5, 47, 0.45, { rows: [[4, 3.33, 0, 0], [2, 0, 0, 9]] });
     taper([-68.6, -55.4, 5, 8, 45.4, 57.6], 5, 5, 'turquoise', { pattern: 'tiles' });
-    use('seated', -62, 0.5, 52, 1);
+    use('hippo', -62, 0.5, 52, 2.6);
     for (const [x, z, text] of /** @type {[number, number, string][]} */ ([[6, 43.6, 'Bridge'], [-20, 43.4, 'Papyrus'], [-44, 43.4, 'Lotus'], [30, 43.4, 'Willows'], [-40, -45.6, 'Animals: soon!'], [40, -45.6, 'Figs']])) {
       box([x - 1.1, x + 1.1, 1, 1.7, z - 0.05, z + 0.05], 'green', { pattern: 'sign', text, level: 1 });
       box([x - 0.9, x - 0.8, -0.4, 1, z - 0.04, z + 0.04], 'wood', { rows: [[2, 1.7, 0, 0]], level: 1 });
