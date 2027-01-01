@@ -288,7 +288,9 @@ function createLayout({ road, sidewalk, seed, trees, shrubs, grids, bends, sites
         // Lights stand on the edge between street and sidewalk, in turn on the left and on the right.
         if (i < count - 1 && (i % 2 === 0) === side > 0) {
           take(edge, side, along + planter.every / 2, 0.3);
-          lights.push(standBeside(edge, along + planter.every / 2, side * (half + 0.24)));
+          const light = standBeside(edge, along + planter.every / 2, side * (half + 0.24));
+          // None right in front of a landmark's entrance.
+          if (!places.some((place) => place.width > 40 && Math.abs(placeFrom(place, light.x, light.z).x) < 5)) lights.push(light);
         }
       }
     }

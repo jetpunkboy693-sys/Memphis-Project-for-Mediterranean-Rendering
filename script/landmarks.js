@@ -133,7 +133,7 @@ export function buildLandmark(place, { palette, groups, landmarks, sculptures })
     for (const item of items) {
       if (item.level < level) continue;
       spread(item, groups, HOME, (own, pose) => {
-        if (own.level < level || own.shape === ITEM.sculpture) return;
+        if (own.level < level || own.shape === ITEM.sculpture || (level && own.room >= 0)) return; // rooms are only furnished from nearby
         pile.part = own.room >= 0 ? own.room : PART.outside;
         const box = boxOf(own, pose);
         const color = palette[own.color];

@@ -142,6 +142,25 @@ export const GROUPS = {
     for (let i = 0; i < 9; i++) box([-2.85 + i * 0.66, -2.43 + i * 0.66, 8.15, 8.95, 0.88, 0.95], i % 2 ? 'gold' : 'red');
     use('wings', 0, 8.05, 0.95, 0.9);
   },
+  /** A painted papyrus in a frame, 2.4 m wide, for a wall behind it. */
+  papyrus({ box, round }) {
+    box([-1.2, 1.2, 1.1, 2.7, 0, 0.06], 'wood', { pattern: 'wood' });
+    box([-1.1, 1.1, 1.2, 2.6, 0.06, 0.08], 'linen', { pattern: 'reed' });
+    box([-1, 1, 1.34, 2.44, 0.07, 0.095], 'linen', { pattern: 'glyphs', extra: 10.36 });
+    round(0.75, 2.1, 0.06, 0.16, 0.3, 'ball', 'red');
+    box([-1, 1, 2.46, 2.54, 0.08, 0.1], 'blue', { rows: [[2, 0, -1.22, 0]] });
+  },
+  /** A light chariot, 2.6 m long along z. */
+  chariot({ box, round, oval }) {
+    oval([0.6, 0.7, 0.05, 1.15, -0.55, 0.55], 'ball', 'gold', { mirror: 'x', pattern: 'metal' });
+    round(0, 0.55, 0, 0.06, 0.1, 'pole', 'dark');
+    box([-0.7, 0.7, 0.56, 0.64, -0.04, 0.04], 'wood', { pattern: 'wood' });
+    box([-0.5, 0.5, 0.65, 0.72, -0.5, 0.35], 'wood', { pattern: 'wood', ...solid });
+    box([-0.5, 0.5, 0.72, 1.45, 0.3, 0.36], 'red', { pattern: 'rug', ...solid });
+    box([0.46, 0.52, 0.72, 1.3, -0.3, 0.3], 'gold', { mirror: 'x', pattern: 'metal' });
+    box([-0.04, 0.04, 0.6, 0.68, 0.35, 2.1], 'wood', { pattern: 'wood' });
+    box([-0.6, 0.6, 0.66, 0.74, 2, 2.1], 'gold', { pattern: 'metal' });
+  },
   /** 2 m high: the sign of life, flat against a wall. */
   ankh({ box, oval }) {
     oval([-0.42, 0.42, 1, 2, -0.06, 0.06], 'ball', 'gold', { pattern: 'metal', level: 1 });
@@ -152,9 +171,9 @@ export const GROUPS = {
   /** A fountain jet, 3 m high. */
   jet({ round }) {
     round(0, 0, 0, 0.16, 0.9, 'lotus', 'gold', { pattern: 'metal', level: 1 });
-    round(0, 0.8, 0, 0.16, 2.2, 'cone', 'white', { pattern: 'water', level: 1 });
-    round(0, 2.6, 0, 0.3, 0.4, 'ball', 'white', { pattern: 'water' });
-    round(0, 0.75, 0, 0.55, 0.25, 'bowl', 'white', { pattern: 'water' });
+    round(0, 0.8, 0, 0.13, 2.2, 'cone', 'white', { pattern: 'water', level: 1 });
+    round(0, 0.7, 0, 0.3, 1.1, 'cone', 'glass', { pattern: 'water' });
+    round(0, 0.3, 0, 0.55, 0.06, 'plate', 'white', { pattern: 'water' });
   },
   /** A planted bed edge: a low clipped hedge, 4 m long along x. */
   hedge({ box }) {

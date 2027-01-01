@@ -39,7 +39,7 @@ export const COURT = {
     for (const z of [11, 6.9]) use('column', -14.35, BASE - 0.05, z, 1.3, { rows: [[8, 4.1, 0, 0]] });
     box([-16.6, 16.6, 16.1, 17, 4, 12.6], 'marbleDark', { level: 2 });
     box([-16.4, 16.4, 17, 20.2, 4, 12.4], 'marble', { pattern: 'marble', level: 2 });
-    sign([-13.5, 13.5, 17.35, 19.1, 12.36, 12.56], 'Equal before Maat', 'marble', { ink: 'gold' });
+    sign([-13.5, 13.5, 17.2, 19.4, 12.36, 12.56], 'Equal before Maat', 'blue', { ink: 'gold' });
     box([-16.5, 16.5, 19.5, 20.1, 12.35, 12.52], 'blue', { level: 1 });
     box([-16.1, -15.5, 19.55, 20.05, 12.5, 12.58], 'gold', { rows: [[33, 1, 0, 0]], level: 1 });
     box([-17.4, 17.4, 20.2, 20.9, 3, 13.4], 'marbleDark', { level: 2 });
@@ -51,7 +51,7 @@ export const COURT = {
     for (const x of [-17, 17]) use('falcon', x, 20.9, 12.2, 1);
     use('falcon', 0, 27.3, 10.5, 1.3);
     // Painted ceiling behind the columns: blue with golden stars.
-    box([-16, 16, 16.02, 16.1, 4.1, 12.2], 'night', { level: 1 });
+    box([-16, 16, 16.02, 16.1, 4.1, 12.2], 'blue', { level: 1 });
     box([-15.2, -14.95, 15.97, 16.03, 5, 5.25], 'gold', { rows: [[16, 2, 0, 0], [5, 0.9, 0, 1.6]] });
 
     // --- The great block behind it, with the Great Hall and the courtroom ---
@@ -98,7 +98,7 @@ export const COURT = {
     use('column', -12.2, BASE, -5, 1.04, { ...inHall, mirror: 'x', rows: [[2, 0, 0, 6]] });
     use('column', -5.2, BASE, -5, 1.04, { ...inHall, mirror: 'x' });
     box([-14, 14, 12.2, 13.4, -7, -6.9], 'blue', { pattern: 'glyphs', extra: 11.2, ...inHall });
-    sign([-5, 5, 9.4, 10.6, -7, -6.9], 'Supreme Court', 'marble', { ink: 'gold', ...inHall });
+    sign([-5, 5, 9.4, 10.6, -7, -6.9], 'Supreme Court', 'blue', { ink: 'gold', ...inHall });
     use('wings', 0, 11, -6.85, 0.9, inHall);
     for (const side of [-1, 1]) {
       use('coffin', side * 8.7, BASE + 0.4, -5.4, 1.25, inHall);

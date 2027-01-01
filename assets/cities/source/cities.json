@@ -26,7 +26,12 @@
       ],
       "sites": [
         { "landmark": "National Mall" },
-        { "landmark": "Supreme Court of Aegypt", "x": 0, "z": -93 }
+        { "landmark": "Supreme Court of Aegypt", "x": 0, "z": -93 },
+        { "landmark": "Parliament of Aegypt", "x": -251, "z": 0, "turn": 90 },
+        { "landmark": "Palace of the Pharaoh", "x": 261, "z": 0, "turn": 270 },
+        { "landmark": "National Museum of Aegypt", "x": 0, "z": 93, "turn": 180 },
+        { "landmark": "National Bank of Aegypt", "x": -96, "z": -89 },
+        { "landmark": "National Library", "x": 96, "z": -89 }
       ]
     }
   ]
