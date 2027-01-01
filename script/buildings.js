@@ -73,7 +73,7 @@ export function buildHouse(lot, kind) {
   function raiseWalls(pile) {
     for (const wall of walls) {
       if (!wall.floor) pile.add(onFace(wall, wall.from, wall.to, 0, wall.low - 0.015, -wall.thick, 0), colors.wall, PATTERN.wall); // a little lower than the floor, which shows in the doorways
-      addWall(pile, wall, wall.thick, wall.low, wall.top, wall.side === 'inside' ? shade(colors.wall, 0.98) : colors.wall, PATTERN.wall);
+      addWall(pile, wall, wall.thick, wall.low, wall.top - 0.015, wall.side === 'inside' ? shade(colors.wall, 0.98) : colors.wall, PATTERN.wall);
     }
     for (const room of rooms) {
       const cell = [xs[room.column], xs[room.column + 1], 0, 0, zs[room.row], zs[room.row + 1]];
