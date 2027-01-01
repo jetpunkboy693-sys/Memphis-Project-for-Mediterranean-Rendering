@@ -1,8 +1,8 @@
 // Yards: everything that makes a house look lived in from outside: garden beds, benches and jars behind it, cloth over its door, worn plaster
 // on its walls, and cushions and washing on its terrace. Like the house itself, all of it follows from the seed.
 // Places are in the house's own metres: the front looks to +z. isFlat: seen from further away, so small things are left out or made simpler.
-import { onWall, PATTERN, shade } from './blocks.js';
-import { HOUSE, INTERIOR, YARD } from './config.js';
+import { createPile, onWall, PATTERN, shade } from './blocks.js';
+import { CITY, HOUSE, INTERIOR, YARD } from './config.js';
 import { addFlowers } from './rooms.js';
 import { createRandom, lerp } from './shorthands.js';
 
@@ -188,4 +188,52 @@ export function furnishTerrace(pile, { w, d, roof, edge, front }, seed) {
     pile.add(onWall(front, at, at + 1.2, edge - 0.75, edge + 0.02, 0.07, 0.1), cloth, PATTERN.cloth);
   }
   for (const side of [-1, 1]) if (random() < 0.75) addFlowers(pile, side * (w - 0.5), roof, lerp(near, far, random()), 1.3, random);
+}
+
+// ============================================================================
+// PUBLIC GARDEN
+// What an empty plot between houses becomes: paths that cross under a big tree, beds, benches and a well. Its trees and shrubs are real
+// plants, which the background worker sets; see listCityPlants.
+// ============================================================================
+
+/** @param {import('./cityLayout.js').Lot} lot @returns {import('./blocks.js').Block[][]} its blocks from nearby, and from further away */
+export function buildGarden({ x, z, seed }) {
+  const { half, path, treeAt } = CITY.garden;
+  return [false, true].map((isFlat) => {
+    const random = createRandom(seed ^ 0x24680);
+    const pile = createPile(x, z, 1);
+    const base = HOUSE.kerb + 0.015;
+    const rim = pick([INTERIOR.stone, CITY.planterColor, INTERIOR.clay], random);
+    // Four quarters of earth, with a low rim. The tiles between them are the paths.
+    for (const [sideX, sideZ] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      const [x0, x1] = [sideX * path * 0.5, sideX * half].sort((a, b) => a - b);
+      const [z0, z1] = [sideZ * path * 0.5, sideZ * half].sort((a, b) => a - b);
+      pile.add([x0, x1, 0, base + 0.14, z0, z1], rim);
+      pile.add([x0 + 0.16, x1 - 0.16, 0, base + 0.15, z0 + 0.16, z1 - 0.16], YARD.lawn);
+      if (isFlat) continue;
+      // Flowers along the paths.
+      const crop = CROPS[2];
+      for (let at = 2.2; at < half - 0.5; at += 0.55) {
+        if (random() < 0.8) crop(pile, sideX * at, base + 0.15, sideZ * (path * 0.5 + 0.45), random);
+        if (random() < 0.8) crop(pile, sideX * (path * 0.5 + 0.45), base + 0.15, sideZ * at, random);
+      }
+    }
+    // A seat around the big tree.
+    pile.add([-1.35, 1.35, 0, base + 0.42, -1.35, 1.35], rim, PATTERN.plain, true);
+    pile.add([-0.85, 0.85, 0, base + 0.43, -0.85, 0.85], YARD.soil);
+    if (isFlat) return pile.blocks;
+    // Benches at the ends of one path, and a well or jars in a corner that has no trees.
+    for (const side of [-1, 1]) {
+      pile.add([side * (half - 1.3) - 0.75, side * (half - 1.3) + 0.75, base + 0.4, base + 0.47, -path * 0.5 - 0.02, -path * 0.5 + 0.4], HOUSE.wood, PATTERN.wood, true);
+      for (const leg of [-0.6, 0.6]) pile.add([side * (half - 1.3) + leg - 0.05, side * (half - 1.3) + leg + 0.05, base, base + 0.4, -path * 0.5 + 0.02, -path * 0.5 + 0.34], shade(HOUSE.wood, 0.8), PATTERN.wood);
+    }
+    const [wellX, wellZ] = [treeAt * 0.62, -treeAt * 0.62];
+    pile.add([wellX - 0.6, wellX + 0.6, base, base + 0.75, wellZ - 0.6, wellZ + 0.6], INTERIOR.stone, PATTERN.bricks, true);
+    pile.add([wellX - 0.42, wellX + 0.42, base + 0.7, base + 0.76, wellZ - 0.42, wellZ + 0.42], shade(INTERIOR.water, 0.6));
+    for (const side of [-1, 1]) pile.add([wellX + side * 0.52 - 0.05, wellX + side * 0.52 + 0.05, base + 0.75, base + 1.9, wellZ - 0.05, wellZ + 0.05], HOUSE.wood, PATTERN.wood);
+    pile.add([wellX - 0.6, wellX + 0.6, base + 1.84, base + 1.94, wellZ - 0.06, wellZ + 0.06], HOUSE.wood, PATTERN.wood);
+    pile.add([wellX - 0.015, wellX + 0.015, base + 1.05, base + 1.84, wellZ - 0.015, wellZ + 0.015], HOUSE.dark);
+    pile.add([wellX - 0.13, wellX + 0.13, base + 0.84, base + 1.08, wellZ - 0.13, wellZ + 0.13], shade(HOUSE.wood, 1.2), PATTERN.wood);
+    return pile.blocks;
+  });
 }

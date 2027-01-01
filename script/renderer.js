@@ -80,7 +80,7 @@ export function createHeat(renderer) {
   const picture = new THREE.WebGLRenderTarget(SCREEN.width, SCREEN.height, {
     minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(SCREEN.width, SCREEN.height, THREE.UnsignedIntType),
   });
-  const uniforms = { picture: { value: picture.texture }, depths: { value: picture.depthTexture }, windTime, heat: { value: 0 }, pitch: { value: 0 } };
+  const uniforms = { picture: { value: picture.texture }, depths: { value: picture.depthTexture }, windTime, heat: { value: 0 }, pitch: { value: 0 }, near: { value: VIEW.near } };
   const screen = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
     uniforms,
     vertexShader: 'void main() {\n  gl_Position = vec4(position.xy, 0.0, 1.0);\n}',
@@ -89,9 +89,10 @@ uniform sampler2D depths;
 uniform float windTime;
 uniform float heat;
 uniform float pitch;
+uniform float near;
 const ivec2 LAST = ivec2(${SCREEN.width - 1}, ${SCREEN.height - 1});
 float distanceAt(ivec2 spot) {
-  return ${toGlsl(VIEW.near * VIEW.far)} / (${toGlsl(VIEW.far)} - texelFetch(depths, spot, 0).r * ${toGlsl(VIEW.far - VIEW.near)});
+  return near * ${toGlsl(VIEW.far)} / (${toGlsl(VIEW.far)} - texelFetch(depths, spot, 0).r * (${toGlsl(VIEW.far)} - near));
 }
 void main() {
   ivec2 spot = ivec2(gl_FragCoord.xy);
@@ -119,6 +120,7 @@ void main() {
     render(scene, camera, heat) {
       uniforms.heat.value = heat * HEAT.strongest;
       uniforms.pitch.value = camera.rotation.x;
+      uniforms.near.value = camera.near;
       renderer.info.reset();
       renderer.setRenderTarget(picture);
       renderer.render(scene, camera);

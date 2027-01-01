@@ -1,6 +1,6 @@
 // Rooms: what stands in a house. First come the things that every family needs (INTERIOR.required): somewhere to eat, a kitchen, mattresses and flowers.
 // Each looks for a free place, in the rooms that suit it best. Cabinets then fill some of the spots that are left along the walls.
-import { addWall, onWall, PATTERN, shade } from './blocks.js';
+import { addWall, onWall, PART, PATTERN, shade } from './blocks.js';
 import { HOUSE, INTERIOR } from './config.js';
 import { lerp } from './shorthands.js';
 
@@ -341,8 +341,10 @@ export function furnishHouse(pile, rooms, random) {
     const count = low + Math.floor(random() * (high - low + 1));
     for (let i = 0; i < count; i++) {
       const own = likes === 'any' ? order.map((_, n) => order[(n + i) % order.length]) : order; // flowers spread over the house
+      const first = pile.blocks.length;
       const place = REQUIRED[name](pile, own, random);
       if (!place) continue;
+      for (const block of pile.blocks.slice(first)) block.part = roomNumber(place.room);
       things.push({ name, floor: place.room.floor, area: place.area });
       for (const room of order) if (room.floor === place.room.floor && room.isBack === place.room.isBack) {
         room.own.taken.push(place.area); // for everything that comes after it
@@ -350,6 +352,7 @@ export function furnishHouse(pile, rooms, random) {
     }
   }
   for (const room of rooms) {
+    pile.part = roomNumber(room);
     const [left] = keepFree([room], {});
     addCabinets(pile, left, random);
     if (random() < INTERIOR.hangings) hangCloth(pile, left, random);
@@ -357,8 +360,12 @@ export function furnishHouse(pile, rooms, random) {
     pile.add([x - 0.02, x + 0.02, y + 0.12, room.top, z - 0.02, z + 0.02], HOUSE.dark);
     pile.add([x - 0.13, x + 0.13, y - 0.12, y + 0.12, z - 0.13, z + 0.13], INTERIOR.lamp, PATTERN.glow);
   }
+  pile.part = PART.shell;
   return things;
 }
+
+/** Rooms are counted from downstairs, the front one first. @param {Pick<Room, 'floor' | 'isBack'>} room */
+export const roomNumber = ({ floor, isBack }) => floor * 2 + Number(isBack);
 
 /** Where a room's lamp hangs. @param {Room} room */
 export const lampOf = ({ area, top }) => ({ x: (area.x0 + area.x1) / 2, y: top - 0.62, z: (area.z0 + area.z1) / 2 });

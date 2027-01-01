@@ -1,8 +1,9 @@
 // Buildings: works out houses from a few attributes. Nothing about a house is stored except the number of its plot.
 // blocks.js has the cubes that everything is made of, and rooms.js what stands inside.
-import { addWall, createPile, onWall, PATTERN, shade } from './blocks.js';
+import { addWall, createPile, onWall, PART, PATTERN, shade } from './blocks.js';
 import { BUILDINGS, HOUSE, INTERIOR, YARD } from './config.js';
 import { PLOT } from './cityDecompresser.js';
+import { OUTSIDE } from './culling.js';
 import { divideFloor, furnishHouse, lampOf } from './rooms.js';
 import { createRandom, lerp } from './shorthands.js';
 import { addYard, dressWalls, furnishTerrace } from './yards.js';
@@ -14,10 +15,11 @@ import { addYard, dressWalls, furnishTerrace } from './yards.js';
 /** @typedef {import('./blocks.js').Rect} Rect */
 /** Something to stand on: a floor, the stairs, or the roof. y: its height, on stairs at their west end. slope: metres they climb per metre east. hole: where the stairs come up.
  * @typedef {{ x0: number, x1: number, z0: number, z1: number, y: number, slope?: number, hole?: { x0: number, x1: number, z0: number, z1: number } }} Surface */
-/** A lamp, and the room it lights. floor: height of that room's floor. @typedef {{ x: number, y: number, z: number, floor: number, room: Rect }} Lamp */
+/** A lamp, and the room it lights. floor: height of that room's floor. casters: what throws a shadow in its light, 6 numbers each: lowest x, y, z and highest x, y, z.
+ * @typedef {{ x: number, y: number, z: number, floor: number, room: Rect, casters: Float32Array }} Lamp */
 /** levels: its blocks for each distance: with rooms, without them, and as a plain shape. body: the whole house as one box. things: what the rooms have, and entrance: the place behind the front door; see rooms.js.
  * All of it in the city's own metres, y from its streets up; only things and entrance are in the house's own.
- * @typedef {{ levels: Block[][], surfaces: Surface[], lamps: Lamp[], things: import('./rooms.js').Thing[], entrance: Rect, floors: number[][], wall: number[], body: Rect & { y1: number } }} House */
+ * @typedef {{ levels: Block[][], surfaces: Surface[], portals: import('./culling.js').Portal[], lamps: Lamp[], things: import('./rooms.js').Thing[], entrance: Rect, floors: number[][], wall: number[], body: Rect & { y1: number } }} House */
 
 // ============================================================================
 // WINDOWS AND DOORS
@@ -166,7 +168,9 @@ export function buildHouse({ x, z, width, depth, plot, faces, seed }) {
     // The roof is an open terrace. Its floor has the colour of the cloth that hangs over its edge.
     const terrace = [-w, w, roof - 0.05, roof, back, d];
     const inner = [back + thick, d - thick];
+    pile.part = PART.outside;
     pile.add([-width / 2, width / 2, 0, HOUSE.kerb + 0.015, plotEdge, back], YARD.earth);
+    pile.part = PART.shell;
     if (level === 2) {
       pile.add([-w, w, 0, roof - 0.05, back, d], wallColor);
       pile.add(terrace, bandColor);
@@ -191,7 +195,7 @@ export function buildHouse({ x, z, width, depth, plot, faces, seed }) {
     }
     if (level === 1) {
       pile.add(terrace, bandColor, PATTERN.tiles);
-      pile.add([hole.x0, hole.x1, roof, roof + 0.01, hole.z0, hole.z1], HOUSE.dark); // from far away, the stairwell is just dark
+      pile.add([hole.x0, hole.x1, roof, roof + 0.01, hole.z0, hole.z1], shade(bandColor, 0.55)); // from far away, the stairwell is just a shade darker
     } else for (const part of cutHole(terrace, hole)) pile.add(part, bandColor, PATTERN.tiles);
     for (const wall of Object.values(walls)) {
       const [from, to] = wall.along === 'x' ? [-w - 0.06, w + 0.06] : [back, d];
@@ -202,6 +206,7 @@ export function buildHouse({ x, z, width, depth, plot, faces, seed }) {
     }
     for (const { base, walls: sides } of storeys) for (const wall of Object.values(sides)) fillOpenings(pile, wall, base, colors, level === 1, chance);
     if (kind.plinth) for (const side of [-1, 1]) pile.add([side * w - 0.09, side * w + 0.09, 0, edge, d - 0.07, d + 0.09], trim);
+    pile.part = PART.outside;
     dressWalls(pile, {
       walls, ground, floorLines: storeys.slice(1).map(({ base }) => base), beamLine: kind.stripe ? null : roof - kind.bandHeight - 0.1, lowest: HOUSE.kerb + (kind.plinth ? 0.32 : 0.05), color: wallColor, trim,
     }, seed, level === 1);
@@ -220,9 +225,36 @@ export function buildHouse({ x, z, width, depth, plot, faces, seed }) {
   const lamps = rooms.map((room) => {
     const lamp = lampOf(room);
     const { x0, z0 } = pile.span(lamp.x, lamp.x, lamp.z, lamp.z);
-    return { x: x0, y: lamp.y, z: z0, floor: room.base, room: pile.span(room.area.x0, room.area.x1, room.area.z0, room.area.z1) };
+    const area = pile.span(room.area.x0, room.area.x1, room.area.z0, room.area.z1);
+    return { x: x0, y: lamp.y, z: z0, floor: room.base, room: area, casters: findCasters(levels[0], area, room.base, lamp.y) };
   });
-  return { levels, surfaces, lamps, things, entrance: /** @type {Rect} */ (rooms[0].entrance), floors: floors.map(({ color }) => color), wall: wallColor, body: { ...outline, y1: roof - 0.06 } };
+
+  // --- Openings that somebody can look through ---
+  /** @type {import('./culling.js').Portal[]} */
+  const portals = storeys.flatMap(({ base, top, walls: sides, passageAt }, number) => {
+    const [inFrontRoom, inBackRoom] = [number * 2, number * 2 + 1];
+    const holes = Object.entries(sides).flatMap(([name, wall]) => wall.openings.map(({ from, to, low, high, kind: sort }) => {
+      const [x0, x1, y0, y1, z0, z1] = onWall(wall, from, to, base + low, base + high, -thick, 0);
+      const room = name === 'front' ? inFrontRoom : name === 'back' ? inBackRoom : (z0 + z1) / 2 > split ? inFrontRoom : inBackRoom;
+      return { ...pile.span(x0, x1, z0, z1), y0, y1, a: room, b: OUTSIDE, isDoor: sort === 'door' };
+    }));
+    return [
+      ...holes,
+      { ...pile.span(passageAt - 0.6, passageAt + 0.6, split - thick / 2, split + thick / 2), y0: base, y1: base + 2.2, a: inFrontRoom, b: inBackRoom, isDoor: false },
+      { ...open, y0: top, y1: top + HOUSE.roof, a: inBackRoom, b: number < storeys.length - 1 ? inBackRoom + 2 : OUTSIDE, isDoor: false },
+    ];
+  });
+  return { levels, surfaces, portals, lamps, things, entrance: /** @type {Rect} */ (rooms[0].entrance), floors: floors.map(({ color }) => color), wall: wallColor, body: { ...outline, y1: roof - 0.06 } };
+}
+
+/** The biggest things in a room that throw a shadow: furniture and stairs, but not walls or carpets. @param {Block[]} blocks @param {Rect} area @param {number} base @param {number} lamp height of the lamp */
+function findCasters(blocks, area, base, lamp) {
+  const size = (/** @type {Block} */ { x0, x1, y0, y1, z0, z1 }) => (x1 - x0) * (z1 - z0) + (y1 - y0) * Math.max(x1 - x0, z1 - z0);
+  return Float32Array.from(blocks
+    .filter(({ x0, x1, y0, y1, z0, z1, pattern, part }) => part !== PART.outside && pattern !== PATTERN.glow && y1 > base + 0.06 && y0 < lamp - 0.3 && y0 > base - 0.2 &&
+      x0 > area.x0 - 0.05 && x1 < area.x1 + 0.05 && z0 > area.z0 - 0.05 && z1 < area.z1 + 0.05)
+    .sort((a, b) => size(b) - size(a)).slice(0, INTERIOR.shadow.most)
+    .flatMap(({ x0, x1, y0, y1, z0, z1 }) => [x0, y0, z0, x1, Math.min(y1, lamp - 0.2), z1]));
 }
 
 // ============================================================================

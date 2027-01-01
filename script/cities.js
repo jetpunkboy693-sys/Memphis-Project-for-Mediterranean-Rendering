@@ -2,14 +2,16 @@
 // Everything in a city is a block: the shared cube, stretched. So a whole city is one mesh with a list of blocks, chosen again as the camera moves.
 import * as THREE from 'three';
 import { BUILDINGS, CITY, HOUSE, INTERIOR, VIEW } from './config.js';
-import { PATTERN } from './blocks.js';
+import { PART, PATTERN } from './blocks.js';
 import { buildHouse } from './buildings.js';
 import { openCities } from './cityDecompresser.js';
+import { CULLING, findHidden, isInView, lookAround, OUTSIDE } from './culling.js';
 import { layOutCity, toCity } from './cityLayout.js';
-import { casterUniforms, LAMP_CODE, setShadowBlocks } from './light.js';
+import { casterUniforms, LAMP_CODE, ROOM_SHADOW_CODE, setShadowBlocks } from './light.js';
 import { ADD_SHADOW, BLOTS_FRAGMENT, makeSolid, SHADOW_FRAGMENT, toGlsl } from './renderer.js';
 import { CUBE, CUBE_CODE } from './shapes.js';
 import { clamp, distToSquare, toLinear } from './shorthands.js';
+import { buildGarden } from './yards.js';
 
 /** @typedef {import('./blocks.js').Block} Block */
 /** @typedef {import('./cityLayout.js').Rect} Rect */
@@ -71,6 +73,7 @@ vPattern = vec2(place.w, build.w);`,
     common: `${BLOTS_FRAGMENT}
 ${SHADOW_FRAGMENT}
 ${LAMP_CODE}
+${ROOM_SHADOW_CODE}
 varying vec3 vInside;
 flat varying vec3 vHalf;
 flat varying vec3 vTint;
@@ -165,7 +168,16 @@ gl_FragColor.a = mix(0.3 + 0.18 * streak, 0.9, lit);` : `int kind = int(vPattern
 ${ADD_SHADOW}
 if (kind == ${PATTERN.glow}) gl_FragColor.rgb = mix(gl_FragColor.rgb, vTint * 1.1, lampPower);
 else if (kind == ${PATTERN.window}) gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(${toLinear(INTERIOR.lamp).map(toGlsl)}) * (0.75 + 0.25 * vInside.y / vHalf.y), 0.85 * lampPower);
-else gl_FragColor.rgb += diffuseColor.rgb * lampLight(vAway + cameraPosition, inverseTransformDirection(normal, viewMatrix));`,
+else {
+  vec3 place = toTown(vAway + cameraPosition);
+  int lamp = findLamp(place);
+  if (lamp >= 0) {
+    vec3 side = turnToTown(inverseTransformDirection(normal, viewMatrix));
+    bool isDark = isShaded(lamp, place, side);
+    gl_FragColor.rgb *= isDark ? ${toGlsl(INTERIOR.shadow.day)} : 1.0;
+    gl_FragColor.rgb += diffuseColor.rgb * lampLight(lamp, place, side) * (isDark ? ${toGlsl(INTERIOR.shadow.night)} : 1.0);
+  }
+}`,
   },
 });
 
@@ -179,8 +191,8 @@ const NUMBERS = 11; // for each block: middle, pattern, half its size, extra, co
 const toNumbers = (blocks) => Float32Array.from(blocks.flatMap(({ x0, x1, y0, y1, z0, z1, color, pattern, extra = 0 }) =>
   [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, pattern, (x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2, extra, ...toLinear(color)]));
 
-/** Streets, sidewalks, yards and planters: always drawn. @param {import('./cityLayout.js').Layout} layout */
-function paveCity({ blocks, roads, planters }) {
+/** Streets and sidewalks. @param {import('./cityLayout.js').Layout} layout */
+function paveCity({ blocks, roads }) {
   const { kerb, sink, kerbWide } = CITY;
   /** @type {Omit<Block, 'solid'>[]} */
   const paving = roads.map(({ along, ...road }) => ({ ...road, y0: -sink - 1, y1: 0, color: CITY.asphalt, pattern: PATTERN.asphalt, extra: along }));
@@ -189,13 +201,17 @@ function paveCity({ blocks, roads, planters }) {
     paving.push({ x0, x1, z0, z1, y0: -1, y1: kerb - 0.02, color: CITY.kerbColor, pattern: PATTERN.plain });
     paving.push({ x0: x0 + kerbWide, x1: x1 - kerbWide, z0: z0 + kerbWide, z1: z1 - kerbWide, y0: 0, y1: kerb, color: CITY.sandstone, pattern: PATTERN.tiles });
   }
-  const { long, wide, high, rim } = CITY.planter;
-  for (const { x, z, isLong } of planters) {
-    const [halfX, halfZ] = isLong ? [long / 2, wide / 2] : [wide / 2, long / 2];
-    paving.push({ x0: x - halfX, x1: x + halfX, z0: z - halfZ, z1: z + halfZ, y0: 0, y1: kerb + high, color: CITY.planterColor, pattern: PATTERN.plain });
-    paving.push({ x0: x - halfX + rim, x1: x + halfX - rim, z0: z - halfZ + rim, z1: z + halfZ - rim, y0: 0, y1: kerb + high + 0.02, color: CITY.soil, pattern: PATTERN.plain });
-  }
   return toNumbers(paving);
+}
+
+/** One planter: its rim and its soil. @param {import('./cityLayout.js').Planter} planter @returns {Omit<Block, 'solid'>[]} */
+function buildPlanter({ x, z, isLong }) {
+  const { long, wide, high, rim } = CITY.planter;
+  const [halfX, halfZ] = isLong ? [long / 2, wide / 2] : [wide / 2, long / 2];
+  return [
+    { x0: x - halfX, x1: x + halfX, z0: z - halfZ, z1: z + halfZ, y0: 0, y1: CITY.kerb + high, color: CITY.planterColor, pattern: PATTERN.plain },
+    { x0: x - halfX + rim, x1: x + halfX - rim, z0: z - halfZ + rim, z1: z + halfZ - rim, y0: 0, y1: CITY.kerb + high + 0.02, color: CITY.soil, pattern: PATTERN.plain },
+  ];
 }
 
 /** A mesh with a list of blocks. @param {THREE.Material} material */
@@ -236,44 +252,136 @@ function createField(material) {
   };
 }
 
+const isIn = (/** @type {Rect} */ { x0, x1, z0, z1 }, /** @type {number} */ x, /** @type {number} */ z, room = 0) => x > x0 - room && x < x1 + room && z > z0 - room && z < z1 + room;
+const isGlass = (/** @type {Block} */ { pattern }) => pattern === PATTERN.glass;
+const HIGHEST = 2.4; // metres that washing and flowers reach above a terrace, at most
+
 /** @param {import('./cityDecompresser.js').City} city @param {THREE.Material} material @param {THREE.Material} glassMaterial */
 function createCity(city, material, glassMaterial) {
   const layout = layOutCity(city);
   const paving = paveCity(layout);
-  const isGlass = (/** @type {Block} */ { pattern }) => pattern === PATTERN.glass;
-  // A house is worked out the first time somebody gets near it. numbers, panes: its blocks and its glass at each level.
-  /** @type {(ReturnType<typeof buildHouse> & { numbers: Float32Array[], panes: Float32Array[], solids: Block[], door: Block } | null)[]} */
+  // A house is worked out the first time somebody gets near it. shells: walls and glass at each level. yards: what stands outside at each level.
+  // rooms: what stands in each room.
+  /** @type {(ReturnType<typeof buildHouse> & { shells: Float32Array[], panes: Float32Array, yards: Float32Array[], rooms: Float32Array[], solids: Block[], door: Block, whole: import('./culling.js').Box } | null)[]} */
   const houses = layout.lots.map(() => null);
   const getHouse = (/** @type {number} */ number) => {
     let house = houses[number];
     if (!house) {
-      const built = buildHouse(layout.lots[number]);
+      const lot = layout.lots[number];
+      const built = buildHouse(lot);
+      const [full] = built.levels;
       houses[number] = house = {
         ...built,
-        numbers: built.levels.map((blocks) => toNumbers(blocks.filter((block) => !isGlass(block)))),
-        panes: built.levels.map((blocks) => toNumbers(blocks.filter(isGlass))),
-        solids: built.levels[0].filter(({ solid }) => solid),
-        door: /** @type {Block} */ (built.levels[0].find(({ pattern }) => pattern === PATTERN.door)),
+        shells: built.levels.map((blocks) => toNumbers(blocks.filter((block) => (block.part ?? PART.shell) === PART.shell && !isGlass(block)))),
+        panes: toNumbers(full.filter(isGlass)),
+        yards: built.levels.map((blocks) => toNumbers(blocks.filter(({ part }) => part === PART.outside))),
+        rooms: built.lamps.map((_, room) => toNumbers(full.filter(({ part }) => part === room))),
+        solids: full.filter(({ solid }) => solid),
+        door: /** @type {Block} */ (full.find(({ pattern }) => pattern === PATTERN.door)),
+        whole: { x0: lot.x - lot.width / 2 - 0.2, x1: lot.x + lot.width / 2 + 0.2, y0: 0, y1: built.body.y1 + HIGHEST, z0: lot.z - lot.depth / 2 - 0.2, z1: lot.z + lot.depth / 2 + 0.2 },
       };
     }
     return house;
   };
+  const gardens = layout.gardens.map((lot) => {
+    const levels = buildGarden(lot);
+    return { lot, levels: levels.map(toNumbers), solids: levels[0].filter(({ solid }) => solid), whole: { x0: lot.x - 7, x1: lot.x + 7, y0: 0, y1: HIGHEST, z0: lot.z - 7, z1: lot.z + 7 } };
+  });
+  // Planters are kept by block of houses.
+  const planters = layout.blocks.map((block) => ({
+    numbers: toNumbers(layout.planters.filter(({ x, z }) => isIn(block, x, z)).flatMap(buildPlanter)), whole: { ...block, y0: 0, y1: CITY.kerb + CITY.planter.high + 0.1 },
+  }));
 
   const [blocks, glass] = [createField(material), createField(glassMaterial)];
   const { mesh } = blocks;
   mesh.rotation.y = city.turn;
   mesh.add(glass.mesh);
 
+  /** Houses that lie behind others, and where the eye was when that was worked out. @type {boolean[]} */
+  let hidden = [];
+  const hiddenFrom = new THREE.Vector3(Infinity, 0, 0);
+  let shownKey = '';
+  const [frustum, matrix, eye] = [new THREE.Frustum(), new THREE.Matrix4(), new THREE.Vector3()];
+
+  /** The room that a spot lies in. @param {{ x: number, y: number, z: number }} spot */
+  const findRoom = (spot, /** @type {NonNullable<typeof houses[0]>} */ { lamps }) =>
+    lamps.findIndex(({ room, floor, y }) => spot.x > room.x0 && spot.x < room.x1 && spot.z > room.z0 && spot.z < room.z1 && spot.y > floor - 0.05 && spot.y < y + 0.62);
+
   return {
-    city, layout, mesh, getHouse,
-    /** Chooses how each house is drawn. @param {{ x: number, y: number, z: number }} eye in the city's own metres */
-    choose(eye) {
-      const chosen = layout.lots.map((lot, number) => {
-        const distance = Math.hypot(distToSquare(eye.x, eye.z, lot.x, lot.z, Math.max(lot.width, lot.depth) / 2), Math.max(0, eye.y - 6));
-        return { house: getHouse(number), level: distance < CITY.roomsUntil ? 0 : distance < CITY.detailUntil ? 1 : 2 };
+    city, layout, mesh, getHouse, gardens,
+
+    /** Chooses what is drawn: only what the camera can see. Runs every frame, but hands the graphics card a new list only when something changed.
+     * @param {THREE.PerspectiveCamera} camera @param {(door: Block) => boolean} isShut @returns {boolean} can anything outside be seen? */
+    choose(camera, isShut) {
+      mesh.updateMatrixWorld();
+      frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(mesh.matrixWorld));
+      mesh.worldToLocal(eye.copy(camera.position));
+      const picture = frustum.planes.map(({ normal: { x, y, z }, constant }) => [x, y, z, constant]);
+
+      // --- Is the camera in a house? Then it sees the rest of the world only through what is open ---
+      const home = layout.lots.findIndex((lot, number) => Math.abs(eye.x - lot.x) < lot.width / 2 && Math.abs(eye.z - lot.z) < lot.depth / 2 && isIn(getHouse(number).body, eye.x, eye.z) && eye.y > 0 && eye.y < getHouse(number).body.y1);
+      let views = [picture];
+      /** Rooms of the house the camera is in; null = all of them. @type {Set<number> | null} */
+      let ownRooms = null;
+      if (home >= 0) {
+        const house = getHouse(home);
+        const room = findRoom(eye, house);
+        if (room >= 0 && CULLING.isOn) { // not in a doorway or on the stairs between two floors, where everything may show
+          const { rooms, outside } = lookAround(house.portals, room, eye, picture, isShut(house.door));
+          [views, ownRooms] = [outside, rooms];
+        }
+      } else if (hiddenFrom.distanceTo(eye) > 0.25) {
+        hiddenFrom.copy(eye);
+        const all = layout.lots.map((_, number) => getHouse(number));
+        hidden = findHidden(eye, [...all.map(({ whole }) => whole), ...gardens.map(({ whole }) => whole)], all.map(({ body }) => ({ ...body, y0: -1 })));
+      }
+      const isSeen = (/** @type {import('./culling.js').Box} */ box) => !CULLING.isOn || views.some((view) => isInView(view, box));
+
+      // --- What to draw ---
+      /** @type {Float32Array[]} */
+      const lists = [];
+      /** @type {Float32Array[]} */
+      const panes = [];
+      let key = CULLING.isOn ? '' : 'all';
+      const show = (/** @type {Float32Array} */ numbers, /** @type {string} */ name) => {
+        lists.push(numbers);
+        key += name;
+      };
+      if (views.length) show(paving, 'p');
+      planters.forEach(({ numbers, whole }, number) => {
+        if (isSeen(whole)) show(numbers, `b${number}`);
       });
-      blocks.fill([paving, ...chosen.map(({ house, level }) => house.numbers[level])]);
-      glass.fill(chosen.map(({ house, level }) => house.panes[level]));
+      const distanceTo = (/** @type {import('./cityLayout.js').Lot} */ lot) => Math.hypot(distToSquare(eye.x, eye.z, lot.x, lot.z, Math.max(lot.width, lot.depth) / 2), Math.max(0, eye.y - 6));
+      layout.lots.forEach((lot, number) => {
+        const isHome = number === home;
+        const house = getHouse(number);
+        if (!isHome && ((home < 0 && CULLING.isOn && hidden[number]) || !isSeen(house.whole))) return;
+        const distance = distanceTo(lot);
+        const level = distance < CITY.roomsUntil ? 0 : distance < CITY.detailUntil ? 1 : 2;
+        show(house.shells[level], `h${number}.${level}`);
+        if (!isHome || views.length) show(house.yards[level], 'y');
+        if (level) return;
+        panes.push(house.panes);
+        if (isHome) {
+          house.rooms.forEach((numbers, room) => {
+            if (!ownRooms || ownRooms.has(room)) show(numbers, `r${room}`);
+          });
+        } else if (distance < CITY.insideUntil) {
+          const rooms = new Set(views.flatMap((view) => [...lookAround(house.portals, OUTSIDE, eye, view, isShut(house.door)).rooms]));
+          for (const room of CULLING.isOn ? rooms : house.rooms.keys()) show(house.rooms[room], `r${room}`);
+        }
+      });
+      gardens.forEach(({ lot, levels, whole }, number) => {
+        if ((home < 0 && CULLING.isOn && hidden[layout.lots.length + number]) || !isSeen(whole)) return;
+        const level = distanceTo(lot) < CITY.roomsUntil * 2 ? 0 : 1;
+        show(levels[level], `g${number}.${level}`);
+      });
+      if (key !== shownKey) {
+        shownKey = key;
+        blocks.fill(lists);
+        glass.fill(panes);
+      }
+      return views.length > 0;
     },
     free() {
       mesh.geometry.dispose();
@@ -288,7 +396,6 @@ function createCity(city, material, glassMaterial) {
 
 const STEP = 4; // metres the camera moves before houses are chosen again
 const STEP_UP = 0.6; // metres; a floor this much above the feet can still be stepped on
-const isIn = (/** @type {Rect} */ { x0, x1, z0, z1 }, /** @type {number} */ x, /** @type {number} */ z, room = 0) => x > x0 - room && x < x1 + room && z > z0 - room && z < z1 + room;
 
 /** @param {THREE.Scene} scene @param {ReturnType<typeof import('./worldOrigin.js').createWorldOrigin>} origin @param {Uint8Array} file */
 export function createCities(scene, origin, file) {
@@ -359,29 +466,38 @@ export function createCities(scene, origin, file) {
     shown,
     kinds: BUILDINGS,
 
-    /** @param {THREE.Vector3} eye the camera, local @param {THREE.Vector3} [player] @param {number} [seconds] since the last frame */
-    update(eye, player = eye, seconds = 0) {
+    /** @param {THREE.PerspectiveCamera} camera in its place for this frame @param {THREE.Vector3} [player] @param {number} [seconds] since the last frame
+     * @returns {boolean} can anything outside be seen? Not from a room without a window in view */
+    update(camera, player = camera.position, seconds = 0) {
+      const { position } = camera;
       moveDoors(player, seconds);
-      if (last.distanceTo(eye) < STEP) return;
-      last.copy(eye);
-      const world = origin.toWorld(eye);
-      const near = new Set(source.findCities(world.x, world.z, VIEW.far));
-      for (const [city, { mesh, free }] of shown) {
-        if (near.has(city)) continue;
-        scene.remove(mesh);
-        free();
-        shown.delete(city);
-      }
-      for (const city of near) {
-        let found = shown.get(city);
-        if (!found) {
-          shown.set(city, (found = createCity(city, material, glassMaterial)));
+      if (last.distanceTo(position) >= STEP) {
+        last.copy(position);
+        const world = origin.toWorld(position);
+        const near = new Set(source.findCities(world.x, world.z, VIEW.far));
+        for (const [city, { mesh, free }] of shown) {
+          if (near.has(city)) continue;
+          scene.remove(mesh);
+          free();
+          shown.delete(city);
+        }
+        for (const city of near) {
+          if (shown.has(city)) continue;
+          const found = createCity(city, material, glassMaterial);
+          shown.set(city, found);
           place(found);
           scene.add(found.mesh);
         }
-        found.choose({ ...toCity(city, world.x, world.z), y: eye.y - city.y });
+        castShadows(position);
       }
-      castShadows(eye);
+      const isShut = (/** @type {Block} */ door) => !moving.has(door);
+      return [...shown.values()].map((found) => found.choose(camera, isShut)).every(Boolean);
+    },
+
+    /** Is a house so close that the camera must see what is right in front of it? @param {{ x: number, y: number, z: number }} place local position */
+    isNearWall({ x, y, z }) {
+      const here = findCity(x, z);
+      return here !== null && findHouses(here.found, here.spot, CITY.nearWall).some(({ body }) => isIn(body, here.spot.x, here.spot.z, CITY.nearWall) && y < here.found.city.y + body.y1 + HIGHEST);
     },
 
     /** The floor under somebody's feet: a street, a room or a roof. null outside every city. @param {number} x @param {number} z local position
@@ -449,9 +565,10 @@ export function createCities(scene, origin, file) {
         const [halfX, halfZ] = isLong ? [long / 2, wide / 2] : [wide / 2, long / 2];
         return [{ x0: atX - halfX, x1: atX + halfX, z0: atZ - halfZ, z1: atZ + halfZ, y0: 0, y1: CITY.kerb + high }];
       });
+      const stones = found.gardens.flatMap(({ solids }) => solids.filter((solid) => isIn(solid, spot.x, spot.z, 3)));
       const walls = findHouses({ city, mesh, ...found }, spot, 3).flatMap(({ solids, door }) =>
         [...solids, ...((moving.get(door)?.share ?? 0) < 0.6 ? [door] : [])].filter((solid) => isIn(solid, spot.x, spot.z, 3)));
-      return [...rims, ...walls].map((box) => ({ frame, box: { x0: box.x0, x1: box.x1, z0: box.z0, z1: box.z1 }, bottom: city.y + box.y0, top: city.y + box.y1 }));
+      return [...rims, ...stones, ...walls].map((box) => ({ frame, box: { x0: box.x0, x1: box.x1, z0: box.z0, z1: box.z1 }, bottom: city.y + box.y0, top: city.y + box.y1 }));
     },
 
     /** Is a spot inside a wall, a floor or a piece of furniture? For the camera. @param {{ x: number, y: number, z: number }} place local position @param {number} room metres to stay away */

@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import GUI from 'lil-gui';
 import { ACCENTS, CLOTH_COLORS, HAIR_COLORS, HEIGHTS, listStyles, randomLook, SKINS } from './characterMaker.js';
 import { CHUNK, DETAIL_LEVELS, PLACES, PLAYER_LOOK } from './config.js';
+import { CULLING } from './culling.js';
 import { loadTerrain } from './proceduralGenerator.js';
 
 const DETAIL_TINTS = [0x66ff66, 0xffdd55, 0xff6666, 0x6688ff];
@@ -59,6 +60,7 @@ export async function createDebugPanel({ scene, renderer, atmosphere, chunkManag
     overlay.visible = on;
     drawOverlay();
   });
+  gui.add(CULLING, 'isOn').name('culling');
   gui.add(switches, 'wireframe').onChange(chunkManager.setWireframe);
   gui.add(switches, 'detailColors').name('colour by detail').onChange((/** @type {boolean} */ on) =>
     chunkManager.materials.forEach((/** @type {THREE.MeshLambertMaterial[]} */ pair, /** @type {number} */ level) =>
