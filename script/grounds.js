@@ -4,6 +4,7 @@ import { createPile, PART, pick, PATTERN, shade } from './blocks.js';
 import { CITY, HOUSE, INTERIOR } from './config.js';
 import { addFlowers } from './furniture.js';
 import { createRandom, lerp } from './shorthands.js';
+import { logoOf } from './logos.js';
 import { signOf } from './signs.js';
 
 /** @typedef {import('./cityLayout.js').Ground} Ground */
@@ -207,11 +208,67 @@ function buildPool(pile, ground, detail, random) {
 }
 
 // ============================================================================
+// GAS STATION
+// It belongs to the 11-7 beside it. The pumps sell gas from Aegyptopetrol.
+// ============================================================================
+
+/** @param {Pile} pile @param {Ground} ground @param {number} detail @param {() => number} random */
+function buildStation(pile, { width, depth }, detail, random) {
+  const [half, red, green, orange, white] = [width / 2, [208, 52, 46], [44, 138, 88], [232, 128, 44], [244, 242, 234]];
+  pile.add([-half, half, 0, kerb + 0.01, -depth / 2, depth / 2], [118, 114, 112], PATTERN.tiles);
+  pile.add([-half, half, 0, kerb + 0.14, -depth / 2, -depth / 2 + 0.3], CITY.kerbColor);
+  for (const side of [-1, 1]) pile.add([side * 5.6 - 1.2, side * 5.6 + 1.2, 0, kerb + 0.016, 2, depth / 2], [226, 220, 202], PATTERN.net, { extra: 0.9 });
+  // The roof over the pumps, with lights under it and stripes around it.
+  const [x0, x1, z0, z1, high] = [-7.4, 7.4, -4.6, 4.4, kerb + 4.7];
+  pile.add([x0, x1, high, high + 0.75, z0, z1], white);
+  [orange, green, red].forEach((color, i) => pile.add([x0 - 0.02, x1 + 0.02, high + 0.1 + i * 0.19, high + 0.24 + i * 0.19, z0 - 0.02, z1 + 0.02], color));
+  pile.add([x0 - 0.08, x0 + 1.9, high - 0.35, high + 1.1, z1 + 0.02, z1 + 0.12], white, PATTERN.logo, { extra: logoOf('eleven', 0) });
+  pile.add([-3.6, 7, high + 0.05, high + 0.72, z1 + 0.02, z1 + 0.08], white, PATTERN.sign, { extra: signOf('Aegyptopetrol', 'dark') });
+  for (const x of [-5, -1.7, 1.7, 5]) for (const z of [-2.4, 0, 2.2]) {
+    pile.add([x - 0.5, x + 0.5, high - 0.04, high, z - 0.3, z + 0.3], [255, 248, 226], PATTERN.glow);
+  }
+  // Two islands with two pumps each.
+  for (const x of [-3.6, 3.6]) {
+    pile.add([x - 0.55, x + 0.55, 0, kerb + 0.16, -3.4, 3.2], white, PATTERN.plain);
+    for (const z of [-2.9, 2.7]) pile.add([x - 0.14, x + 0.14, kerb, high, z - 0.14, z + 0.14], [206, 206, 202], PATTERN.metal, solid);
+    for (const z of [-1.5, 1.3]) {
+      pile.add([x - 0.3, x + 0.3, kerb + 0.16, kerb + 1.9, z - 0.45, z + 0.45], white, PATTERN.plain, solid);
+      pile.add([x - 0.32, x + 0.32, kerb + 0.16, kerb + 0.75, z - 0.47, z + 0.47], [62, 64, 74]);
+      pile.add([x - 0.33, x + 0.33, kerb + 1.9, kerb + 2.25, z - 0.55, z + 0.55], [62, 64, 74], PATTERN.sign, { extra: signOf('Petrol', 'gold') });
+      if (detail) continue;
+      for (const side of [-1, 1]) {
+        const at = (/** @type {number} */ near, /** @type {number} */ far) => [x + Math.min(side * near, side * far), x + Math.max(side * near, side * far)];
+        pile.add([...at(0.3, 0.32), kerb + 1.3, kerb + 1.66, z - 0.28, z + 0.28], [128, 222, 160], PATTERN.screen, { extra: 9 });
+        [green, orange, red].forEach((color, i) => {
+          pile.add([...at(0.3, 0.38), kerb + 0.95, kerb + 1.16, z - 0.3 + i * 0.22, z - 0.18 + i * 0.22], color);
+          pile.add([...at(0.36, 0.42), kerb + 0.3, kerb + 1, z - 0.26 + i * 0.22, z - 0.23 + i * 0.22], HOUSE.dark); // the hose
+        });
+      }
+    }
+    pile.round(x, kerb + 0.16, 0, 0.17, 0.6, 'pole', green, PATTERN.metal, solid);
+  }
+  // The tall sign by the street, with the prices.
+  const [signX, signZ] = [half - 1.3, depth / 2 - 0.9];
+  for (const side of [-0.8, 0.8]) pile.add([signX + side - 0.08, signX + side + 0.08, kerb, kerb + 6.6, signZ - 0.08, signZ + 0.08], [206, 206, 202], PATTERN.metal, solid);
+  pile.add([signX - 0.95, signX + 0.95, kerb + 4.7, kerb + 6.6, signZ - 0.12, signZ + 0.12], white, PATTERN.logo, { extra: logoOf('eleven', 0) });
+  ['Petrol 3.19', 'Diesel 3.45', 'Oil 9.99'].forEach((text, i) => pile.add([signX - 0.95, signX + 0.95, kerb + 4.1 - i * 0.55, kerb + 4.6 - i * 0.55, signZ - 0.1, signZ + 0.1], [44, 46, 54], PATTERN.sign, { extra: signOf(text, 'gold') }));
+  if (detail) return;
+  // Air and water, buckets to clean windows, and cones.
+  pile.add([-half + 0.5, -half + 1.1, kerb, kerb + 1.3, -depth / 2 + 0.6, -depth / 2 + 1.1], red, PATTERN.plain, solid);
+  pile.add([-half + 0.52, -half + 1.08, kerb + 0.9, kerb + 1.2, -depth / 2 + 1.1, -depth / 2 + 1.12], white, PATTERN.sign, { extra: signOf('Air', 'dark') });
+  for (const [x, z] of [[-6.4, 3.4], [6.3, -3.9], [half - 2.8, -depth / 2 + 1.6]]) {
+    pile.round(x, kerb, z, 0.17, 0.5, 'cone', orange);
+    pile.round(x, kerb + 0.2, z, 0.125, 0.07, 'pole', white);
+  }
+  addFlowers(pile, half - 0.6, kerb, -depth / 2 + 0.9, 1.4, random);
+}
+
+// ============================================================================
 
 /** @param {Ground} ground @param {number} detail */
 export function buildGround(ground, detail) {
   const pile = Object.assign(createPile(), { part: PART.outside });
-  ({ tennis: buildTennis, seker: buildSeker, pool: buildPool })[ground.sort](pile, ground, detail, createRandom(ground.seed));
+  ({ tennis: buildTennis, seker: buildSeker, pool: buildPool, station: buildStation })[ground.sort](pile, ground, detail, createRandom(ground.seed));
   return pile.blocks;
 }
 

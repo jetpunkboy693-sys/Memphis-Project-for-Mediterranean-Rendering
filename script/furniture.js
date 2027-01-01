@@ -11,8 +11,8 @@ import { lerp } from './shorthands.js';
 /** Adds parts to a thing. Against a wall: a runs along it from the thing's left end, and b away from it. On the floor: a and b go out from its middle. Heights go up from the floor.
  * box: a0, a1, low, high, b0, b1. round: a, b, low, radius, high. oval: something round in a box like that of `box`. flowers: in a pot, at a and b.
  * @typedef {{ box: (box: number[], color: number[], pattern?: number, options?: Options) => void, round: (spot: number[], profile: Profile, color: number[], pattern?: number, options?: Options) => void, oval: (box: number[], profile: Profile, color: number[], pattern?: number, options?: Options) => void, flowers: (a: number, b: number, low: number, size: number) => void, random: Random }} Maker */
-/** size: how much room it takes, and how high it is. place: where it likes to stand. isFlat: people walk over it, so it may lie in their way. fits: for walls only: narrower versions, if the first does not fit.
- * @typedef {{ size: { wide: number, deep: number, high: number }, place: 'corner' | 'wall' | 'middle', isFlat?: boolean, build: (maker: Maker, wide: number) => void }} Piece */
+/** size: how much room it takes, and how high it is. place: where it likes to stand. isFlat: people walk over it, so it may lie in their way. around: metres that stay free around it. fits: for walls only: narrower versions, if the first does not fit.
+ * @typedef {{ size: { wide: number, deep: number, high: number }, place: 'corner' | 'wall' | 'middle', isFlat?: boolean, around?: number, build: (maker: Maker, wide: number) => void }} Piece */
 
 const { woods, jars, cloths, linen, stone, clay, water, ember, pot, leaf, blossoms } = INTERIOR;
 const solid = { solid: true };
@@ -249,6 +249,14 @@ export const PIECES = {
     for (const [a, b] of [[0.0, 0], [0.2, -0.04]]) round([a, b, 0.37, 0.028, 0.05], 'bowl', shade(linen, 1.1));
     flowers(-0.17, -0.12, 0.35, 0.36);
     for (const a of [-0.68, 0.68]) round([a, 0.25, 0.01, 0.23, 0.16], 'cushion', pick(cloths, random));
+  } },
+  cushions: { size: { wide: 1.9, deep: 1.3, high: 0.5 }, place: 'corner', build({ box, round, random }) { // big cushions on a rug, a lamp, and a scroll that somebody left open
+    box([0, 1.9, 0, 0.014, 0, 1.25], pick(cloths, random), PATTERN.rug);
+    for (const [a, b, size] of [[0.4, 0.36, 0.34], [1.05, 0.34, 0.36], [0.5, 0.92, 0.28]]) round([a, b, 0.01, size, 0.24], 'cushion', pick([...cloths, linen], random));
+    round([1.6, 0.34, 0, 0.14, 0.4], 'papyrus', HOUSE.wood, PATTERN.wood, solid);
+    round([1.6, 0.34, 0.4, 0.08, 0.2], 'vase', pick(jars, random));
+    box([1.1, 1.5, 0.014, 0.026, 0.86, 1.1], [236, 220, 180]);
+    for (const a of [1.08, 1.5]) box([a, a + 0.04, 0.014, 0.05, 0.84, 1.12], [214, 190, 140]);
   } },
   sideboard: { size: { wide: 1.5, deep: 0.48, high: 0.92 }, place: 'wall', build(maker) {
     makeCabinet(maker, 1.5, 0.48, 0.88, 3, 2);

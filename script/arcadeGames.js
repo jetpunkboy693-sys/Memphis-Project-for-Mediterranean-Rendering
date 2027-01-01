@@ -219,7 +219,12 @@ export function createArcade(canvas) {
   addEventListener('keydown', (event) => {
     if (number < 0) return;
     if (event.code === 'Space' || event.code.startsWith('Arrow')) event.preventDefault();
-    if (event.code === 'KeyE' && !event.repeat && time > 0.3) return arcade.close();
+    if (event.code === 'KeyE') {
+      // This key press ends here, or whoever still stands in front of the machine would start it again at once.
+      event.stopImmediatePropagation();
+      if (!event.repeat && time > 0.3) arcade.close();
+      return;
+    }
     if (event.code === 'Space' && !event.repeat) {
       if (!game || isLost) return restart();
       isFired = true;

@@ -11,11 +11,11 @@ import { clamp, createRandom, lerp, smooth } from './shorthands.js';
 /** @typedef {import('./cityDecompresser.js').City} City */
 /** @typedef {import('./blocks.js').Rect} Rect */
 /** A thing that is turned: its front looks to +z before that. @typedef {{ x: number, z: number, turn: number }} Stand */
-/** cells: how many cells of the grid it takes, along the street and away from it. special: number of a special building, or -1. corner: 1 or -1 where its right or left side looks at a street too. dock: metres that it may build out over water behind it. reach: metres from its front to the sidewalk, where a street bends away from it. seed: for everything about its house. @typedef {Stand & { width: number, depth: number, cells: number[], special: number, reach: number, seed: number, corner?: number, dock?: number }} Lot */
+/** cells: how many cells of the grid it takes, along the street and away from it. special: number of a special building, or -1. corner: 1 or -1 where its right or left side looks at a street too. isStation: the store of a gas station. dock: metres that it may build out over water behind it. reach: metres from its front to the sidewalk, where a street bends away from it. seed: for everything about its house. @typedef {Stand & { width: number, depth: number, cells: number[], special: number, reach: number, seed: number, corner?: number, dock?: number, isStation?: boolean }} Lot */
 /** @typedef {Stand & { width: number, depth: number, seed: number }} Garden */
 /** market: for a boulevard with a market, the number of its avenue. sort: 'path' = a green path between two houses, 'boulevard' = for people, behind the houses of a grid block, 'gap' = a narrow alley between two houses, with bins and boxes. It runs along its own z, with its entrance at +z.
  * sides: x of the plots on its left and right at its far end, and then the same at its entrance. reach: metres from its entrance to the sidewalk. @typedef {Stand & { width: number, depth: number, sort: 'path' | 'boulevard' | 'gap', sides: number[], reach: number, seed: number, market?: number }} Alley */
-/** Somewhere to play. sort: see grounds.js. @typedef {Stand & { width: number, depth: number, sort: 'tennis' | 'seker' | 'pool', seed: number }} Ground */
+/** Somewhere to play. sort: see grounds.js. @typedef {Stand & { width: number, depth: number, sort: 'tennis' | 'seker' | 'pool' | 'station', seed: number }} Ground */
 /** It lies along its own x. plants: 16-bit numbers of its tree and its two bushes. @typedef {Stand & { plants: number[], random: number }} Planter */
 /** phase: 0 or 1; streets that cross have different ones. @typedef {Stand & { phase: number }} Signal */
 /** Two lantern posts of a boulevard, which stand on both sides of its middle along their own z. @typedef {Stand} Lanterns */
@@ -143,8 +143,13 @@ function createLayout({ road, sidewalk, seed, trees, shrubs, grids, bends, sites
     return more;
   }));
 
+  // --- Which rows of plots have a gas station ---
+  const stationAt = createRandom(seed * 53 + 3);
+  const candidates = blocks.flatMap(({ kind, cells }, block) => (kind === BLOCK.procedural && cells >= CITY.station.store + CITY.station.forecourt + 2 ? [-1, 1].map((looks) => `${block},${looks}`) : []));
+  const stations = new Set(candidates.map((key) => ({ key, at: stationAt() })).sort((a, b) => a.at - b.at).slice(0, Math.ceil((blocks.length * 2 * CITY.mix.stations) / 100)).map(({ key }) => key));
+
   // --- Blocks between grid streets: two rows of houses, back to back, with an alley between them ---
-  for (const { kind, cells, x0, x1, z0, z1 } of blocks) {
+  for (const [block, { kind, cells, x0, x1, z0, z1 }] of blocks.entries()) {
     const middle = { x: (x0 + x1) / 2, z: (z0 + z1) / 2 };
     if (kind === BLOCK.garden) {
       gardens.push({ ...middle, turn: 0, width: x1 - x0, depth: z1 - z0, seed: seedOf(1000 + gardens.length) });
@@ -167,8 +172,9 @@ function createLayout({ road, sidewalk, seed, trees, shrubs, grids, bends, sites
       // A special building stands in the middle of the row that looks south.
       const special = kind >= BLOCK.special && looks > 0 ? kind - BLOCK.special : -1;
       // Here and there, somewhere to play takes half a row instead.
-      const isGround = special < 0 && last - first >= CITY.grounds.cells + 3 && random() < CITY.grounds.chance;
-      const own = special >= 0 ? 5 : isGround ? CITY.grounds.cells : 0;
+      const isStation = stations.has(`${block},${looks}`) && last - first >= CITY.station.store + CITY.station.forecourt;
+      const isGround = !isStation && special < 0 && last - first >= CITY.grounds.cells + 3 && random() < CITY.grounds.chance;
+      const own = special >= 0 ? 5 : isGround ? CITY.grounds.cells : isStation ? CITY.station.store + CITY.station.forecourt : 0;
       const side = isGround ? (random() < 0.5 ? 0 : last - first - own) : Math.floor((last - first - own) / 2);
       const parts = own ? [...shareOutCells(side, random), -own, ...shareOutCells(last - first - own - side, random)] : shareOutCells(last - first, random);
       let at = first;
@@ -176,8 +182,17 @@ function createLayout({ road, sidewalk, seed, trees, shrubs, grids, bends, sites
       for (const part of parts) {
         const wide = Math.abs(part);
         const x = x0 + (at + wide / 2) * cell;
+        if (isStation && part < 0) {
+          // The store takes the first cells, and the pumps stand beside it.
+          const { store, forecourt } = CITY.station;
+          lots.push({ x: x0 + (at + store / 2) * cell, z, turn, width: store * cell, depth: deep, cells: [store, CITY.grid.row], special: -1, reach: 0, seed: seedOf(lots.length), corner: looks, isStation });
+          grounds.push({ x: x0 + (at + store + forecourt / 2) * cell, z, turn, width: forecourt * cell, depth: deep, sort: 'station', seed: seedOf(7000 + grounds.length) });
+          wasHouse = false;
+          at += wide;
+          continue;
+        }
         if (wide === 1) alleys.push({ x, z, turn, width: cell, depth: deep, sort: 'path', sides: [-cell / 2, cell / 2, -cell / 2, cell / 2], reach: 0, seed: seedOf(2000 + alleys.length) });
-        else if (isGround && part < 0) grounds.push({ x, z, turn, width: wide * cell, depth: deep, sort: GROUND_SORTS[(grounds.length + seed) % GROUND_SORTS.length], seed: seedOf(7000 + grounds.length) });
+        else if (isGround && part < 0) grounds.push({ x, z, turn, width: wide * cell, depth: deep, sort: GROUND_SORTS[(grounds.filter(({ sort }) => sort !== 'station').length + seed) % GROUND_SORTS.length], seed: seedOf(7000 + grounds.length) });
         else if (wide === 2) gardens.push({ x, z, turn, width: cell * 2, depth: deep, seed: seedOf(1000 + gardens.length) });
         else {
           // Between two houses next to each other there is a narrow alley.
@@ -290,7 +305,13 @@ function createLayout({ road, sidewalk, seed, trees, shrubs, grids, bends, sites
         const shrub = shrubs.length ? pick(shrubs, random) : 0;
         if (trees.length && shrubs.length && findRoad(spotOnEdge(edge, along, side * beside).x, spotOnEdge(edge, along, side * beside).z, edge).away > between) {
           take(edge, side, along, planter.long / 2);
-          planters.push({ ...standBeside(edge, along, side * beside), plants: [pick(trees, random), shrub, shrub], random: random() });
+          // Cars have to get to the pumps.
+          const spot = spotOnEdge(edge, along, side * beside);
+          const isInTheWay = grounds.some((ground) => {
+            const own = placeFrom(ground, spot.x, spot.z);
+            return ground.sort === 'station' && Math.abs(own.x) < ground.width / 2 + 0.5 && own.z > 0 && own.z < ground.depth / 2 + 5;
+          });
+          if (!isInTheWay) planters.push({ ...standBeside(edge, along, side * beside), plants: [pick(trees, random), shrub, shrub], random: random() });
         }
         // Lights stand on the edge between street and sidewalk, in turn on the left and on the right.
         if (i < count - 1 && (i % 2 === 0) === side > 0) {

@@ -71,6 +71,7 @@ async function startGame() {
   addEventListener('keydown', (event) => {
     if (event.code !== 'KeyE' || event.repeat || arcade.isOpen()) return;
     const [door, machine] = [findDoor(), findMachine()];
+    if (door?.door.isLocked) return;
     if (door) cities.useDoor(door);
     else if (machine >= 0) arcade.open(machine);
   });
@@ -97,7 +98,7 @@ async function startGame() {
     groundCover.update(camera.position, wedge);
     plants.update(camera.position, wedge);
     const seesOutside = cities.update(camera, player.position, seconds);
-    prompt.show(arcade.isOpen() ? '' : findDoor() ? PROMPT.door : findMachine() >= 0 ? PROMPT.game : '');
+    prompt.show(arcade.isOpen() ? '' : findDoor() ? (findDoor()?.door.isLocked ? PROMPT.locked : PROMPT.door) : findMachine() >= 0 ? PROMPT.game : '');
     setCasters([playerCamera.getCasters()], plants.getCasters());
     atmosphere.update(origin.toWorld(player.position), camera.position, seconds);
     const { hearing, water } = surroundings.update(seconds);

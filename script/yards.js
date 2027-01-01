@@ -140,6 +140,7 @@ function addDovecote(pile, x, y, z) {
 /** Every house hangs its washing on a terrace. Other cells get cushions, a dovecote or pots. Nothing covers a terrace, and doors and stairs stay free.
  * @param {Pile} pile @param {Plan} plan @param {number} detail @param {Random} random */
 export function furnishTerraces(pile, { terraces, xs, zs, hall, stories, walls, stairs }, detail, random) {
+  if (!stairs) return; // nobody lives here, and nobody gets up there; see addRoofThings in stores.js
   /** In front of doors. @type {(Rect & { level: number })[]} */
   const kept = walls.flatMap((wall) => wall.openings.flatMap(({ from, to, kind }) => {
     if (kind !== 'door' || !wall.floor) return [];
@@ -175,7 +176,7 @@ export function furnishTerraces(pile, { terraces, xs, zs, hall, stories, walls, 
   for (const { y, area, isHall, level } of places) for (const [x, z] of [[area.x0, area.z0], [area.x1, area.z1], [area.x0, area.z1], [area.x1, area.z0]]) {
     const spot = { x0: x - 0.3, x1: x + 0.3, z0: z - 0.3, z1: z + 0.3 };
     if (random() > YARD.terrace.pots || kept.some((other) => other.level === level && overlaps(other, spot))) continue;
-    if (isHall && overlaps({ ...stairs.zone, z1: stairs.zone.z1 + 1.2 }, spot)) continue;
+    if (isHall && stairs && overlaps({ ...stairs.zone, z1: stairs.zone.z1 + 1.2 }, spot)) continue;
     addFlowers(pile, x, y, z, 1.25, random);
   }
 }

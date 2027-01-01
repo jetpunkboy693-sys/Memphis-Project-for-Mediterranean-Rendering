@@ -4,7 +4,7 @@
     {
       "name": "Memphis", "x": 0, "z": 0, "turn": 8, "seed": 4, "road": 7, "sidewalk": 3.5,
       "trees": ["sycamore fig", "date palm", "Nile acacia", "olive"], "shrubs": ["henna", "bush"],
-      "specials": { "S": "house of the scribes", "M": "market hall" },
+      "specials": { "S": "house of the scribes", "M": "house of the merchants" },
       "grids": [
         { "x": 30, "z": 0, "plan": [
           "***..",

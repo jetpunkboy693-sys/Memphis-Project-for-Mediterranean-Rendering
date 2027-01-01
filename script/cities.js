@@ -15,7 +15,7 @@ import { setLamps, setShadowBuildings, setStreetLamps } from './light.js';
 import { openLandmarks } from './landmarkDecompresser.js';
 import { buildLandmark } from './landmarks.js';
 import { PAVING_NUMBERS, paveStreets } from './roads.js';
-import { lampOf } from './rooms.js';
+import { lampOf, powerOf } from './rooms.js';
 import { BLOSSOM, CUBE, ROUND, TAPER } from './shapes.js';
 import { clamp } from './shorthands.js';
 import { GAMES } from './stores.js';
@@ -167,7 +167,7 @@ function createCity(city, catalog, landmarkFile) {
         if (inside) return inside;
         const blocks = house.build(0);
         const lamps = house.plan.rooms.map((room) => {
-          const { x, y, z, power } = 'lamp' in room ? room.lamp : { ...lampOf(room), power: 1 };
+          const { x, y, z, power } = 'lamp' in room ? room.lamp : { ...lampOf(room), power: powerOf(room) };
           return { x, y, z, power, top: room.top + 0.18, floor: room.base, room: room.area, casters: findCasters(blocks, room, y) };
         });
         // What casts a shadow outside: the house itself, and the biggest things on and around it.

@@ -7,6 +7,7 @@ import { casterUniforms, LAMP_CODE, ROOM_SHADOW_CODE } from './light.js';
 import { BLOTS_FRAGMENT, makeSolid, SHADOW_FRAGMENT, toGlsl, windTime } from './renderer.js';
 import { PAVING } from './roads.js';
 import { CUBE_CODE } from './shapes.js';
+import { FIRST_GLYPH, GLYPH_COUNT, LOGO, logoPicture } from './logos.js';
 import { INKS, signText } from './signs.js';
 import { toLinear } from './shorthands.js';
 
@@ -59,6 +60,7 @@ flat varying vec2 vPattern;
 flat varying float vFront;
 uniform float windTime;
 uniform sampler2D signText;
+uniform sampler2D logoPicture;
 const vec3 INKS[${Object.keys(INKS).length}] = vec3[](${Object.values(INKS).map(colorOf)});
 // The dot of a sign's text at a spot: 1 = a letter, 0 = the board, and how clearly it still shows. Read from the front, whichever way the board looks.
 vec2 readSign(vec2 spot, vec2 size, float blur) {
@@ -115,6 +117,38 @@ vec3 addPattern(vec3 color) {
     vec2 edge = size - abs(at);
     if (min(edge.x, edge.y) < min(0.05, size.y * 0.12)) return mix(color, ink, 0.55);
     return mix(mix(color, ink, 0.3), mix(color, ink, found.x), found.y);
+  }
+  if (pattern == ${PATTERN.logo}) {
+    // A picture on the front. Where it has none, the block itself shows.
+    vec2 size = facesEast ? vHalf.zy : vHalf.xy;
+    if (isFlat || min(vHalf.x, vHalf.z) == (facesEast ? vHalf.z : vHalf.x)) return color * 0.8;
+    vec2 at = (facesEast ? vec2(-vFront * vInside.z, vInside.y) : vec2(vFront * vInside.x, vInside.y)) / min(size.x, size.y) * 0.5 + 0.5;
+    if (min(at.x, at.y) < 0.0 || max(at.x, at.y) >= 1.0) return color;
+    ivec2 dot1 = ivec2(at.x * ${toGlsl(LOGO)}, (1.0 - at.y) * ${toGlsl(LOGO)});
+    vec4 found = texelFetch(logoPicture, ivec2(dot1.x, int(vPattern.y + 0.5) * ${LOGO} + min(dot1.y, ${LOGO - 1})), 0);
+    return mix(color, pow(found.rgb, vec3(2.2)), found.a);
+  }
+  if (pattern == ${PATTERN.glyphs}) {
+    // Rows of hieroglyphs. extra: metres that one takes; 10 more = painted in blue, red and gold instead of carved.
+    if (isFlat) return addGrain(color, spot, blur);
+    bool isPainted = vPattern.y > 9.5;
+    float size = isPainted ? vPattern.y - 10.0 : vPattern.y;
+    vec2 at = facesEast ? vec2(-vFront * vInside.z, vInside.y) : vec2(vFront * vInside.x, vInside.y);
+    vec2 cell = vec2(at.x / size, (at.y + vHalf.y) / size);
+    vec2 number = floor(cell);
+    vec2 inside = fract(cell);
+    float shows = fadeOut(blur, size * 0.16);
+    vec3 far = color * (isPainted ? 0.9 : 0.93);
+    if (inside.y < 0.045) return mix(far, isPainted ? GOLD * 0.9 : color * 0.72, shows); // a line between two rows
+    int glyph = ${FIRST_GLYPH} + int(speck(number + vec2(vHalf.x * 3.0, vHalf.z * 5.0), 540u) * ${toGlsl(GLYPH_COUNT - 0.01)});
+    ivec2 dot1 = ivec2(clamp((inside - vec2(0.08, 0.1)) / 0.86, 0.0, 0.999) * ${toGlsl(LOGO)});
+    float cut = texelFetch(logoPicture, ivec2(dot1.x, glyph * ${LOGO} + ${LOGO - 1} - dot1.y), 0).a;
+    float above = texelFetch(logoPicture, ivec2(max(dot1.x - 1, 0), glyph * ${LOGO} + max(${LOGO - 2} - dot1.y, 0)), 0).a;
+    float tone = speck(number, 541u);
+    vec3 paint = tone < 0.45 ? vec3(0.03, 0.09, 0.3) : tone < 0.72 ? vec3(0.34, 0.05, 0.03) : GOLD * 0.7;
+    // A carved sign is dark below its upper edge, and light where the sun meets its lower one.
+    vec3 carved = cut > 0.5 ? color * (above > 0.5 ? 0.74 : 0.52) : color * (above > 0.5 ? 1.1 : 1.0);
+    return addGrain(mix(far, isPainted ? mix(color, paint, cut) : carved, shows), spot, blur);
   }
   if (pattern == ${PATTERN.courses}) {
     // Layers of big stones, as on the pyramids. extra: height of one layer.
@@ -458,7 +492,8 @@ diffuseColor.rgb *= addPattern(kind == ${PATTERN.wall} || kind == ${PATTERN.eart
   gl_FragColor.rgb = vPattern.y > 8.5 ? vTint * 1.5 : drawScreen(up) * 1.4; // above 8: a plain lit screen
 } else {
   ${ADD_LIGHT}
-  if (kind == ${PATTERN.sign}) gl_FragColor.rgb += diffuseColor.rgb * lampPower * (vPattern.y >= ${toGlsl(Object.keys(INKS).indexOf('neon') * 256)} ? 1.3 : 0.7); // lit from in front at night
+  if (kind == ${PATTERN.logo}) gl_FragColor.rgb += diffuseColor.rgb * lampPower * 0.8;
+  else if (kind == ${PATTERN.sign}) gl_FragColor.rgb += diffuseColor.rgb * lampPower * (vPattern.y >= ${toGlsl(Object.keys(INKS).indexOf('neon') * 256)} ? 1.3 : 0.7); // lit from in front at night
   else if (kind == ${PATTERN.facade}) {
     if (vFacing.y < 0.6) {
       vec2 spot = vFacing.x > vFacing.z ? vPlace.zy : vPlace.xy;
@@ -478,7 +513,7 @@ diffuseColor.rgb *= addPattern(kind == ${PATTERN.wall} || kind == ${PATTERN.eart
 }`,
 };
 
-const uniforms = { ...casterUniforms, openDoors, windTime, signText };
+const uniforms = { ...casterUniforms, openDoors, windTime, signText, logoPicture };
 const SOLID = { solid: ['normal', 'fog'] };
 
 /** For the shared cube. */

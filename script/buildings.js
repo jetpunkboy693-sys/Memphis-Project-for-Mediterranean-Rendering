@@ -5,6 +5,7 @@ import { addWall, createPile, cutHole, onFace, PART, pick, PATTERN, shade } from
 import { CITY, HOUSE, INTERIOR, YARD } from './config.js';
 import { OUTSIDE } from './culling.js';
 import { listDecks } from './crafts.js';
+import { decorateHouse } from './decorate.js';
 import { addFlowers } from './furniture.js';
 import { EGYPTIAN } from './egyptian.js';
 import { joinCells, levelOf, planHouse } from './housePlan.js';
@@ -19,6 +20,7 @@ import { addYard, furnishTerraces } from './yards.js';
 /** @typedef {import('./blocks.js').Face} Face */
 /** @typedef {import('./blocks.js').Pile} Pile */
 /** @typedef {import('./housePlan.js').Plan} Plan */
+/** @typedef {import('./housePlan.js').Stairs} Stairs */
 /** Something to stand on: a floor, a flight of stairs, or a roof. y: its height at (x0, z0). slopeZ, slopeX: metres it climbs per metre towards +z and +x. rise: for pyramids, whose height follows no single slope. holes: where stairs come up, and it is not there. @typedef {Rect & { y: number, slopeZ: number, slopeX?: number, hole: Rect | null, rise?: (x: number, z: number) => { y: number, slopeX: number, slopeZ: number } }} Surface */
 /** A lamp, and the room it lights. casters: what throws a shadow in its light, 6 numbers each: lowest x, y, z and highest x, y, z. top: up to where it lights it. power: 1 = as in a home. @typedef {{ x: number, y: number, z: number, floor: number, top: number, power: number, room: Rect, casters: Float32Array }} Lamp */
 
@@ -26,11 +28,11 @@ import { addYard, furnishTerraces } from './yards.js';
 export const STYLES = [EGYPTIAN];
 
 /** Which kind of building stands on each plot: mostly homes, here and there a store, an apartment house, or the house of a craftsman.
- * Every sort is dealt like cards from a shuffled deck, so a city has some of everything, and hardly ever two of the same next to each other.
+ * Every sort is dealt like cards from a shuffled deck, so a city has some of everything. Stores keep their distance from each other, most of all from others of their sort. 11-7 only stands at gas stations.
  * @param {import('./buildingDecompresser.js').Catalog} catalog @param {import('./cityLayout.js').Lot[]} lots @param {number} only 0, or 1 + the number of the only kind @param {number} seed @returns {import('./buildingDecompresser.js').Kind[]} */
 export function dealKinds({ kinds, specials }, lots, only, seed) {
   const random = createRandom(seed ^ 0x1234);
-  const cornerStore = STORES.indexOf('corner') + 1;
+  const [cornerStore, chain] = [STORES.indexOf('corner') + 1, STORES.indexOf('eleven') + 1];
   /** @param {(kind: import('./buildingDecompresser.js').Kind) => boolean} fits */
   const createDeck = (fits) => {
     const cards = kinds.filter(fits).flatMap((kind) => Array.from({ length: kind.weight }, () => kind));
@@ -41,19 +43,43 @@ export function dealKinds({ kinds, specials }, lots, only, seed) {
       return /** @type {import('./buildingDecompresser.js').Kind} */ (deck.pop());
     };
   };
-  const [corner, store] = [createDeck((kind) => kind.store === cornerStore), createDeck((kind) => kind.store > 0 && kind.store !== cornerStore)];
   const [flats, craft, home] = [createDeck((kind) => kind.flats), createDeck((kind) => kind.craft > 0), createDeck((kind) => !kind.store && !kind.flats && !kind.craft)];
+  const storeDeck = createDeck((kind) => kind.store > 0 && kind.store !== cornerStore && kind.store !== chain);
+  const byStore = (/** @type {number} */ number) => kinds.find((kind) => kind.store === number) ?? home();
   const { mix } = CITY;
-  return lots.map((lot) => {
+  /** Stores so far. @type {{ lot: import('./cityLayout.js').Lot, kind: typeof kinds[0] }[]} */
+  const stores = [];
+  /** Is a place far enough from every other store, and from the next one of its own sort? @param {import('./cityLayout.js').Lot} lot @param {number} sort */
+  const isFarEnough = (lot, sort) => stores.every((other) => Math.hypot(other.lot.x - lot.x, other.lot.z - lot.z) > (other.kind.store === sort ? mix.sameStore : mix.nextStore));
+  /** Cards that did not fit anywhere yet. @type {typeof kinds} */
+  const held = [];
+  /** @param {import('./cityLayout.js').Lot} lot */
+  const openStore = (lot) => {
+    while (held.length < 4) held.push(storeDeck());
+    const i = held.findIndex((kind) => isFarEnough(lot, kind.store) && lot.cells[0] >= (mix.wide.includes(STORES[kind.store - 1]) ? 4 : 3));
+    return i < 0 ? null : held.splice(i, 1)[0];
+  };
+  /** @param {import('./cityLayout.js').Lot} lot @returns {typeof kinds[0]} */
+  const choose = (lot) => {
     if (lot.special >= 0) return specials[lot.special].kind;
     if (only) return kinds[only - 1];
+    if (lot.isStation) return byStore(chain);
     const chance = createRandom(lot.seed ^ 0x1234)();
-    // A corner store stands at a corner and nowhere else.
-    if (lot.corner) return chance < mix.corner * 0.6 ? corner() : chance < mix.corner ? store() : home();
-    if (chance < mix.store) return store();
+    // A corner store stands at a corner and nowhere else, and never near another one.
+    if (lot.corner) return chance < mix.corner && isFarEnough(lot, cornerStore) ? byStore(cornerStore) : home();
+    if (chance < mix.store) return openStore(lot) ?? home();
     if (chance < mix.store + mix.flats && lot.cells[0] > 3) return flats();
     return chance > 1 - mix.craft && lot.cells[1] > 3 ? craft() : home();
-  });
+  };
+  // Gas stations have their place already. The others come in a mixed order, so that no side of the city gets all the stores.
+  const order = lots.map((lot, i) => ({ lot, i, at: lot.isStation ? -1 : random() })).sort((p, q) => p.at - q.at);
+  /** @type {typeof kinds} */
+  const result = new Array(lots.length);
+  for (const { lot, i } of order) {
+    result[i] = choose(lot);
+    if (result[i].store) stores.push({ lot, kind: result[i] });
+  }
+  return result;
 }
 
 /** How different two colours look: 0 = the same. @param {number[]} a @param {number[]} b */
@@ -111,16 +137,16 @@ export function buildHouse(lot, kind) {
       addWall(pile, wall, wall.thick, wall.low, wall.top - 0.015, wall.side === 'inside' ? shade(colors.wall, 0.98) : colors.wall, PATTERN.wall);
     }
     for (const room of rooms) {
-      const cell = [xs[room.column], xs[room.column + 1], 0, 0, zs[room.row], zs[room.row + 1]];
-      const slab = (/** @type {number} */ low, /** @type {number} */ high) => [cell[0], cell[1], low, high, cell[4], cell[5]];
-      const isHall = room.column === hall.column && room.row === hall.row;
+      const { x0, x1, z0, z1 } = room.outline;
+      const slab = (/** @type {number} */ low, /** @type {number} */ high) => [x0, x1, low, high, z0, z1];
+      const hole = stairs && room.column === hall.column && room.row === hall.row ? stairs.zone : null;
       const { color, pattern } = floorOf(room);
       // The floor lies on the ceiling of the room below, as a layer of its own.
       if (!room.floor) pile.add(slab(0, room.base), color, PATTERN[pattern]);
-      else for (const part of cutHole(slab(room.base - 0.06, room.base), isHall ? stairs.zone : null)) pile.add(part, color, PATTERN[pattern]);
-      for (const part of cutHole(slab(room.top, room.top + HOUSE.slab - 0.06), isHall ? stairs.zone : null)) pile.add(part, shade(colors.wall, 0.95), PATTERN.plain);
+      else for (const part of cutHole(slab(room.base - 0.06, room.base), hole)) pile.add(part, color, PATTERN[pattern]);
+      for (const part of cutHole(slab(room.top, room.top + HOUSE.slab - 0.06), hole)) pile.add(part, shade(colors.wall, 0.95), PATTERN.plain);
     }
-    for (let floor = 0; floor < stories; floor++) addStairs(pile, plan, floor, colors.wall, floors[floor].color);
+    if (stairs) for (let floor = 0; floor < stories; floor++) addStairs(pile, stairs, stories, floor, colors.wall, floors[floor].color);
   }
 
   /** @param {number} level 0 = from nearby */
@@ -131,10 +157,10 @@ export function buildHouse(lot, kind) {
     else raiseWalls(pile);
     // The roofs are open terraces, with tiles in a colour of their own.
     for (const { y, cells, level: height } of terraces) for (const { column, row } of cells) {
-      const isHall = height === stories && column === hall.column && row === hall.row;
+      const hole = stairs && height === stories && column === hall.column && row === hall.row ? stairs.zone : null;
       const floor = [xs[column], xs[column + 1], y - 0.06, y, zs[row], zs[row + 1]];
-      for (const part of cutHole(floor, isHall && !level ? stairs.zone : null)) pile.add(part, colors.band, level > 1 ? PATTERN.plain : PATTERN.tiles);
-      if (isHall && level === 1) pile.add([stairs.zone.x0, stairs.zone.x1, y, y + 0.01, stairs.zone.z0, stairs.zone.z1], shade(colors.band, 0.5));
+      for (const part of cutHole(floor, level ? null : hole)) pile.add(part, colors.band, level > 1 ? PATTERN.plain : PATTERN.tiles);
+      if (hole && level === 1) pile.add([hole.x0, hole.x1, y, y + 0.01, hole.z0, hole.z1], shade(colors.band, 0.5));
     }
     if (level > 1) {
       for (const { face, level: height } of edges) pile.add(onFace(face, face.from, face.to, levelOf(height) - 0.5, levelOf(height) + kind.parapet, -0.1, 0.02), colors.wall, PATTERN.wall);
@@ -147,6 +173,7 @@ export function buildHouse(lot, kind) {
     }
     pile.part = PART.outside;
     style.dress(pile, plan, colors, level, chance);
+    decorateHouse(pile, plan, colors, level, createRandom(lot.seed ^ 0x1d2c3));
     dressStore(pile, plan, level, createRandom(lot.seed ^ 0x77777));
     for (const balcony of plan.balconies) addBalcony(pile, balcony, colors, level, chance);
     addYard(pile, lot, plan, level, createRandom(lot.seed ^ 0x2468a));
@@ -156,11 +183,11 @@ export function buildHouse(lot, kind) {
   }
 
   /** @type {Surface[]} */
-  const surfaces = rooms.map((room) => ({ x0: xs[room.column], x1: xs[room.column + 1], z0: zs[room.row], z1: zs[room.row + 1], y: room.base, slopeZ: 0, hole: room.type === 'landing' ? stairs.zone : null }));
+  const surfaces = rooms.map(({ outline, base, type }) => ({ ...outline, y: base, slopeZ: 0, hole: stairs && type === 'landing' ? stairs.zone : null }));
   for (const { y, cells, level } of terraces) for (const { column, row } of cells) {
-    surfaces.push({ x0: xs[column], x1: xs[column + 1], z0: zs[row], z1: zs[row + 1], y, slopeZ: 0, hole: level === stories && column === hall.column && row === hall.row ? stairs.zone : null });
+    surfaces.push({ x0: xs[column], x1: xs[column + 1], z0: zs[row], z1: zs[row + 1], y, slopeZ: 0, hole: stairs && level === stories && column === hall.column && row === hall.row ? stairs.zone : null });
   }
-  for (let floor = 0; floor < stories; floor++) surfaces.push(...climbStairs(plan, floor));
+  if (stairs) for (let floor = 0; floor < stories; floor++) surfaces.push(...climbStairs(stairs, floor));
   for (const { wall, from, to, y } of plan.balconies) surfaces.push({ x0: from, x1: to, z0: wall.at, z1: wall.at + HOUSE.balcony.deep, y, slopeZ: 0, hole: null });
 
   if (kind.craft) surfaces.push(...listDecks(kind.craft, lot));
@@ -190,34 +217,34 @@ function addBalcony(pile, { wall, from, to, y }, { wall: color, trim, shutter, b
 
 const FLIGHT = { rise: (HOUSE.storey + HOUSE.slab) / 2 };
 
-/** The two flights of a floor, seen from above: the first one goes up towards the back. @param {Plan} plan */
-function findFlights({ stairs: { zone, middle, turn, way } }) {
+/** The two flights of a floor, seen from above: the first one goes up towards the back. @param {Stairs} stairs */
+function findFlights({ zone, middle, turn, way }) {
   const [near, far] = [{ x0: middle + 0.05, x1: zone.x1 }, { x0: zone.x0, x1: middle - 0.05 }];
   const [first, second] = way > 0 ? [near, far] : [far, near];
   return [{ ...first, z0: turn, z1: zone.z1 }, { ...second, z0: turn, z1: zone.z1 }];
 }
 
-/** What people walk on. @param {Plan} plan @param {number} floor @returns {Surface[]} */
-function climbStairs(plan, floor) {
-  const [first, second] = findFlights(plan);
+/** What people walk on. @param {Stairs} stairs @param {number} floor @returns {Surface[]} */
+function climbStairs(stairs, floor) {
+  const [first, second] = findFlights(stairs);
   const slope = FLIGHT.rise / (first.z1 - first.z0);
   const half = levelOf(floor) + FLIGHT.rise;
   return [
     { ...first, y: half, slopeZ: -slope, hole: null },
     { ...second, y: half, slopeZ: slope, hole: null },
-    { ...plan.stairs.zone, z1: plan.stairs.turn, y: half, slopeZ: 0, hole: null },
+    { ...stairs.zone, z1: stairs.turn, y: half, slopeZ: 0, hole: null },
   ];
 }
 
-/** @param {Pile} pile @param {Plan} plan @param {number} floor @param {number[]} color of the walls @param {number[]} stepColor */
-function addStairs(pile, plan, floor, color, stepColor) {
-  const { stairs: { zone, middle, turn, way }, stories } = plan;
+/** @param {Pile} pile @param {Stairs} stairs @param {number} stories @param {number} floor @param {number[]} color of the walls @param {number[]} stepColor */
+function addStairs(pile, stairs, stories, floor, color, stepColor) {
+  const { zone, middle, turn, way } = stairs;
   const { steps, rail } = HOUSE.stairs;
   const [low, high] = [levelOf(floor), levelOf(floor + 1)];
   const half = low + FLIGHT.rise;
   const under = (/** @type {number} */ y) => (floor ? y - 0.3 : low); // upstairs they are thin, because people walk below them
   const solid = { solid: true };
-  findFlights(plan).forEach(({ x0, x1, z0, z1 }, flight) => {
+  findFlights(stairs).forEach(({ x0, x1, z0, z1 }, flight) => {
     for (let step = 0; step < steps; step++) {
       const from = flight ? lerp(z0, z1, step / steps) : lerp(z1, z0, (step + 1) / steps);
       const y = (flight ? half : low) + (FLIGHT.rise * (step + 1)) / steps;
@@ -263,7 +290,7 @@ function findPortals({ walls, stairs, rooms, stories }) {
     return { x0, x1, y0, y1, z0, z1, a: wall.inner, b: wall.outer, isDoor: kind === 'door', isPane: kind === 'window' || kind === 'shop' };
   }));
   const halls = rooms.filter(({ type }) => type === 'hall' || type === 'landing');
-  halls.forEach(({ number, top }, floor) => portals.push({ ...stairs.zone, y0: top, y1: top + HOUSE.slab, a: number, b: floor < stories - 1 ? halls[floor + 1].number : OUTSIDE, isDoor: false }));
+  if (stairs) halls.forEach(({ number, top }, floor) => portals.push({ ...stairs.zone, y0: top, y1: top + HOUSE.slab, a: number, b: floor < stories - 1 ? halls[floor + 1].number : OUTSIDE, isDoor: false }));
   return portals;
 }
 

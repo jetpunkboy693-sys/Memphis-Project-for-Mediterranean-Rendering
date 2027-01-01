@@ -23,9 +23,9 @@ function numberOf(names, name, owner) {
 }
 
 /** @param {any} source @param {string} style @returns {import('../script/buildingDecompresser.js').Kind} */
-function readKind({ name, weight, ground, upper, merlon, shop = false, beams = false, columns = false, flats = false, store, craft, ...rest }, style) {
+function readKind({ name, weight, ground, upper, merlon, beams = false, columns = false, flats = false, store, craft, ...rest }, style) {
   return {
-    ...rest, weight, shop, beams, columns, flats, store: store ? numberOf([...STORES], store, name) + 1 : 0, craft: craft ? numberOf(CRAFTS.map((other) => other.name), craft, name) + 1 : 0, style: numberOf(STYLES.map((other) => other.name), style, name), merlon: numberOf(MERLONS, merlon, name),
+    ...rest, weight, beams, columns, flats, store: store ? numberOf([...STORES], store, name) + 1 : 0, craft: craft ? numberOf(CRAFTS.map((other) => other.name), craft, name) + 1 : 0, style: numberOf(STYLES.map((other) => other.name), style, name), merlon: numberOf(MERLONS, merlon, name),
     ground: ground.map((/** @type {string} */ shape) => numberOf(GROUND_SHAPES.map((other) => other.name), shape, name)),
     upper: upper.map((/** @type {string} */ shape) => numberOf(UPPER_SHAPES.map((other) => other.name), shape, name)),
   };
