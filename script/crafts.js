@@ -36,15 +36,15 @@ export function addReedBoat(pile, x, y, z, long, runsAlongZ = true) {
 const DECK = 0.16; // metres that planks lie above the yard
 /** Where people can stand in a yard besides the ground: the landing and the jetty of fishers. @param {number} craft as in buildings.bin @param {import('./cityLayout.js').Lot} lot @returns {import('./buildings.js').Surface[]} */
 export function listDecks(craft, { width, depth, dock = 0 }) {
-  if (Object.keys(CRAFTS)[craft - 1] !== 'fisher') return [];
+  if (CRAFTS[craft - 1].name !== 'fisher') return [];
   const [back, y] = [-depth / 2 + 0.1, HOUSE.kerb + 0.015 + DECK];
   const landing = { x0: -width / 2 + 0.5, x1: width / 2 - 0.5, z0: back, z1: back + 2, y, slopeZ: 0, hole: null };
   return dock ? [landing, { ...landing, x0: -1.2, x1: 1.2, z0: back - dock, z1: back }] : [landing];
 }
 
-/** What each craft puts into the yard. The order is the number in buildings.bin: only ever add to the end. @type {Record<string, (craft: Craft) => void>} */
-export const CRAFTS = {
-  fisher({ pile, yard: { x0, x1, z0, z1 }, base, dock, detail, random }) {
+/** What each craft puts into the yard. The order is the number in buildings.bin: only ever add to the end. @type {{ name: string, build: (craft: Craft) => void }[]} */
+export const CRAFTS = [
+  { name: 'fisher', build({ pile, yard: { x0, x1, z0, z1 }, base, dock, detail, random }) {
     const wood = [150, 112, 74];
     const middle = (x0 + x1) / 2;
     // A landing of planks along the far edge, and a jetty from it over the water.
@@ -68,9 +68,9 @@ export const CRAFTS = {
     for (const side of [-1, 1]) pile.round(rackX + side * 1.3, base, rackZ + 0.51, 0.04, 1.55, 'pole', wood, PATTERN.wood);
     if (dock) addReedBoat(pile, middle + 2.1, base - 1.95, z0 - dock + 3, 4.2);
     else addReedBoat(pile, middle - 0.6, base + 0.16, z0 + 1, 4.2, false);
-  },
+  } },
 
-  potter({ pile, yard: { x0, x1, z0 }, base, detail, random }) {
+  { name: 'potter', build({ pile, yard: { x0, x1, z0 }, base, detail, random }) {
     const [x, z] = [x1 - 1.7, z0 + 1.7]; // the kiln, with a fire below and smoke holes on top
     pile.round(x, base, z, 1.25, 1.2, 'pole', shade(clay, 0.94), PATTERN.bricks, solid);
     pile.round(x, base + 1.2, z, 1.25, 1.3, 'dovecote', clay, PATTERN.bricks);
@@ -86,9 +86,9 @@ export const CRAFTS = {
     pile.round(wheelX, base + 0.45, wheelZ, 0.38, 0.08, 'pole', [166, 150, 128], PATTERN.plain, solid);
     pile.round(wheelX, base + 0.53, wheelZ, 0.16, 0.34, 'vase', shade(clay, 0.9));
     pile.round(wheelX + 0.75, base, wheelZ, 0.2, 0.36, 'cushion', linen);
-  },
+  } },
 
-  pigeons({ pile, yard: { x0, x1, z0 }, base, detail, random }) { // tall cones full of holes, as farmers by the Nile still build them
+  { name: 'pigeons', build({ pile, yard: { x0, x1, z0 }, base, detail, random }) { // tall cones full of holes, as farmers by the Nile still build them
     [[x0 + 1.7, z0 + 1.6, 6.4], [x1 - 1.8, z0 + 1.7, 5.4], [(x0 + x1) / 2, z0 + 1.7, 4.6]].slice(0, x1 - x0 > 13 ? 3 : 2).forEach(([x, z, high]) => {
       const color = shade([222, 190, 146], lerp(0.95, 1.06, random()));
       pile.round(x, base, z, 1.3, high, 'dovecote', color, PATTERN.wall, solid);
@@ -108,9 +108,9 @@ export const CRAFTS = {
         }
       }
     });
-  },
+  } },
 
-  weaver({ pile, yard: { x0, x1, z0 }, base, detail, random }) {
+  { name: 'weaver', build({ pile, yard: { x0, x1, z0 }, base, detail, random }) {
     // Vats of dye, and long cloths in the same colours.
     cloths.slice(0, 4).forEach((color, i) => {
       const [x, z] = [x0 + 0.8 + i * 1.15, z0 + 0.8];
@@ -131,9 +131,9 @@ export const CRAFTS = {
     for (const up of [0.35, 1.6]) pile.add([x - 0.85, x + 0.85, base + up, base + up + 0.09, z0 + 0.5, z0 + 0.6], HOUSE.wood, PATTERN.wood);
     pile.add([x - 0.7, x + 0.7, base + 0.9, base + 1.6, z0 + 0.54, z0 + 0.56], linen, PATTERN.reed);
     pile.add([x - 0.7, x + 0.7, base + 0.44, base + 0.95, z0 + 0.535, z0 + 0.565], pick(cloths, random), PATTERN.rug);
-  },
+  } },
 
-  brewer({ pile, yard: { x0, x1, z0 }, base, detail, random }) { // big vats over fires, and rows of jars to let the beer rest
+  { name: 'brewer', build({ pile, yard: { x0, x1, z0 }, base, detail, random }) { // big vats over fires, and rows of jars to let the beer rest
     for (let i = 0; i < 3; i++) {
       const [x, z] = [x0 + 1.1 + i * 1.75, z0 + 1.1];
       pile.round(x, base, z, 0.8, 0.45, 'pole', shade(clay, 0.85), PATTERN.bricks, solid);
@@ -148,9 +148,9 @@ export const CRAFTS = {
       if (!detail) pile.round(x, base + 0.7, z0 + 2.9 + row * 0.55, 0.11, 0.09, 'dome', HOUSE.gold);
     }
     for (const [x, z, up] of [[x1 - 0.7, z0 + 0.8, 0], [x1 - 1.3, z0 + 0.9, 0], [x1 - 1, z0 + 0.85, 0.42]]) pile.round(x, base + up, z, 0.3, 0.52, 'cushion', shade([214, 182, 112], lerp(0.9, 1.05, random())), PATTERN.cloth, { solid: !up, extra: 9 }); // barley
-  },
+  } },
 
-  bees({ pile, yard: { x0, x1, z0 }, base, detail, random }) { // hives are long clay pipes that lie on top of each other, and the whole yard blooms
+  { name: 'bees', build({ pile, yard: { x0, x1, z0 }, base, detail, random }) { // hives are long clay pipes that lie on top of each other, and the whole yard blooms
     const wall = { from: x0 + 0.6, to: x1 - 0.6 };
     pile.add([wall.from, wall.to, base, base + 0.35, z0 + 0.2, z0 + 1.3], INTERIOR.stone, PATTERN.bricks, solid);
     for (let row = 0; row < 3; row++) for (let x = wall.from + 0.3 + (row % 2) * 0.25; x < wall.to - 0.25; x += 0.5) {
@@ -168,5 +168,5 @@ export const CRAFTS = {
       const [x, y, z] = [lerp(x0 + 0.6, x1 - 0.6, random()), base + lerp(0.6, 1.7, random()), z0 + lerp(1.4, 2.6, random())];
       pile.add([x - 0.025, x + 0.025, y, y + 0.035, z - 0.018, z + 0.018], i % 2 ? [236, 182, 50] : [60, 44, 30]);
     }
-  },
-};
+  } },
+];

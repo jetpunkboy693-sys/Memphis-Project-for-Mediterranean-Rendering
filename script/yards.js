@@ -68,7 +68,7 @@ export function addYard(pile, { width, depth, reach = 0, dock = 0 }, { back, fro
   // --- Behind the house: a bed along the far edge, and always a way past it ---
   const room = back + depth / 2;
   const deep = Math.min(YARD.bed.deep, room - 1);
-  if (kind.craft) Object.values(CRAFTS)[kind.craft - 1]({ pile, yard: { x0: -width / 2 + 0.3, x1: width / 2 - 0.3, z0: -depth / 2 + 0.1, z1: back }, base: BASE, dock, detail, random });
+  if (kind.craft) CRAFTS[kind.craft - 1].build({ pile, yard: { x0: -width / 2 + 0.3, x1: width / 2 - 0.3, z0: -depth / 2 + 0.1, z1: back }, base: BASE, dock, detail, random });
   else if (deep > 0.5) {
     const long = Math.min(lerp(YARD.bed.long[0], YARD.bed.long[1], random()), half * 2 - 1.4);
     const middle = (random() - 0.5) * (half * 2 - long - 1);

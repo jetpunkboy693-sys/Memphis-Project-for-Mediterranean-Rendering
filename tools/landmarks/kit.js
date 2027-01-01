@@ -9,7 +9,7 @@ import { INKS } from '../../script/signs.js';
 /** Colours by name; only ever add to the end. */
 export const PALETTE = {
   marble: [240, 230, 208], marbleDark: [212, 198, 170], gold: [222, 176, 84], blue: [46, 78, 156], red: [168, 54, 48], wood: [132, 88, 52], dark: [44, 34, 28], paving: [232, 200, 140],
-  limestone: [214, 186, 136], casing: [236, 222, 192], redstone: [198, 134, 94], bentstone: [224, 202, 162], granite: [158, 112, 98], basalt: [64, 62, 70], linen: [228, 214, 184], bronze: [152, 108, 62],
+  limestone: [214, 186, 136], casing: [236, 222, 192], redstone: [204, 156, 118], bentstone: [224, 202, 162], granite: [158, 112, 98], basalt: [64, 62, 70], linen: [228, 214, 184], bronze: [152, 108, 62],
   green: [84, 134, 74], lawn: [134, 154, 88], earth: [204, 168, 118], water: [96, 190, 208], skin: [178, 114, 76], turquoise: [72, 158, 152], floorBlue: [92, 112, 140], floorRed: [148, 74, 58], black: [34, 32, 38], white: [248, 246, 238], glass: [176, 208, 214], clay: [176, 116, 78], sky: [126, 176, 206],
 };
 /** @typedef {keyof typeof PALETTE} Color */
