@@ -3,7 +3,7 @@
 // For reflections, against simple shapes: limbs, trunks and balls.
 // The shadows are drawn in small square blocks on the ground, so they fit the pixel look.
 import * as THREE from 'three';
-import { CITY, DAY, FOG, INTERIOR, LIGHT, SHADOWS, SKY, SUN } from './config.js';
+import { CITY, CLOUDS, DAY, FOG, INTERIOR, LIGHT, SHADOWS, SKY, SUN } from './config.js';
 import { clamp, lerp, smooth, toLinear } from './shorthands.js';
 
 const glsl = (/** @type {number} */ value) => value.toFixed(4);
@@ -24,7 +24,10 @@ const color = (/** @type {number[]} */ value) => new THREE.Color().setRGB(.../**
 export const lightUniforms = {
   SUN: { value: SUN_DIRECTION }, skyColor: { value: color(SKY.color) }, sunGlow: { value: color(SUN.glowColor) }, sunTint: { value: color(SUN.color) },
   shadowPower: { value: 1 }, // 0 = no shadows, 1 = as dark as they get
-  lampPower: { value: 0 }, // 0 = lamps are off, 1 = they shine in full
+  lampPower: { value: 0 }, // 0 = streetlights are off, 1 = they shine in full
+  roomPower: { value: 1 }, // the same for lamps in rooms, which never go off completely
+  dayShare: { value: 1 }, // 1 = it is day
+  cloudColor: { value: color(CLOUDS.day) }, cloudTime: { value: 0 },
 };
 
 /** The light at an hour of the day. isDay: the sun is up, not the moon. place: direction of the one that is up. day, night: how much it is either, 0-1.
@@ -43,6 +46,7 @@ export function lightAt(hour) {
   const rising = smooth(clamp(Math.abs(sunHeight) / 0.14, 0, 1)); // sun and moon change places while neither gives light
   return {
     isDay, place, day, night,
+    clouds: mixAll(CLOUDS.day, CLOUDS.dusk, CLOUDS.night),
     sky: mixAll(SKY.color, DAY.dusk.sky, DAY.night.sky),
     tintHaze: (/** @type {number[]} */ haze) => mixAll(haze, DAY.dusk.haze, DAY.night.haze),
     disc: isDay ? mixAll(SUN.color, [255, 190, 112], [255, 150, 90]) : [214, 226, 246], // the sun or moon itself
@@ -65,6 +69,9 @@ export function setHour(hour) {
   lightUniforms.sunGlow.value.copy(light.isDay ? color(SUN.glowColor) : color([84, 104, 150]));
   lightUniforms.shadowPower.value = light.shadowPower;
   lightUniforms.lampPower.value = smooth(clamp(1 - light.day * 2.5, 0, 1)); // they come on at dusk
+  lightUniforms.roomPower.value = Math.max(INTERIOR.light.byDay, lightUniforms.lampPower.value);
+  lightUniforms.dayShare.value = light.day;
+  lightUniforms.cloudColor.value.copy(color(light.clouds));
   return light;
 }
 
@@ -74,8 +81,37 @@ uniform vec3 skyColor;
 uniform vec3 sunGlow;
 uniform vec3 sunTint;
 uniform float shadowPower;
+uniform vec3 cloudColor;
+uniform float cloudTime;
+float cloudHash(vec2 spot) { return fract(sin(dot(spot, vec2(127.1, 311.7))) * 43758.5453); }
+float cloudNoise(vec2 spot) {
+  vec2 cell = floor(spot);
+  vec2 part = spot - cell;
+  part *= part * (3.0 - 2.0 * part);
+  return mix(mix(cloudHash(cell), cloudHash(cell + vec2(1.0, 0.0)), part.x), mix(cloudHash(cell + vec2(0.0, 1.0)), cloudHash(cell + 1.0), part.x), part.y);
+}
+// How thick the clouds are at a square of their layer, from 0 to 1.
+float cloudAt(vec2 square) {
+  vec2 spot = square * ${glsl(CLOUDS.size)};
+  float value = cloudNoise(spot * 0.9) * 0.55 + cloudNoise(spot * 2.3 + 7.0) * 0.3 + cloudNoise(spot * 5.9 - 3.0) * 0.15;
+  return smoothstep(${glsl(0.8 - CLOUDS.cover * 0.8)}, ${glsl(0.92 - CLOUDS.cover * 0.8)}, value);
+}
+vec3 addClouds(vec3 color, vec3 direction) {
+  float show = smoothstep(${glsl(CLOUDS.from[0])}, ${glsl(CLOUDS.from[1])}, direction.y);
+  if (show <= 0.0) return color;
+  // They lie in a flat layer, cut into squares. Towards the horizon those get smaller than a pixel, so the squares grow with the distance.
+  float grow = exp2(max(0.0, floor(log2(0.5 / max(direction.y, 0.02)))));
+  vec2 square = floor((direction.xz / (direction.y + 0.1) + cloudTime * ${glsl(CLOUDS.speed)} * vec2(0.8, 0.6)) / ${glsl(CLOUDS.size)} / grow) * grow;
+  float thick = cloudAt(square);
+  if (thick <= 0.0) return color;
+  // The side that looks away from the sun is a shade darker.
+  float behind = cloudAt(square + floor(SUN.xz * 4.0 + 0.5));
+  vec3 cloud = cloudColor * (behind > 0.5 ? ${glsl(CLOUDS.shade)} : 1.0);
+  return mix(color, cloud, floor(thick * 3.0 + 0.5) / 3.0 * show * ${glsl(CLOUDS.strength)});
+}
 vec3 skyAt(vec3 direction, vec3 haze) {
   vec3 color = mix(haze, skyColor, floor(smoothstep(0.0, ${glsl(SKY.clearFrom)}, direction.y) * ${glsl(FOG.skySteps)} + 0.5) / ${glsl(FOG.skySteps)});
+  color = addClouds(color, direction);
   float near = max(0.0, dot(direction, SUN));
   color += sunGlow * (${glsl(SUN.glow)} * pow(near, 90.0) + ${glsl(SUN.glow * 0.45)} * pow(near, 10.0));
   return color;
@@ -105,7 +141,7 @@ const plantSpots = new THREE.DataTexture(new Float32Array(SHADOWS.plants * 8), S
 const vec4s = (/** @type {number} */ count) => ({ value: Array.from({ length: count }, () => new THREE.Vector4()) });
 /** Lamps in the rooms nearby, and streetlights. frames: x and z of the middle of their house, and the cosine and sine of its turn. spots: in the house's own metres; w is the floor of the room. */
 export const lampUniforms = {
-  lampPower: lightUniforms.lampPower, townHeight: { value: 0 }, lampCount: { value: 0 }, lampSpots: vec4s(INTERIOR.light.most), lampRooms: vec4s(INTERIOR.light.most), lampFrames: vec4s(INTERIOR.light.most),
+  lampPower: lightUniforms.lampPower, roomPower: lightUniforms.roomPower, townHeight: { value: 0 }, lampCount: { value: 0 }, lampSpots: vec4s(INTERIOR.light.most), lampRooms: vec4s(INTERIOR.light.most), lampFrames: vec4s(INTERIOR.light.most),
   streetCount: { value: 0 }, streetLamps: vec4s(CITY.lights.most),
 };
 /** @param {number} wide @param {number} high */
@@ -411,6 +447,7 @@ vec3 shadowAt(vec3 spot) {
 /** lampAt: the light of lamps and streetlights at a spot, both in local metres. side: where the surface looks. findLamp: the lamp of the room that a spot lies in, or -1. Walls keep its light inside.
  * toFrame, turnTo: from local metres to the own ones of a lamp's house. Needs townHeight. */
 export const LAMP_CODE = `uniform float lampPower;
+uniform float roomPower;
 uniform int lampCount;
 uniform vec4 lampSpots[${INTERIOR.light.most}];
 uniform vec4 lampRooms[${INTERIOR.light.most}];
@@ -429,10 +466,9 @@ int findLamp(vec3 spot) {
   return -1;
 }
 vec3 lampLight(int lamp, vec3 place, vec3 side) {
-  if (lampPower < 0.01) return vec3(0.0);
   vec3 way = lampSpots[lamp].xyz - place;
   float facing = 0.4 + 0.6 * max(0.0, dot(side, normalize(way)));
-  return ${vec3(toLinear(INTERIOR.lamp))} * lampPower * ${glsl(INTERIOR.light.power)} * facing / (1.0 + dot(way, way) * ${glsl(INTERIOR.light.fade)});
+  return ${vec3(toLinear(INTERIOR.lamp))} * roomPower * ${glsl(INTERIOR.light.power)} * facing / (1.0 + dot(way, way) * ${glsl(INTERIOR.light.fade)});
 }
 // Light is drawn in squares that lie on the surface.
 vec3 snapTo(vec3 spot, vec3 side, float size) {

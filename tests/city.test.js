@@ -270,7 +270,7 @@ test('no plot lies on a street or on another plot, and each takes whole cells', 
 
 test('alleys between winding houses reach the sidewalk and are full of plants, but the path stays free', () => {
   const between = memphis.road / 2 + memphis.sidewalk;
-  const pretty = layout.alleys.filter(({ isPretty }) => isPretty);
+  const pretty = layout.alleys.filter(({ sort }) => sort === 'path');
   let plants = 0;
   for (const alley of pretty) {
     const way = alleyWay(alley);
@@ -336,8 +336,8 @@ test('planters, lights and signals stand where they belong', () => {
     const door = placeAt(lot, (plan.door.from + plan.door.to) / 2, plan.front + 0.5);
     assert.ok(Math.hypot(stand.x - door.x, stand.z - door.z) > 1);
   }
-  const alleys = layout.alleys.filter(({ isPretty }) => !isPretty);
-  assert.ok(alleys.length > 10 && layout.alleys.length > alleys.length + 20);
+  const count = (/** @type {string} */ name) => layout.alleys.filter(({ sort }) => sort === name).length;
+  assert.ok(count('boulevard') > 10 && count('path') > 50 && count('gap') > 60, `${count('boulevard')} boulevards, ${count('path')} paths, ${count('gap')} narrow alleys`);
   assert.ok(Math.abs(spotOnEdge(network.edges[0], 0).x - network.edges[0].from.x) < 1e-6);
 });
 
@@ -372,6 +372,27 @@ test('every crossing with lights or an island has crosswalks, and parking bays o
     assert.ok(!layout.alleys.some((alley) => isIn(placeAt(alley, 0, alley.depth / 2 + alley.reach + 1), 0)), 'parking in front of an alley');
     assert.equal(layout.groundAt(bay.x, bay.z), 0);
     assert.ok(layout.bays.every((other) => other === bay || !collide(bay, other, 0)));
+  }
+});
+
+test('somebody can walk through every narrow alley and every boulevard', () => {
+  const ways = layout.alleys.filter(({ sort }) => sort !== 'path');
+  for (const alley of ways) {
+    const solids = buildAlley(alley, 0).filter(({ solid, y1, y0 }) => solid && y1 > CITY.kerb + PHYSICS.stepUp && y0 < CITY.kerb + PHYSICS.tall);
+    const half = alley.width / 2;
+    if (alley.sort === 'gap') assert.ok(solids.length > 1, 'an empty alley');
+    // From one end to the other, 10 cm at a time, somewhere between the walls.
+    const spots = Array.from({ length: 41 }, (_, i) => (i / 40 - 0.5) * 2 * (half - PHYSICS.body + 0.01));
+    let open = spots.map(() => true);
+    for (let z = alley.depth / 2; z > -alley.depth / 2; z -= 0.1) {
+      const isFree = spots.map((x) => solids.every(({ x0, x1, z0, z1 }) => Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1)) > PHYSICS.body - 0.02));
+      const next = isFree.map((free, i) => free && open[i]);
+      // Sideways as far as it is free.
+      for (let i = 1; i < next.length; i++) next[i] ||= isFree[i] && next[i - 1];
+      for (let i = next.length - 2; i >= 0; i--) next[i] ||= isFree[i] && next[i + 1];
+      open = next;
+      assert.ok(open.some(Boolean), `no way through a ${alley.sort}`);
+    }
   }
 });
 

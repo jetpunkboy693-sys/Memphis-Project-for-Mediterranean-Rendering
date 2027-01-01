@@ -1,7 +1,7 @@
 // Renderer: the 320 x 240 screen, and what the land looks like.
 import * as THREE from 'three';
 import { BLOOM, BLOT_SEED, BLOTS, CHUNK, FOG, GRASS, GREEN, GROOVES, HEAT, LOOK, SCREEN, SHAPE, SHORE, STRATA, SURFACES, VIEW, WATER, WIND } from './config.js';
-import { casterUniforms, haze, LAMP_CODE, RAY_CODE, REFLECTED_COLORS, SKY_CODE } from './light.js';
+import { casterUniforms, haze, LAMP_CODE, lightUniforms, RAY_CODE, REFLECTED_COLORS, SKY_CODE } from './light.js';
 import { toLinear } from './shorthands.js';
 import { WATERLINE_CODE } from './waterline.js';
 
@@ -109,7 +109,7 @@ ${weights.map((weight, i) => (i ? [1, -1] : [1]).map((side) => `  sum += texelFe
   }`;
   /** @type {[THREE.Mesh, THREE.WebGLRenderTarget][]} */
   const glowSteps = [[createGlowStep(picture.texture, bright), glow], [createGlowStep(glow.texture, blur), aside], [createGlowStep(aside.texture, blur, 1), glow]];
-  const uniforms = { picture: { value: picture.texture }, depths: { value: picture.depthTexture }, windTime, heat: { value: 0 }, pitch: { value: 0 }, near: { value: VIEW.near }, glow: { value: glow.texture } };
+  const uniforms = { picture: { value: picture.texture }, depths: { value: picture.depthTexture }, windTime, heat: { value: 0 }, pitch: { value: 0 }, near: { value: VIEW.near }, glow: { value: glow.texture }, dayShare: lightUniforms.dayShare };
   const screen = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
     uniforms,
     vertexShader: 'void main() {\n  gl_Position = vec4(position.xy, 0.0, 1.0);\n}',
@@ -121,6 +121,7 @@ uniform float heat;
 uniform float pitch;
 uniform float near;
 uniform sampler2D glow;
+uniform float dayShare;
 const ivec2 LAST = ivec2(${SCREEN.width - 1}, ${SCREEN.height - 1});
 float distanceAt(ivec2 spot) {
   return near * ${toGlsl(VIEW.far)} / (${toGlsl(VIEW.far)} - texelFetch(depths, spot, 0).r * (${toGlsl(VIEW.far)} - near));
@@ -138,6 +139,7 @@ void main() {
     if (distanceAt(other) > ${toGlsl(HEAT.from)}) spot = other; // nothing near may smear
   }
   gl_FragColor = vec4(texelFetch(picture, spot, 0).rgb + texelFetch(glow, spot / ${BLOOM.block}, 0).rgb * ${toGlsl(BLOOM.strength)}, 1.0);
+  gl_FragColor.rgb *= mix(1.0, ${toGlsl(LOOK.bright)}, dayShare);
   // What is too bright for the screen keeps its colour, and only turns a little paler. Cut off, warm light would turn yellow and then green.
   float most = max(gl_FragColor.r, max(gl_FragColor.g, gl_FragColor.b));
   if (most > 1.0) gl_FragColor.rgb = mix(gl_FragColor.rgb / most, vec3(1.0), 0.5 - 0.5 / most);
@@ -145,6 +147,9 @@ void main() {
   // A bit of contrast, warm light and cool shade, and then as few shades as the PS1 had, mixed in a fixed pattern.
   vec3 shown = clamp(gl_FragColor.rgb, 0.0, 1.0);
   shown = mix(shown, shown * shown * (3.0 - 2.0 * shown), ${toGlsl(LOOK.contrast)});
+  // By day, pale colours get richer. Strong ones hardly change, so nothing turns garish.
+  float strong = max(shown.r, max(shown.g, shown.b)) - min(shown.r, min(shown.g, shown.b));
+  shown = mix(vec3(dot(shown, vec3(0.3, 0.6, 0.1))), shown, 1.0 + dayShare * ${toGlsl(LOOK.vivid)} * (1.0 - strong));
   shown += (dot(shown, vec3(0.3, 0.6, 0.1)) - 0.45) * vec3(1.0, 0.1, -1.0) * ${toGlsl(LOOK.warm)};
   gl_FragColor.rgb = floor(clamp(shown, 0.0, 1.0) * ${toGlsl(LOOK.shades - 1)} + ditherAt()) / ${toGlsl(LOOK.shades - 1)};
 }`,
@@ -374,7 +379,8 @@ float greenShare(float metres) { return smoothstep(${toGlsl(GREEN.soft[0])}, ${t
 // Sand bleeds into the green land in square patches: every patch lies nearer to the desert than it really is, each by its own amount.
 float bleedAt() {
   float metres = metresGreen(vDry);
-  if (metres <= 0.0 || metres > ${toGlsl(GREEN.fade + GREEN.soft[1] + 20)}) return metres;
+  if (metres <= 0.0) return -99.0; // or a thin green line would show along the border
+  if (metres > ${toGlsl(GREEN.fade + GREEN.soft[1] + 20)}) return metres;
   float pull = 0.0;
   float onScreen = max(fwidth(vPlace.x), fwidth(vPlace.z));
   ${GREEN.bleed.map(({ size, share }, i) => `pull += ${toGlsl(share)} * mix(float(scramble(uvec2(ivec2(floor(vPlace.xz / ${toGlsl(size)})) + vChunk * ${CHUNK.size / size}), ${400 + i}u) & 255u) / 255.0, 0.5, smoothstep(0.7, 2.0, onScreen / ${toGlsl(size)}));`).join('\n  ')}

@@ -5,7 +5,7 @@ import test from 'node:test';
 import { BIOMES, CHUNK, DETAIL_LEVELS, PLANTS, SHORE } from '../script/config.js';
 import { PLANT_NUMBERS } from '../script/flora.js';
 import { openPlants } from '../script/plantDecompresser.js';
-import { aboveWater, buildChunkShape, grassLeft, isSheet, loadTerrain, TILE_QUADS, TILE_SIZE } from '../script/proceduralGenerator.js';
+import { aboveWater, buildChunkShape, grassLeft, isSheet, loadTerrain, metresGreen, readTileGround, TILE_QUADS, TILE_SIZE } from '../script/proceduralGenerator.js';
 import { packPlants, plantDir, readPlantSources } from '../tools/compilePlants.js';
 import { packTerrain, readAllSources } from '../tools/compilePoints.js';
 
@@ -97,12 +97,36 @@ test('plants are the same every time, keep apart, and crowd on the banks of the 
   console.log(`${river.all.length} plants in a chunk by the river, ${desert.all.length} in the desert`);
 });
 
+test('trees stop where the sand begins: only desert plants grow on it', async () => {
+  const plantFile = openPlants(new Uint8Array(await readFile(new URL('plants.bin', plantDir))));
+  let [onSand, inGreen] = [0, 0];
+  for (const [chunkX, chunkZ] of [[-1, -1], [-2, -1]]) { // the fields and dunes of Saqqara, where the game starts
+    const { plants, tiles } = await buildChunkShape(terrain, chunkX, chunkZ, true, plantFile);
+    assert.ok(plants);
+    for (let at = 0; at < plants.list.length; at += PLANT_NUMBERS) {
+      /** @type {number[]} */
+      const [x, z, kind] = [plants.list[at] + CHUNK.size / 2, plants.list[at + 2] + CHUNK.size / 2, plants.list[at + 3]];
+      const [column, row] = [Math.floor(x / TILE_SIZE), Math.floor(z / TILE_SIZE)];
+      /** @type {import('../script/proceduralGenerator.js').TileShape} */
+      const tile = tiles[row * CHUNK.tilesPerSide + column];
+      const { spot } = readTileGround(tile.positions, tile.finest, x - column * TILE_SIZE, z - row * TILE_SIZE);
+      const green = tile.dry ? metresGreen(tile.dry[spot]) : tile.marks[spot * 4 + 3] ? Infinity : -Infinity;
+      if (PLANTS[kind].onSand) onSand += Number(green < 0);
+      else {
+        assert.ok(green >= 50, `${PLANTS[kind].name} stands ${-green} m out in the sand`);
+        inGreen++;
+      }
+    }
+  }
+  assert.ok(onSand > 10 && inGreen > 100, `${onSand} on sand, ${inGreen} in the green`);
+});
+
 test('a planting only grows where it is drawn, and joins over chunk and region borders', async () => {
   const id = /** @type {import('../script/config.js').Plant} */ (PLANTS.find(({ name }) => name === 'olive')).id;
   // An orchard in straight rows on the corner of four regions, which also lies in the middle of a chunk.
   const ring = [[-300, -300], [300, -300], [300, 300], [-300, 300]].map(([x, z]) => ({ x, z }));
   const orchard = openPlants(packPlants([{ order: 1, clumps: 0, plants: [[id, 100]] }], [{ planting: 0, isArea: true, width: 0, rings: [ring] }]));
-  const flat = await loadTerrain(await packTerrain({ curves: [{ points: [{ x: 0, z: 0, y: 40 }] }], styles: [], shapes: [] }), [{ name: 'plain', color: [1, 1, 1] }]);
+  const flat = await loadTerrain(await packTerrain({ curves: [{ points: [{ x: 0, z: 0, y: 40 }] }], styles: [], shapes: [] }), [{ name: 'plain', color: [1, 1, 1], grass: 1 }]); // trees need green land
   const { plants } = await buildChunkShape(flat, 0, 0, true, orchard);
   assert.ok(plants);
   const spots = Array.from({ length: plants.list.length / PLANT_NUMBERS }, (_, i) => [plants.list[i * PLANT_NUMBERS], plants.list[i * PLANT_NUMBERS + 2]]);

@@ -72,11 +72,10 @@ void main() {
   #include <colorspace_fragment>
 }`,
     side: THREE.BackSide,
-    depthTest: false,
     depthWrite: false,
   }));
   sky.frustumCulled = false; // it is drawn around the camera, wherever that is
-  sky.renderOrder = -9; // before everything else, also before the cities
+  sky.renderOrder = 9; // after everything solid, so that the sky and its clouds are only worked out where they show
   scene.add(sky);
 
   // --- Sun: the cube that rocks are made of, far away and glowing. Hills can hide it ---
@@ -119,6 +118,7 @@ void main() {
       const light = setHour(hour);
       this.heat = light.day;
       stars.value = light.night;
+      lightUniforms.cloudTime.value = windTime.value;
       sunLight.position.set(light.place[0], light.place[1], light.place[2]);
       sunLight.intensity = light.sunStrength;
       setColor(sunLight.color, light.sun);

@@ -179,7 +179,7 @@ function furnishRoom(pile, room, random) {
   const { x, y, z } = lampOf(room);
   pile.add([x - 0.012, x + 0.012, y + 0.16, room.top, z - 0.012, z + 0.012], HOUSE.dark);
   pile.round(x, y + 0.1, z, 0.2, 0.14, 'lampshade', HOUSE.gold, PATTERN.metal);
-  pile.round(x, y - 0.06, z, 0.11, 0.18, 'ball', INTERIOR.lamp, PATTERN.glow);
+  pile.round(x, y - 0.06, z, 0.11, 0.18, 'ball', INTERIOR.lamp, PATTERN.glow, { extra: 1 });
   return found;
 }
 

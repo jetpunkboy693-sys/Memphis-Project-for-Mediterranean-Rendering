@@ -150,9 +150,10 @@ export const FLORA_SEED = 3;
 /** @typedef {{ height: number, radius: number[], lean?: number, rows?: number, stripe?: number, forks?: number, forkAt?: number, reach?: number, sides?: number, color: number[] }} Trunk */
 /** @typedef {{ kind: 'fronds' | 'fans' | 'cards' | 'reeds' | 'pads', count: number, long: number, wide: number, radius?: number, flat?: number, rise?: number, leaf: number[],
  *   color: number[], bloom?: { color: number[], share: number, size: number } }} Crown */
-/** @typedef {{ name: string, id: number, room: number, solid: number, simpleFrom: number, hiddenFrom: number, size: number[], slim: number[], floats?: boolean, trunk?: Trunk, crown: Crown,
+/** @typedef {{ name: string, id: number, room: number, solid: number, onSand?: boolean, simpleFrom: number, hiddenFrom: number, size: number[], slim: number[], floats?: boolean, trunk?: Trunk, crown: Crown,
  *   shadow?: 'palm' | 'tree' | 'shrub', above: number[] }} Plant */
 /** @type {Plant[]} */
+// onSand: it grows in the desert too. Everything else stops where the sand begins.
 export const PLANTS = [
   { name: 'date palm', id: 0b0001_000000000001, room: 2.2, solid: 0.32, simpleFrom: 60, hiddenFrom: 1900, size: [0.7, 1.25], slim: [0.9, 1.2],
     trunk: { height: 9, radius: [0.3, 0.19], lean: 0.8, rows: 3.2, stripe: 1, color: [168, 134, 98] },
@@ -186,7 +187,7 @@ export const PLANTS = [
     trunk: { height: 0.8, radius: [0.07, 0.03], forks: 3, forkAt: 0.1, reach: 0.4, sides: 3, color: [140, 116, 90] },
     crown: { kind: 'cards', count: 12, long: 1, wide: 0.32, radius: 0.55, flat: 0.9, rise: 0.9, leaf: [0.7, 6.5], color: [112, 144, 70], bloom: { color: [232, 214, 176], share: 0.5, size: 0.11 } },
     shadow: 'shrub', above: [1.2, 99] },
-  { name: 'white broom', id: 0b0011_000000000011, room: 1.4, solid: 0, simpleFrom: 45, hiddenFrom: 500, size: [0.7, 1.4], slim: [0.75, 1.05], // the one that likes the desert
+  { name: 'white broom', id: 0b0011_000000000011, onSand: true, room: 1.4, solid: 0, simpleFrom: 45, hiddenFrom: 500, size: [0.7, 1.4], slim: [0.75, 1.05], // the one that likes the desert
     trunk: { height: 0.5, radius: [0.09, 0.03], forks: 4, forkAt: 0.1, reach: 0.35, sides: 3, color: [150, 130, 102] },
     crown: { kind: 'cards', count: 9, long: 1.6, wide: 0.22, radius: 0.4, flat: 0.8, rise: 1.9, leaf: [0.22, 5], color: [150, 160, 116], bloom: { color: [240, 234, 222], share: 0.8, size: 0.1 } },
     shadow: 'shrub', above: [3, 999] },
@@ -318,8 +319,10 @@ export const CITY = {
   // Where people cross, in metres past the end of the crossing: the stripes, and then the line where cars wait. Signals and lights stand at that line.
   crosswalk: { from: 0.5, to: 3.1, stop: 3.7, color: [226, 220, 202], studs: [214, 168, 84] },
   // Parking bays, cut into the sidewalk wherever there is room between planters, lights, crossings and alleys. long, deep: of one space. chance: share of the places that get one.
-  parking: { long: 5.4, deep: 2.1, most: 3, apart: 0.35, chance: 0.85, color: [92, 88, 88] },
-  dumpsters: 13, // metres between two in an alley, about
+  parking: { long: 5.4, deep: 2.1, most: 3, apart: 0.35, chance: 0.85, color: [108, 103, 102] },
+  gap: { depth: 12, every: [1.1, 2.2] }, // the narrow alleys between two houses of a grid: how deep they are, and metres between the bins and boxes in them
+  // Boulevards for people behind the houses of a grid. every: metres between two pairs of lantern posts. high: of their lights.
+  boulevard: { every: 8, high: 3.15 },
   // reach: metres from which a door can be opened. seconds: that it takes. most: doors that can be open at the same time. shutsAt: metres from the player at which it falls shut.
   doors: { reach: 2.1, seconds: 0.45, most: 8, shutsAt: 30 },
   insideUntil: 20, // furniture is only drawn in houses this near, and only in rooms that show through a window or door
@@ -327,7 +330,7 @@ export const CITY = {
   roomsUntil: 30, // houses this near have rooms; up to detailUntil they have windows; further off they are plain shapes
   detailUntil: 120,
   adjacent: 38, // metres: while somebody is indoors, houses further away than this are not drawn
-  asphalt: [56, 54, 56], sandstone: [232, 200, 140], kerbColor: [206, 142, 78], lineColor: [222, 190, 112], planterColor: [222, 150, 76], soil: [122, 92, 62], iron: [52, 60, 62], dumpster: [[62, 104, 92], [70, 92, 128], [126, 86, 58]],
+  asphalt: [78, 75, 76], sandstone: [232, 200, 140], kerbColor: [206, 142, 78], lineColor: [222, 190, 112], planterColor: [222, 150, 76], soil: [122, 92, 62], iron: [52, 60, 62], bins: [[62, 104, 92], [70, 92, 128], [126, 86, 58], [96, 100, 104]], cardboard: [[190, 150, 102], [172, 132, 86], [204, 168, 122]], flags: [[196, 62, 52], [58, 98, 160], [226, 176, 74], [88, 138, 92], [232, 222, 200]],
   garden: { path: 2.2, edge: 1.6, treeSize: 1 },
   // Flush with the sidewalk. Room for a tree in the middle and a bush on each side.
   planter: { every: 12, long: 3, wide: 1.15, high: 0.025, rim: 0.13, fromKerb: 0.4, fromCorner: 7, bushAt: 1, treeSize: 0.62, bushSize: 0.6 },
@@ -375,8 +378,8 @@ export const INTERIOR = {
   leaf: [88, 128, 62], blossoms: [[222, 84, 92], [238, 190, 76], [176, 128, 206], [238, 232, 224]], pollen: [240, 206, 96],
   lamp: [255, 206, 122],
   lit: 0.7, // share of the windows that have light behind them at night
-  // Lamps are off by day. power: how bright they make a room. fade: how quickly that gets less with distance. most: lamps that can shine at the same time, the nearest first.
-  light: { power: 1.5, fade: 0.07, most: 24, outside: 1.6 }, // outside: of the light that falls out of windows
+  // power: how bright they make a room. fade: how quickly that gets less with distance. most: lamps that can shine at the same time, the nearest first.
+  light: { power: 1.5, fade: 0.07, most: 24, outside: 1.6, byDay: 0.6 }, // byDay: share of their light that is also on by day, because windows alone leave rooms dull (the user's wish). outside: of the light that falls out of windows
   // Shadows of furniture and people, away from the lamp. most: things in one room that throw one. room: brightness of a room by day, as a share of the light from all around; the sun itself never reaches in. day: what is left of that in a shadow.
   // night: share of the lamp's light that still gets there. block: they are drawn in squares of this size, in metres.
   shadow: { most: 24, holes: 6, room: 1.3, day: 0.66, night: 0.22, block: 0.0625 }, // holes: windows and doors of a room that light can pass
@@ -402,7 +405,9 @@ export const DAY = {
 export const HEAT = { strongest: 1.5, from: 60, full: 900, inWater: 0.2 };
 
 export const LIGHT = {
-  sun: { color: [255, 241, 214], strength: 2.9, direction: [-0.7, 0.85, 0.3] }, // direction: only for the shade painted on dunes; the real one follows DAY
+  sun: { color: [255, 241, 214], strength: 3.2, direction: [-0.7, 0.85, 0.3] }, // direction: only for the shade painted on dunes; the real one follows DAY
+  // Sunny ground throws warm light back onto the walls around it. power: as a share of the sun. fade: metres up over which most of it is lost.
+  bounce: { color: [255, 214, 158], power: 0.42, fade: 9 },
   // Light from all around: from the sky, and thrown back by the bright ground.
   sky: { color: [212, 234, 255], ground: [246, 216, 176], strength: 1.5 },
 };
@@ -471,7 +476,7 @@ export const SHADOWS = {
   block: 0.0625, // they are drawn in squares of this size
   light: [0.58, 0.64, 0.74], // what is left of red, green and blue in a shadow: a bit cooler, because the blue sky still shines there
   buildings: 24, // groups of boxes that can cast one at the same time, the nearest first: a house, or something on a street
-  boxes: 192, // that they are all made of: parts of houses, washing, awnings, lights, dumpsters
+  boxes: 192, // that they are all made of: parts of houses, washing, awnings, lights, posts
 };
 
 // Flowing water. Ripples drift along the river, in a few pictures per second.
@@ -518,7 +523,8 @@ export const BLOOM = { from: 0.92, full: 1.35, strength: 0.34, block: 2, reach: 
 
 // The last touch on the picture. contrast: 0 = none. warm: bright parts turn a little warmer and dark ones a little cooler.
 // shades: of red, green and blue each. The PS1 had 32 and mixed pixels in a dither pattern between them; with 64 the pattern is the same, but too faint to show as a grid in the sky.
-export const LOOK = { contrast: 0.14, warm: 0.035, shades: 64 };
+// vivid, bright: by day only: pale colours get richer, strong ones hardly change; and everything is a bit brighter.
+export const LOOK = { contrast: 0.14, warm: 0.035, shades: 64, vivid: 0.17, bright: 1.08 };
 
 // Old TV look (V), drawn in game pixels. scanline: how dark every second row of game pixels is. 0 = not at all, 1 = black.
 // vignette: how dark the corners get. from, to: where that starts and is complete; 0 = the middle of the picture, 1 = the middle of a side.
@@ -550,4 +556,6 @@ export const FOG = {
   ],
 };
 // The sky is haze at the horizon and turns into its own colour at this height: 0 = the horizon, 1 = straight up.
-export const SKY = { color: [169, 202, 216], clearFrom: 0.3 };
+export const SKY = { color: [132, 186, 224], clearFrom: 0.3 };
+// Small clouds of square puffs that drift with the wind. cover: share of the sky. size: of one square, as a share of the height they fly at. from: height above the horizon where they begin to show, as for clearFrom.
+export const CLOUDS = { cover: 0.34, size: 0.055, speed: 0.006, from: [0.05, 0.16], strength: 0.85, day: [255, 250, 240], dusk: [250, 190, 148], night: [40, 54, 92], shade: 0.86 };

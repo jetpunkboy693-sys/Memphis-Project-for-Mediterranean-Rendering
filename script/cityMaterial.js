@@ -2,7 +2,7 @@
 // from the place on the block and a few sums. Every pattern fades once it gets smaller than a pixel of the screen, which stops shimmering.
 import * as THREE from 'three';
 import { PATTERN, PROFILES } from './blocks.js';
-import { CITY, HOUSE, INTERIOR, YARD } from './config.js';
+import { CITY, HOUSE, INTERIOR, LIGHT, YARD } from './config.js';
 import { casterUniforms, LAMP_CODE, ROOM_SHADOW_CODE } from './light.js';
 import { BLOTS_FRAGMENT, makeSolid, SHADOW_FRAGMENT, toGlsl, windTime } from './renderer.js';
 import { PAVING } from './roads.js';
@@ -313,6 +313,9 @@ if (lamp >= 0) {
   gl_FragColor.rgb += diffuseColor.rgb * lampLight(lamp, place, side) * (isDark ? ${toGlsl(INTERIOR.shadow.night)} : 1.0);
 } else {
   if (dot(sideNow, SUN) > 0.0) gl_FragColor.rgb *= shadowAt(spotNow);
+  // The sunny ground throws warm light back, most of it at the foot of walls and under awnings.
+  float bounce = dayShare * SUN.y * (0.5 - 0.5 * sideNow.y) / (1.0 + max(0.0, spotNow.y - townHeight) * ${toGlsl(1 / LIGHT.bounce.fade)});
+  gl_FragColor.rgb += diffuseColor.rgb * directionalLights[0].color * ${colorOf(LIGHT.bounce.color)} * ${toGlsl(LIGHT.bounce.power / Math.PI * 2)} * bounce;
   // Less sky shines on the foot of a wall, and on the ground beside it.
   float up = spotNow.y - townHeight - ${toGlsl(CITY.kerb)};
   if (up < 1.2) gl_FragColor.rgb *= sideNow.y > 0.7 ? (up < 0.3 && dot(vAway, vAway) < 900.0 ? skyBeside(spotNow) : 1.0) : 0.8 + 0.2 * smoothstep(0.0, 1.1, floor(up * 8.0) / 8.0);
@@ -324,12 +327,13 @@ const BLOCK_FRAGMENT = {
 ${SHADOW_FRAGMENT}
 ${LAMP_CODE}
 ${ROOM_SHADOW_CODE}
+uniform float dayShare;
 ${BLOCK_PATTERNS}`,
   color_fragment: `int kind = int(vPattern.x + 0.5);
 diffuseColor.rgb *= addPattern(kind == ${PATTERN.wall} || kind == ${PATTERN.earth} || kind == ${PATTERN.paving} ? addAllBlots(vTint, 1.0) : vTint);`,
   // Lamps, traffic lights, and windows seen from outside, shine by themselves.
   opaque_fragment: `if (kind == ${PATTERN.glow}) {
-  float lit = vPattern.y > 0.5 ? 1.0 : lampPower; // embers glow by day too
+  float lit = vPattern.y > 0.5 ? 1.0 : lampPower; // embers and lamps in rooms shine by day too
   gl_FragColor.rgb = mix(gl_FragColor.rgb, vTint * 1.9, lit);
 } else if (kind == ${PATTERN.signal}) {
   // vPattern.y: 0 = red, 1 = yellow, 2 = green, and 3 more for the streets that cross.
@@ -402,6 +406,7 @@ vKind = kind;`,
 ${SHADOW_FRAGMENT}
 ${LAMP_CODE}
 ${ROOM_SHADOW_CODE}
+uniform float dayShare;
 ${SHARED_PATTERNS}
 varying vec4 vRoad;
 flat varying float vKind;

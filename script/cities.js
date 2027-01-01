@@ -200,7 +200,7 @@ function createCity(city, { kinds, specials }) {
   const things = [
     ...layout.lights.map((stand) => createThing(stand, 1.5, 1.5, high + 0.6, 190, buildLight)),
     ...layout.signals.map((signal) => createThing(signal, 0.3, 0.3, 3.6, 150, (detail) => buildSignal(signal.phase, detail))),
-    ...layout.alleys.map((alley) => createThing(alley, Math.max(alley.width / 2, ...alley.sides.map(Math.abs)) + 0.6, alley.depth / 2 + alley.reach, 3, 110, (detail) => buildAlley(alley, detail))),
+    ...layout.alleys.map((alley) => createThing(alley, Math.max(alley.width / 2, ...alley.sides.map(Math.abs)) + 0.6, alley.depth / 2 + alley.reach, 4, alley.sort === 'gap' ? 60 : 110, (detail) => buildAlley(alley, detail), alley.sort === 'gap' ? 16 : 30)),
     ...layout.gardens.map((garden) => createThing(garden, garden.width / 2, garden.depth / 2, 2.4, 220, (detail) => (garden.width > 8 ? buildGarden(garden, detail) : buildPocketGarden(garden, detail)), 55)),
     ...layout.network.islands.map((island, i) => createThing({ ...island, turn: 0 }, 3, 3, 1.5, 250, (detail) => buildIsland(city.seed + i, detail), 50)),
   ];
@@ -396,7 +396,10 @@ export function createCities(scene, origin, files) {
       return lamps.map((lamp, room) => ({ frame, lamp, holes: holes[room].filter(({ door }) => !door || isOpen(door)), away: Math.hypot(lamp.x - own.x, lamp.y + found.city.y - eye.y, lamp.z - own.z) }));
     }).sort((a, b) => a.away - b.away));
     const height = found.mesh.position.y + CITY.kerb + CITY.lights.high - 0.32; // right below the shade, which would be in its own way
-    setStreetLamps(found.layout.lights.map((light) => ({ light, away: Math.hypot(light.x - spot.x, light.z - spot.z) })).sort((a, b) => a.away - b.away).slice(0, CITY.lights.most).map(({ light }) => ({ ...toLocal(found, light), y: height })));
+    // The lanterns of a boulevard hang as far apart as the two heads of a streetlight, only lower.
+    const low = found.mesh.position.y + CITY.kerb + CITY.boulevard.high - 0.1;
+    setStreetLamps([...found.layout.lights.map((light) => ({ light, y: height })), ...found.layout.lanterns.map((light) => ({ light, y: low }))].map((lamp) => ({ ...lamp, away: Math.hypot(lamp.light.x - spot.x, lamp.light.z - spot.z) }))
+      .sort((a, b) => a.away - b.away).slice(0, CITY.lights.most).map(({ light, y }) => ({ ...toLocal(found, light), y })));
   }
 
   /** Swings the doors. @param {THREE.Vector3} player local @param {number} seconds */
