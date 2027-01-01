@@ -701,8 +701,10 @@ const greenShare = (green) => smooth(clamp((green - GREEN.soft[0]) / (GREEN.soft
 
 /** Distance from the desert as one byte: 0 = GREEN.reach metres or more inside the green land, 255 = as far outside. @param {number} green metres */
 const codeGreen = (green) => Math.round(clamp(0.5 - green / GREEN.reach / 2, 0, 1) * 255);
+/** Metres from the desert, out of that byte. @param {number} code */
+export const metresGreen = (code) => (0.5 - code / 255) * 2 * GREEN.reach;
 /** Share of the grass that is left near the desert, 0-1. @param {number} code see codeGreen */
-export const grassLeft = (code) => smooth(clamp(((0.5 - code / 255) * 2 * GREEN.reach) / GREEN.fade, 0, 1));
+export const grassLeft = (code) => smooth(clamp(metresGreen(code) / GREEN.fade, 0, 1));
 
 /** How thick the grass is, 0-1. It covers all fields, thicker in some places than in others, and thins out towards bare land and slopes.
  * @param {number} x @param {number} z @param {number} upward 1 = level @param {number} green metres from the desert */

@@ -5,7 +5,7 @@
 import { cutRing } from './biomes.js';
 import { CHUNK, FLORA_SEED, PLANTS } from './config.js';
 import { PER_HECTARE } from './plantDecompresser.js';
-import { aboveWater, readTileGround, TILE_SIZE, valueNoise } from './proceduralGenerator.js';
+import { aboveWater, metresGreen, readTileGround, TILE_SIZE, valueNoise } from './proceduralGenerator.js';
 import { clamp, createRandom, lerp, smooth } from './shorthands.js';
 
 /** Numbers stored for each plant: x, y, z in its chunk, which of PLANTS it is, its turn, its size, and how slim it is. */
@@ -14,6 +14,8 @@ export const PLANT_NUMBERS = 7;
 export const CELL_SIZE = 128;
 export const CELLS = CHUNK.size / CELL_SIZE;
 
+/** Nothing but desert plants grows on sand, except right by the water. The border is ragged, and patches of sand reach into the green; so trees keep this many metres away from it, and small plants a bit less. */
+const FROM_SAND = { tree: 80, small: 50, wet: 6 };
 const STEEPEST = 0.6; // metres up per metre; nothing roots on steeper ground
 const EDGE = 18; // metres over which an area gets thinner towards its edge
 const CLUMP_SIZE = 38; // metres
@@ -124,7 +126,7 @@ export function growPlants(tiles, plantings, cityPlants, chunkX, chunkZ) {
 
   /** @param {number} x @param {number} z @param {number} kind @param {() => number} random */
   function plantAt(x, z, kind, random) {
-    const { room, floats, size, slim, above } = PLANTS[kind];
+    const { id, room, floats, size, slim, above, onSand } = PLANTS[kind];
     const [turn, big, thin] = [random() * Math.PI * 2, random(), random()];
     const [column, row] = [Math.floor(x / TILE_SIZE), Math.floor(z / TILE_SIZE)];
     const tile = tiles[row * CHUNK.tilesPerSide + column];
@@ -132,7 +134,13 @@ export function growPlants(tiles, plantings, cityPlants, chunkX, chunkZ) {
     if (Math.hypot(slopeX, slopeZ) > STEEPEST || (tile.inside && tile.inside[spot] > -4)) return;
     const water = tile.wet?.[spot] ? tile.positions[spot * 3 + 1] - aboveWater(tile.wet[spot]) : -Infinity;
     const rise = Math.min(height - water, 50); // or no water near
-    if (rise < above[0] || rise > above[1] || !isFree(x, z, room)) return;
+    if (rise < above[0] || rise > above[1]) return;
+    if (!onSand && rise > FROM_SAND.wet) {
+      // Without numbers of its own, a tile lies wholly on one side: with grass or without.
+      const green = tile.dry ? metresGreen(tile.dry[spot]) : tile.marks[spot * 4 + 3] ? Infinity : -Infinity;
+      if (green < (id >> 12 <= 2 ? FROM_SAND.tree : FROM_SAND.small)) return;
+    }
+    if (!isFree(x, z, room)) return;
     put([x, floats ? water : height, z, kind, turn, lerp(size[0], size[1], big), lerp(slim[0], slim[1], thin)]);
   }
 

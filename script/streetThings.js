@@ -1,7 +1,7 @@
-// Street things: streetlights, traffic lights, planters, and what stands in the alleys. Each is a list of blocks around a spot, with its front to +z.
+// Street things: streetlights, traffic lights, planters, and what stands in alleys and boulevards. Each is a list of blocks around a spot, with its front to +z.
 // detail: 0 = from nearby, 1 = from further away.
 import { createPile, PART, pick, PATTERN, shade } from './blocks.js';
-import { alleySide, alleyWay } from './cityLayout.js';
+import { alleySide, alleyWay, listBeds, listLanterns, listStalls } from './cityLayout.js';
 import { CITY, HOUSE, INTERIOR, YARD } from './config.js';
 import { addFlowers, CROPS, PIECES } from './furniture.js';
 import { createRandom, lerp } from './shorthands.js';
@@ -68,47 +68,134 @@ export function buildIsland(seed, detail) {
 }
 
 // ============================================================================
-// ALLEYS
-// They run along z. Nothing stands in their middle, so that there is always a way through.
+// ALLEYS AND BOULEVARDS
+// They run along z. There is always a way through.
 // ============================================================================
 
-/** @param {ReturnType<typeof startPile>} pile @param {number} x @param {number} z @param {number} side 1 or -1: the wall it stands at @param {() => number} random */
-function addDumpster(pile, x, z, side, random) {
-  const color = pick(CITY.dumpster, random);
-  const box = (/** @type {number[]} */ [x0, x1, y0, y1, z0, z1], /** @type {number[]} */ own, flare = 0, solid = false, lean = 0) => pile.add([x + x0, x + x1, kerb + y0, kerb + y1, z + z0, z + z1], own, PATTERN.metal, { flare, solid, lean, extra: 2 });
-  box([-0.5, 0.5, 0.14, 1.05, -0.85, 0.85], color, 0.07, true);
-  for (const at of [-0.8, -0.3, 0.3, 0.8]) box([-0.56, 0.56, 0.2, 1, at - 0.035, at + 0.035], shade(color, 0.82), 0.05);
-  const isOpen = random() < 0.35;
-  if (isOpen) { // bags look out of it
-    for (const at of [-0.45, 0.1, 0.5]) pile.round(x, kerb + 0.85, z + at, 0.3, 0.42, 'cushion', shade([78, 74, 82], lerp(0.85, 1.25, random())));
-    box([side * 0.54 - 0.03, side * 0.54 + 0.03, 1.05, 1.85, -0.88, 0.88], shade(color, 0.72));
-  } else for (const at of [-0.44, 0.44]) box([-0.6, 0.6, 1.07, 1.13, at - 0.42, at + 0.42], shade(color, 0.72), 0, false, side * -0.12);
-  for (const at of [-0.65, 0.65]) for (const wide of [-0.4, 0.4]) pile.round(x + wide, kerb, z + at, 0.08, 0.15, 'pole', HOUSE.dark);
-  if (random() < 0.6) for (const at of [1.15, 1.55]) pile.round(x + side * 0.1, kerb, z + at, lerp(0.2, 0.3, random()), lerp(0.35, 0.5, random()), 'cushion', shade([78, 74, 82], lerp(0.85, 1.3, random())));
+/** @typedef {ReturnType<typeof startPile>} Pile */
+/** @typedef {import('./cityLayout.js').Alley} Alley */
+
+/** An arch with a climbing plant over the entrance of an alley. @param {Pile} pile @param {number} half @param {number} z @param {number} detail @param {() => number} random */
+function addArch(pile, half, z, detail, random) {
+  const [high, wood, blossom] = [kerb + 2.45, pick(INTERIOR.woods, random), pick(INTERIOR.blossoms, random)];
+  for (const side of [-1, 1]) pile.round(side * (half - 0.16), kerb, z, 0.06, 2.45, 'pole', wood, PATTERN.wood, { solid: true });
+  pile.add([-half, half, high, high + 0.1, z - 0.06, z + 0.06], wood, PATTERN.wood);
+  const bunches = Math.ceil((half * 2) / 0.34);
+  for (let i = 0; i <= bunches; i++) {
+    const x = lerp(-half + 0.1, half - 0.1, i / bunches);
+    pile.round(x, high - 0.16 - Math.abs(x) * 0.16 + random() * 0.12, z + (random() - 0.5) * 0.2, lerp(0.26, 0.38, random()), lerp(0.34, 0.5, random()), 'ball', shade(INTERIOR.leaf, lerp(0.9, 1.15, random())), PATTERN.leaves);
+    if (!detail) for (const offZ of [-0.34, 0.34]) pile.blossom(x + (random() - 0.5) * 0.2, high - Math.abs(x) * 0.16 + random() * 0.2, z + offZ, 0.11, blossom, 1);
+  }
 }
 
-/** @param {import('./cityLayout.js').Alley} alley @param {number} detail */
+/** A narrow alley between two houses: worn paving with a drain, and small bins, cardboard boxes and bags along one wall. The other side stays free to walk.
+ * @param {Pile} pile @param {Alley} alley @param {number} detail @param {() => number} random */
+function fillGap(pile, { width, depth }, detail, random) {
+  const half = width / 2;
+  const front = depth / 2;
+  pile.add([-half, half, 0, kerb + 0.03, -front, front], shade(CITY.sandstone, 0.72), PATTERN.paving);
+  pile.add([-0.07, 0.07, 0, kerb + 0.034, -front, front], shade(CITY.sandstone, 0.5), PATTERN.bricks);
+  const side = random() < 0.5 ? 1 : -1;
+  const wall = half - 0.06; // the foot of the houses sticks out a little
+  const [fewest, most] = CITY.gap.every;
+  for (let z = front - lerp(0.7, 1.6, random()); z > -front + 2; z -= lerp(fewest, most, random())) {
+    const chance = random();
+    if (chance < 0.42) { // a bin, round or square, with a lid
+      const color = pick(CITY.bins, random);
+      const [size, high] = [lerp(0.17, 0.2, random()), lerp(0.58, 0.75, random())];
+      const x = side * (wall - size);
+      if (random() < 0.5) {
+        pile.round(x, kerb, z, size, high, 'pole', color, PATTERN.metal, { solid: true });
+        pile.round(x, kerb + high, z, size + 0.02, 0.1, 'dome', shade(color, 0.78), PATTERN.metal);
+        if (!detail) for (const up of [0.3, 0.7]) pile.round(x, kerb + high * up, z, size + 0.012, 0.03, 'pole', shade(color, 0.8), PATTERN.metal);
+      } else {
+        pile.add([x - size, x + size, kerb + 0.06, kerb + high, z - size * 1.1, z + size * 1.1], color, PATTERN.metal, { solid: true, flare: 0.02 });
+        pile.add([x - size - 0.03, x + size + 0.03, kerb + high, kerb + high + 0.05, z - size * 1.1 - 0.03, z + size * 1.1 + 0.03], shade(color, 0.76), PATTERN.metal);
+        if (!detail) for (const end of [-1, 1]) pile.round(x, kerb, z + end * size * 0.8, 0.05, 0.1, 'pole', HOUSE.dark);
+      }
+      if (!detail && random() < 0.35) pile.round(side * (wall - 0.17), kerb, z - size - 0.24, 0.17, 0.3, 'cushion', shade([84, 80, 88], lerp(0.85, 1.3, random())));
+    } else if (chance < 0.9) { // one to three cardboard boxes on top of each other
+      let up = kerb;
+      const count = 1 + Math.floor(random() * 3);
+      for (let i = 0; i < count; i++) {
+        const color = pick(CITY.cardboard, random);
+        const [wide, high, long] = [lerp(0.13, 0.2, random()), lerp(0.2, 0.34, random()), lerp(0.15, 0.25, random())];
+        const [x, atZ] = [side * (wall - wide - random() * 0.03), z + (random() - 0.5) * 0.08];
+        pile.add([x - wide, x + wide, up, up + high, atZ - long, atZ + long], color, PATTERN.plain, { solid: i === 0 });
+        if (detail) { up += high; continue; }
+        pile.add([x - wide - 0.003, x + wide + 0.003, up + high * 0.35, up + high + 0.004, atZ - 0.025, atZ + 0.025], shade(color, 1.22)); // tape
+        if (i === count - 1 && random() < 0.5) { // open, with its flaps up
+          pile.add([x - wide + 0.02, x + wide - 0.02, up + high, up + high + 0.006, atZ - long + 0.02, atZ + long - 0.02], shade(color, 0.45));
+          for (const end of [-1, 1]) pile.add([x - wide, x + wide, up + high, up + high + 0.11, atZ + end * long - 0.008, atZ + end * long + 0.008], shade(color, 1.08));
+        }
+        up += high;
+      }
+    } else if (!detail) { // flat boxes that lean on the wall, and a crate
+      pile.add([side > 0 ? wall - 0.07 : -wall, side > 0 ? wall : -wall + 0.07, kerb, kerb + 0.7, z - 0.3, z + 0.3], pick(CITY.cardboard, random));
+      pile.add([side > 0 ? wall - 0.12 : -wall + 0.07, side > 0 ? wall - 0.07 : -wall + 0.12, kerb, kerb + 0.5, z - 0.22, z + 0.26], pick(CITY.cardboard, random));
+    }
+  }
+  if (!detail) pile.round(-side * (half + 0.01), kerb, lerp(-front + 3, front - 2, random()), 0.045, 3.1, 'pole', shade(iron, 1.5), PATTERN.metal); // a drainpipe
+}
+
+/** A boulevard behind the houses of a block, only for people: patterned paving, beds with trees, benches, lanterns, and lines of small flags. The places between the beds stay free for market stalls (listStalls).
+ * @param {Pile} pile @param {Alley} alley @param {number} detail @param {() => number} random */
+function fillBoulevard(pile, alley, detail, random) {
+  const { width, depth } = alley;
+  const [half, front] = [width / 2, depth / 2];
+  const ground = kerb + 0.03;
+  pile.add([-half, half, 0, ground, -front, front], shade(CITY.sandstone, 1.02), PATTERN.paving);
+  for (const side of [-1, 1]) pile.add([side * 1.12 - 0.07, side * 1.12 + 0.07, 0, ground + 0.004, -front, front], CITY.kerbColor, PATTERN.bricks);
+  for (const { side, z } of listBeds(alley)) {
+    const [x0, x1] = [Math.min(side * 1.3, side * (half - 0.04)), Math.max(side * 1.3, side * (half - 0.04))];
+    pile.add([x0, x1, 0, kerb + 0.26, z - 1.7, z + 1.7], CITY.planterColor, PATTERN.bricks, { solid: true });
+    pile.add([x0 + 0.09, x1 - 0.09, 0, kerb + 0.28, z - 1.61, z + 1.61], YARD.soil, PATTERN.earth);
+    if (!detail) for (let at = -1.4; at <= 1.4; at += 0.35) CROPS[2](pile, side * (random() < 0.5 ? 1.48 : 1.82), kerb + 0.27, z + at, random);
+  }
+  listStalls(alley).forEach(({ side, z }, i) => {
+    if (i % 3 || detail) return;
+    const wood = pick(INTERIOR.woods, random);
+    const [x0, x1] = [Math.min(side * 1.42, side * 1.84), Math.max(side * 1.42, side * 1.84)];
+    pile.add([x0, x1, kerb + 0.4, kerb + 0.47, z - 0.8, z + 0.8], wood, PATTERN.wood, { solid: true });
+    for (const end of [-0.65, 0.6]) pile.add([x0 + 0.03, x1 - 0.03, kerb, kerb + 0.4, z + end, z + end + 0.07], shade(wood, 0.8), PATTERN.wood);
+  });
+  const { high } = CITY.boulevard;
+  for (const z of listLanterns(alley)) {
+    // A medallion in the paving, two posts with a lantern each, and flags between them.
+    pile.round(0, 0, z, 0.95, ground + 0.006, 'pole', CITY.kerbColor, PATTERN.tiles);
+    pile.round(0, 0, z, 0.72, ground + 0.01, 'pole', [74, 112, 156], PATTERN.tiles);
+    pile.round(0, 0, z, 0.36, ground + 0.014, 'pole', HOUSE.gold);
+    for (const side of [-1, 1]) {
+      const x = side * 1.22;
+      pile.round(x, kerb, z, 0.1, 0.3, 'vase', iron, PATTERN.metal, { solid: true });
+      pile.round(x, kerb, z, 0.04, high + 0.5, 'pole', iron, PATTERN.metal, { solid: true });
+      pile.add([Math.min(x, x - side * 0.3), Math.max(x, x - side * 0.3), kerb + high + 0.24, kerb + high + 0.28, z - 0.02, z + 0.02], iron, PATTERN.metal);
+      pile.round(x - side * 0.26, kerb + high + 0.08, z, 0.14, 0.12, 'lampshade', HOUSE.gold, PATTERN.metal);
+      pile.round(x - side * 0.26, kerb + high - 0.06, z, 0.1, 0.18, 'ball', INTERIOR.lamp, PATTERN.glow);
+    }
+    if (detail) continue;
+    for (let i = 0; i < 8; i++) {
+      const t = (i + 0.5) / 8;
+      const [x, y] = [lerp(-1.22, 1.22, t), kerb + high + 0.5 - Math.sin(t * Math.PI) * 0.2];
+      pile.add([x - 0.16, x + 0.16, y - 0.006, y + 0.006, z - 0.006, z + 0.006], HOUSE.dark);
+      pile.add([x - 0.1, x + 0.1, y - 0.26, y, z - 0.008, z + 0.008], pick(CITY.flags, random), PATTERN.laundry, { extra: 0.16 });
+    }
+  }
+  for (const end of [-1, 1]) addArch(pile, half, end * (front - 0.5), detail, random);
+}
+
+/** @param {Alley} alley @param {number} detail */
 export function buildAlley(alley, detail) {
-  const { width, depth, isPretty, reach, seed } = alley;
+  const { width, depth, sort, reach, seed } = alley;
   const random = createRandom(seed);
   const pile = startPile();
   const half = width / 2;
-  if (!isPretty) {
-    // Behind the houses of a block: worn paving with a drain, dumpsters, crates and lamps on posts.
-    pile.add([-half, half, 0, kerb + 0.03, -depth / 2, depth / 2], shade(CITY.sandstone, 0.74), PATTERN.paving);
-    pile.add([-0.14, 0.14, 0, kerb + 0.034, -depth / 2, depth / 2], shade(CITY.sandstone, 0.52), PATTERN.bricks);
-    const count = Math.floor((depth - 6) / CITY.dumpsters);
-    for (let i = 0; i <= count; i++) {
-      const [z, side] = [lerp(-depth / 2 + 4, depth / 2 - 4, count ? i / count : 0.5) + (random() - 0.5) * 2, random() < 0.5 ? 1 : -1];
-      addDumpster(pile, side * (half - 0.68), z, side, random);
-      if (detail) continue;
-      const across = -side * (half - 0.4);
-      for (let n = 0; n < 1 + Math.floor(random() * 3); n++) { // crates on the other side
-        const [size, at] = [lerp(0.24, 0.34, random()), z + n * 0.75 - 1];
-        pile.add([across - size, across + size, kerb, kerb + size * 1.7, at - size, at + size], pick(INTERIOR.woods, random), PATTERN.wood, { solid: true });
-        if (random() < 0.4) pile.round(across, kerb + size * 1.7, at, size * 0.8, 0.14, 'dome', pick(HOUSE.goods, random), PATTERN.bread);
-      }
-    }
+  if (sort === 'gap') {
+    fillGap(pile, alley, detail, random);
+    return pile.blocks;
+  }
+  if (sort === 'boulevard') {
+    fillBoulevard(pile, alley, detail, random);
     return pile.blocks;
   }
 
@@ -135,16 +222,8 @@ export function buildAlley(alley, detail) {
     // A second row in front of it, where the alley is wide.
     if (edge > way / 2 + 0.75 && random() < 0.75) CROPS[2](pile, side * (edge - 0.3), kerb - 0.02, z + 0.3, random);
   }
-  const [front, high, wood] = [depth / 2 - 1.1, kerb + 2.45, pick(INTERIOR.woods, random)];
-  for (const side of [-1, 1]) pile.round(side * (half - 0.16), kerb, front, 0.06, 2.45, 'pole', wood, PATTERN.wood, { solid: true });
-  pile.add([-half, half, high, high + 0.1, front - 0.06, front + 0.06], wood, PATTERN.wood);
-  const blossom = pick(INTERIOR.blossoms, random);
-  const bunches = Math.ceil(width / 0.34);
-  for (let i = 0; i <= bunches; i++) {
-    const x = lerp(-half + 0.1, half - 0.1, i / bunches);
-    pile.round(x, high - 0.16 - Math.abs(x) * 0.16 + random() * 0.12, front + (random() - 0.5) * 0.2, lerp(0.26, 0.38, random()), lerp(0.34, 0.5, random()), 'ball', shade(INTERIOR.leaf, lerp(0.9, 1.15, random())), PATTERN.leaves);
-    if (!detail) for (const offZ of [-0.24, 0.24]) pile.blossom(x + (random() - 0.5) * 0.2, high - Math.abs(x) * 0.16 + random() * 0.2, front + offZ * 1.4, 0.11, blossom, 1);
-  }
+  const [front, high] = [depth / 2 - 1.1, kerb + 2.45];
+  addArch(pile, half, front, detail, random);
   if (detail) return pile.blocks;
   for (let i = 1; i < 6; i++) {
     const t = i / 6;
