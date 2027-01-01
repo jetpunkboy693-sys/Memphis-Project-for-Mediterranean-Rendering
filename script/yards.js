@@ -40,7 +40,7 @@ function addPool(pile, x, z, half, detail, random) {
   for (let i = 0; i < 5; i++) {
     const [atX, atZ] = [x + (random() - 0.5) * (half * 2 - 0.8), z + (random() - 0.5) * (half * 1.5 - 0.8)];
     pile.round(atX, BASE + 0.3, atZ, 0.14, 0.025, 'plate', YARD.greens[1]);
-    if (i % 2) pile.round(atX, BASE + 0.32, atZ, 0.06, 0.09, 'bowl', [232, 196, 214]);
+    if (i % 2) pile.blossom(atX, BASE + 0.35, atZ, 0.12, [232, 196, 214], 0.1);
   }
 }
 

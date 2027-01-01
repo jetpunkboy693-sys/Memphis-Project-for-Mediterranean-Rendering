@@ -267,6 +267,35 @@ if (!isLid) vPlace.x = atan(normal.z, normal.x) * build.x + place.x;`,
   project_vertex: PULL,
 };
 
+// build.w: how many petals it has, and as its fraction which way it looks. look.w: how far it is tilted.
+const BLOSSOM_VERTEX = {
+  common: `${BLOCK_COMMON}\nconst vec3 POLLEN = ${colorOf(INTERIOR.pollen)};`,
+  beginnormal_vertex: `float spin = fract(build.w) * 6.2832;
+mat2 spun = mat2(cos(spin), sin(spin), -sin(spin), cos(spin));
+mat2 tilted = mat2(cos(look.w), sin(look.w), -sin(look.w), cos(look.w));
+// Lit from both sides as if it looked up, so that no flower turns dark.
+vFacing = vec3(0.0, 1.0, 0.0);
+objectNormal = normalize(vec3(0.0, 2.0, 0.0) + vec3(spun * vec2(-sin(look.w), 0.0), 0.0).xzy);
+objectNormal.xz = turnOut(objectNormal.xz);`,
+  begin_vertex: `bool isMiddle = position.z < -0.5;
+float petals = floor(build.w);
+vec3 flower;
+if (isMiddle) flower = vec3(position.x * 0.3, 0.08, position.y * 0.3);
+else {
+  // Further petals than it has lie on top of the first ones.
+  float angle = mod(position.z, petals) / petals * 6.2832;
+  vec2 outwards = vec2(cos(angle), sin(angle));
+  vec2 spot = outwards * mix(0.22, 1.0, position.y) + vec2(-outwards.y, outwards.x) * position.x * 2.5 / petals;
+  flower = vec3(spot.x, position.y * 0.3, spot.y);
+}
+flower.xy = tilted * vec2(flower.x, flower.y);
+flower.xz = spun * flower.xz;
+vec3 inside = flower * build.x;
+vec3 moved = inside;
+${BLOCK_END}
+if (isMiddle) vTint = POLLEN;`,
+  project_vertex: PULL,
+};
 const LAMP_COLOR = colorOf(INTERIOR.lamp);
 /** Light on everything in a city: shadows outside, lamps and the shadows of furniture in rooms, streetlights. Rays are only sent where they can change something:
  * rooms are always in the shade, and what looks away from the sun gets no light from it anyway. */
@@ -315,6 +344,8 @@ const SOLID = { solid: ['normal', 'fog'] };
 export const createCubeMaterial = () => makeSolid(new THREE.MeshLambertMaterial(), 'city cube', { uniforms, vertex: CUBE_VERTEX, fragment: BLOCK_FRAGMENT, ...SOLID });
 /** For the shared round shape. */
 export const createRoundMaterial = () => makeSolid(new THREE.MeshLambertMaterial(), 'city round', { uniforms, vertex: ROUND_VERTEX, fragment: BLOCK_FRAGMENT, ...SOLID });
+/** For flowers. */
+export const createBlossomMaterial = () => makeSolid(new THREE.MeshLambertMaterial(), 'city blossom', { uniforms, vertex: BLOSSOM_VERTEX, fragment: BLOCK_FRAGMENT, ...SOLID });
 /** For glass: a thin pane with a pale slanted streak, drawn after everything else, so that it can let it shine through. At night, windows further off fill up with light. */
 export const createGlassMaterial = () => makeSolid(new THREE.MeshLambertMaterial({ transparent: true, depthWrite: false }), 'city glass', {
   uniforms, vertex: CUBE_VERTEX, ...SOLID,

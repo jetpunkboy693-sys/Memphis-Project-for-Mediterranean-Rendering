@@ -1,19 +1,19 @@
 // Cities: draws the streets, buildings and street things near the camera, and tells the player where floors, walls and doors are.
-// Everything is a block (blocks.js). Blocks become lists of numbers once, and a whole city is drawn as four meshes: cubes, round shapes, glass, and the triangles of its streets.
+// Everything is a block (blocks.js). Blocks become lists of numbers once, and a whole city is drawn as five meshes: cubes, round shapes, blossoms, glass, and the triangles of its streets.
 // Which lists are handed to the graphics card is chosen again whenever the camera sees something else; see culling.js.
 import * as THREE from 'three';
-import { PART, PATTERN } from './blocks.js';
+import { BLOSSOM_BLOCK, CUBE_BLOCK, PART, PATTERN } from './blocks.js';
 import { openBuildings } from './buildingDecompresser.js';
 import { buildHouse, findCasters } from './buildings.js';
 import { openCities } from './cityDecompresser.js';
 import { layOutCity, placeAt, placeFrom, toCity } from './cityLayout.js';
-import { createCubeMaterial, createGlassMaterial, createRoundMaterial, createStreetMaterial, openDoors } from './cityMaterial.js';
+import { createBlossomMaterial, createCubeMaterial, createGlassMaterial, createRoundMaterial, createStreetMaterial, openDoors } from './cityMaterial.js';
 import { CITY, HOUSE, INTERIOR, SHADOWS, VIEW } from './config.js';
 import { CULLING, findHidden, isInView, lookAround, OUTSIDE, turnView } from './culling.js';
 import { setLamps, setShadowBuildings, setStreetLamps } from './light.js';
 import { PAVING_NUMBERS, paveStreets } from './roads.js';
 import { lampOf } from './rooms.js';
-import { CUBE, ROUND } from './shapes.js';
+import { BLOSSOM, CUBE, ROUND } from './shapes.js';
 import { clamp, createRandom } from './shorthands.js';
 import { buildAlley, buildIsland, buildLight, buildPlanter, buildPocketGarden, buildSignal } from './streetThings.js';
 import { buildGarden } from './yards.js';
@@ -25,9 +25,10 @@ import { buildGarden } from './yards.js';
 /** @typedef {import('./cityDecompresser.js').City} City */
 /** @typedef {import('./culling.js').Box} Box */
 /** @typedef {import('./culling.js').View} View */
-/** Blocks as numbers, sorted by what draws them. @typedef {{ cubes: Float32Array, rounds: Float32Array, panes: Float32Array }} Numbers */
+/** Blocks as numbers, sorted by what draws them. @typedef {{ cubes: Float32Array, rounds: Float32Array, blossoms: Float32Array, panes: Float32Array }} Numbers */
+const SORTS = /** @type {const} */ (['cubes', 'rounds', 'blossoms', 'panes']);
 
-const MATERIALS = { cubes: createCubeMaterial(), rounds: createRoundMaterial(), panes: createGlassMaterial(), street: createStreetMaterial() };
+const MATERIALS = { cubes: createCubeMaterial(), rounds: createRoundMaterial(), blossoms: createBlossomMaterial(), panes: createGlassMaterial(), street: createStreetMaterial() };
 
 // ============================================================================
 // BLOCKS AS NUMBERS
@@ -43,11 +44,11 @@ function toNumbers(blocks, stand) {
     own.forEach(({ x0, x1, y0, y1, z0, z1, color, pattern, extra, flare, lean, profile }, i) => {
       const { x, z } = placeAt(stand, (x0 + x1) / 2, (z0 + z1) / 2);
       const [red, green, blue] = color;
-      numbers.set([x, (y0 + y1) / 2, z, pattern, (x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2, extra, Math.round(red) * 65536 + Math.round(green) * 256 + Math.round(blue), stand.turn, profile < 0 ? flare : profile, lean], i * SIZE);
+      numbers.set([x, (y0 + y1) / 2, z, pattern, (x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2, extra, Math.round(red) * 65536 + Math.round(green) * 256 + Math.round(blue), stand.turn, profile >= 0 ? profile : flare, lean], i * SIZE);
     });
     return numbers;
   };
-  return { cubes: write(blocks.filter(({ profile, pattern }) => profile < 0 && pattern !== PATTERN.glass)), rounds: write(blocks.filter(({ profile }) => profile >= 0)), panes: write(blocks.filter(({ pattern }) => pattern === PATTERN.glass)) };
+  return { cubes: write(blocks.filter(({ profile, pattern }) => profile === CUBE_BLOCK && pattern !== PATTERN.glass)), rounds: write(blocks.filter(({ profile }) => profile >= 0)), blossoms: write(blocks.filter(({ profile }) => profile === BLOSSOM_BLOCK)), panes: write(blocks.filter(({ pattern }) => pattern === PATTERN.glass)) };
 }
 
 /** A mesh with a list of blocks. @param {{ positions: number[], normals: number[] }} shape @param {THREE.Material} material */
@@ -200,13 +201,13 @@ function createCity(city, { kinds, specials }) {
   const planters = layout.planters.map((stand) => createThing(stand, CITY.planter.long / 2, CITY.planter.wide / 2, 0.3, 130, buildPlanter));
 
   // --- Meshes ---
-  const fields = { cubes: createField(CUBE, MATERIALS.cubes), rounds: createField(ROUND, MATERIALS.rounds), panes: createField(CUBE, MATERIALS.panes) };
+  const fields = { cubes: createField(CUBE, MATERIALS.cubes), rounds: createField(ROUND, MATERIALS.rounds), blossoms: createField(BLOSSOM, MATERIALS.blossoms), panes: createField(CUBE, MATERIALS.panes) };
   const streets = createStreets(layout);
   const mesh = new THREE.Group();
   mesh.rotation.y = city.turn;
-  mesh.add(streets, fields.cubes.mesh, fields.rounds.mesh, fields.panes.mesh);
+  mesh.add(streets, fields.cubes.mesh, fields.rounds.mesh, fields.blossoms.mesh, fields.panes.mesh);
   // Buildings are painted first, then the streets, then the land and its plants.
-  [streets, fields.cubes.mesh, fields.rounds.mesh].forEach((child, i) => (child.renderOrder = [-1, -3, -2][i]));
+  [streets, fields.cubes.mesh, fields.rounds.mesh, fields.blossoms.mesh].forEach((child, i) => (child.renderOrder = [-1, -3, -2, -2][i]));
 
   /** Houses that lie behind others, and where the eye was when that was worked out. @type {boolean[]} */
   let hidden = [];
@@ -266,10 +267,10 @@ function createCity(city, { kinds, specials }) {
 
       // --- What to draw. The key says what was chosen, so that nothing is sent twice ---
       /** @type {Record<keyof Numbers, Float32Array[]>} */
-      const lists = { cubes: [], rounds: [], panes: [] };
+      const lists = { cubes: [], rounds: [], blossoms: [], panes: [] };
       let key = 17;
       const show = (/** @type {Numbers} */ numbers, /** @type {number} */ name) => {
-        for (const sort of /** @type {const} */ (['cubes', 'rounds', 'panes'])) if (numbers[sort].length) lists[sort].push(numbers[sort]);
+        for (const sort of SORTS) if (numbers[sort].length) lists[sort].push(numbers[sort]);
         key = (Math.imul(key, 31) + name) | 0;
       };
       const up = Math.max(0, eye.y - 8);
@@ -308,7 +309,7 @@ function createCity(city, { kinds, specials }) {
       }));
       if (key !== shownKey) {
         shownKey = key;
-        for (const sort of /** @type {const} */ (['cubes', 'rounds', 'panes'])) fields[sort].fill(lists[sort]);
+        for (const sort of SORTS) fields[sort].fill(lists[sort]);
       }
       return views.length > 0;
     },

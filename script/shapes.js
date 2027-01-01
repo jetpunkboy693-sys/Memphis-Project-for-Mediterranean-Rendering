@@ -60,6 +60,23 @@ export const ROUND = (() => {
 })();
 
 // ============================================================================
+// BLOSSOM
+// A flat square with up to 6 triangles around it as petals. The graphics card spreads out as many as a flower has, and bends them up a little.
+// Each triangle is there twice, once for each side, because a flower can be seen from below too.
+// ============================================================================
+
+/** position: across the petal from -1 to 1, outwards from 0 to 1, and the number of the petal; -1 = the square in the middle, which has its corners in the first two. */
+export const BLOSSOM = (() => {
+  /** @type {number[]} */
+  const positions = [];
+  const add = (/** @type {number[][]} */ corners) => positions.push(...corners.flat(), ...[...corners].reverse().flat());
+  for (let petal = 0; petal < 6; petal++) add([[-1, 0, petal], [1, 0, petal], [0, 1, petal]]);
+  add([[-1, -1, -1], [-1, 1, -1], [1, 1, -1]]);
+  add([[-1, -1, -1], [1, 1, -1], [1, -1, -1]]);
+  return { positions, normals: positions.map((_, i) => Number(i % 3 === 1)) };
+})();
+
+// ============================================================================
 // BLADE
 // ============================================================================
 

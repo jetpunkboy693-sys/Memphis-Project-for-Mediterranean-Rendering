@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import * as THREE from 'three';
-import { createPile, overlaps, PART, PATTERN } from '../script/blocks.js';
+import { BLOSSOM_BLOCK, createPile, overlaps, PART, PATTERN } from '../script/blocks.js';
 import { openBuildings } from '../script/buildingDecompresser.js';
 import { buildHouse, colorGap, STYLES } from '../script/buildings.js';
 import { createCities } from '../script/cities.js';
@@ -116,6 +116,15 @@ test('every house has a kitchen, a bed and a place to eat, each in a room that m
     assert.equal(plan.rooms[0].type, 'hall', 'the front door leads into the hall');
   }
   assert.ok(shapes.size > 40, `only ${shapes.size} shapes`);
+});
+
+test('flowers have 4 to 6 petals, and no two look quite the same', () => {
+  const pile = createPile();
+  for (let i = 0; i < 300; i++) pile.blossom(i * 0.37, 1, i * 0.11, 0.1, [200, 80, 90]);
+  const counts = pile.blocks.map(({ extra }) => Math.floor(extra));
+  assert.deepEqual([...new Set(counts)].sort(), [4, 5, 6]);
+  assert.ok(new Set(pile.blocks.map(({ extra }) => extra.toFixed(3))).size > 250);
+  assert.ok(pile.blocks.every(({ profile }) => profile === BLOSSOM_BLOCK));
 });
 
 test('houses stay on their plots and look the same every time', () => {
