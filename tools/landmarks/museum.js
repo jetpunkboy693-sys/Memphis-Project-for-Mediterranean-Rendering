@@ -20,7 +20,7 @@ export const MUSEUM = {
     const entrance = room([-10, 10, -12, 5], BASE, 16, { floor: 'floorBlue', lamp: 9, ceiling: 'sky' });
     const kings = room([-43, -10.6, -21, 3], BASE, 8.5, { floor: 'night', lamp: 4.6, ceiling: 'dark' });
     const gods = room([10.6, 43, -21, 3], BASE, 8.5, { floor: 'floorRed', lamp: 4.6, ceiling: 'cream' });
-    const gallery = room([-17, 17, -37, -21.6], BASE, 9.6, { floor: 'marbleDark', pattern: 'marble', lamp: 5.4, ceiling: 'sky' });
+    const gallery = room([-17, 17, -37, -21.6], BASE, 9.6, { floor: 'marbleDark', pattern: 'marble', lamp: 7.6, ceiling: 'sky' });
     const passage = room([-10, 10, -21, -12.6], BASE, 8, { floor: 'floorBlue', lamp: 4.4, ceiling: 'cream' });
     const low = BASE - 0.1;
     wall('x', 5.6, 1, [-10.6, 10.6, low, 18], entrance, -1, [['arch', 0, 4.4, 0.1, 6.4], ['tall', -7, 2.2, 1.4, 9], ['tall', 7, 2.2, 1.4, 9]], red);

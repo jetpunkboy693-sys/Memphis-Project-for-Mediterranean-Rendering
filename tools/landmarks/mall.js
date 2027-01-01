@@ -13,7 +13,7 @@ export const MALL = {
     { at: [118, 37, 0.2], plant: 'sycamore fig', size: 0.75, mirror: true, rows: [[5, 17, 0], [2, 0, -74]] },
     { at: [34, 37, 0.2], plant: 'sycamore fig', size: 0.75, mirror: true, rows: [[2, 14, 0], [2, 0, -74]] },
   ],
-  build({ box, round, use, pit, plaque }) {
+  build({ box, taper, round, use, pit, plaque }) {
     const paving = /** @type {const} */ ({ pattern: 'paving', level: 2 });
     for (const [x0, x1, z0, z1] of [[-203, 203, -43.5, -9], [-203, 203, 9, 43.5], [-203, -142, -9, 9], [-30, 30, -9, 9], [142, 203, -9, 9]]) box([x0, x1, 0, 0.15, z0, z1], 'paving', paving);
     // A broad carpet of red and white stone leads along the water, and across it in the middle.
@@ -54,8 +54,9 @@ export const MALL = {
     use('obelisk', 0, 1.5, 0, 4.6);
     for (const [low, size] of [[8, 1.5], [14, 1.35], [20, 1.2], [26, 1.05]]) for (const turned of [false, true]) { // carved bands, and the names of kings in gold
       const half = 2.53 - (low - 3) * 0.0177;
-      if (turned) box([half - 0.1, half + 0.03, low, low + 4, -size, size], 'granite', { pattern: 'glyphs', extra: 1, mirror: 'x', level: 1 });
-      else box([-size, size, low, low + 4, half - 0.1, half + 0.03], 'granite', { pattern: 'glyphs', extra: 1, mirror: 'z', level: 1 });
+      // They lean back with the stone.
+      if (turned) taper([half - 0.3, half + 0.03, low, low + 4, -size, size], 0.07, 0, 'granite', { pattern: 'glyphs', extra: 1, mirror: 'x', level: 1 });
+      else taper([-size, size, low, low + 4, half - 0.3, half + 0.03], 0, 0.07, 'granite', { pattern: 'glyphs', extra: 1, mirror: 'z', level: 1 });
     }
     for (const turn of [0, 1, 2, 3]) use('falcon', [0, 7.4, 0, -7.4][turn], 1.1, [7.4, 0, -7.4, 0][turn], 1.15, { turn });
     use('brazier', 13, 0.27, 13, 1.9, { mirror: 'xz' });
