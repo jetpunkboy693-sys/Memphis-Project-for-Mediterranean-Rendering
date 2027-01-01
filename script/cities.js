@@ -90,9 +90,9 @@ function createField({ positions, normals }, material) {
 }
 
 /** The streets of a city. @param {import('./cityLayout.js').Layout} layout */
-function createStreets({ network, depthOfGreen, bounds }) {
+function createStreets({ network, depthOfGround, bounds }) {
   const around = network.reach;
-  const buffer = new THREE.InterleavedBuffer(paveStreets(network, depthOfGreen, { x0: bounds.x0 - around, x1: bounds.x1 + around, z0: bounds.z0 - around, z1: bounds.z1 + around }), PAVING_NUMBERS);
+  const buffer = new THREE.InterleavedBuffer(paveStreets(network, depthOfGround, { x0: bounds.x0 - around, x1: bounds.x1 + around, z0: bounds.z0 - around, z1: bounds.z1 + around }), PAVING_NUMBERS);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.InterleavedBufferAttribute(buffer, 3, 0));
   geometry.setAttribute('kind', new THREE.InterleavedBufferAttribute(buffer, 1, 3));
@@ -194,7 +194,7 @@ function createCity(city, { kinds, specials }) {
   const things = [
     ...layout.lights.map((stand) => createThing(stand, 1.5, 1.5, high + 0.6, 190, buildLight)),
     ...layout.signals.map((signal) => createThing(signal, 0.3, 0.3, 3.6, 150, (detail) => buildSignal(signal.phase, detail))),
-    ...layout.alleys.map((alley) => createThing(alley, alley.width / 2, alley.depth / 2, 3, 110, (detail) => buildAlley(alley, detail))),
+    ...layout.alleys.map((alley) => createThing(alley, Math.max(alley.width / 2, ...alley.sides.map(Math.abs)) + 0.6, alley.depth / 2 + alley.reach, 3, 110, (detail) => buildAlley(alley, detail))),
     ...layout.gardens.map((garden) => createThing(garden, garden.width / 2, garden.depth / 2, 2.4, 220, (detail) => (garden.width > 8 ? buildGarden(garden, detail) : buildPocketGarden(garden, detail)), 55)),
     ...layout.network.islands.map((island, i) => createThing({ ...island, turn: 0 }, 3, 3, 1.5, 250, (detail) => buildIsland(city.seed + i, detail), 50)),
   ];

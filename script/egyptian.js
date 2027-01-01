@@ -88,7 +88,7 @@ function frameOpening(pile, face, { from, to, low, high, kind }, base, { trim, s
     const half = (to - from) / 2;
     for (const [a, b] of [[from - wide - half, from - wide], [to + wide, to + wide + half]]) add(a, b, bottom, top, 0, 0.045, shutter, PATTERN.reed);
   }
-  if (detail) return void add(from, to, bottom, top, 0, 0.02, HOUSE.dark, PATTERN.window, { extra: random() });
+  if (detail) return void add(from, to, bottom, top, 0, 0.02, HOUSE.pane, PATTERN.window, { extra: random() });
   add(from, to, bottom, top, -0.16, -0.135, HOUSE.glass, PATTERN.glass, { solid: true, extra: random() });
   if (hasScreen) { // upright sticks in front of the glass
     const count = Math.round((to - from) / 0.17);
