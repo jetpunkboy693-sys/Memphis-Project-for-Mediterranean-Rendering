@@ -5,7 +5,7 @@ import citiesUrl from '../assets/cities/cities.bin?url';
 import plantsUrl from '../assets/plants/plants.bin?url';
 import terrainUrl from '../assets/terrain/terrain.bin?url';
 import { createAtmosphere } from './atmosphere.js';
-import { HEAT, PLACES, VIEW } from './config.js';
+import { HEAT, PLACES, PROMPT, VIEW } from './config.js';
 import { createCities } from './cities.js';
 import { createCrt } from './crt.js';
 import { setCasters } from './light.js';
@@ -16,6 +16,7 @@ import { createPlayer } from './player.js';
 import { createPlayerCamera } from './playerCamera.js';
 import { createHeat, createRenderer, windTime } from './renderer.js';
 import { createChunkManager } from './chunkManager.js';
+import { createPrompt } from './prompt.js';
 import { createScatter } from './scatter.js';
 import { createSounds } from './sounds.js';
 import { createSurroundings } from './surroundings.js';
@@ -39,7 +40,11 @@ async function startGame() {
   // --- Systems ---
   const canvas = /** @type {HTMLCanvasElement} */ (document.querySelector('#game'));
   const crt = createCrt(canvas);
-  const renderer = createRenderer(canvas, camera, () => crt.fit());
+  const prompt = createPrompt(canvas);
+  const renderer = createRenderer(canvas, camera, () => {
+    crt.fit();
+    prompt.fit();
+  });
   const heat = createHeat(renderer);
   const origin = createWorldOrigin();
   const chunkManager = createChunkManager(scene, origin, { terrain: new Uint8Array(terrainFile), plants: new Uint8Array(plantFile), cities: new Uint8Array(cityFile) }, showError);
@@ -51,6 +56,12 @@ async function startGame() {
   const playerCamera = createPlayerCamera(scene, camera, player, getGround, cities.isBlocked, modelFile);
   const groundCover = createScatter(scene, origin, chunkManager, createGroundCover());
   const particles = createParticles(scene, origin);
+  /** The door the player could open or shut now. Only on foot: in the air, E means up. */
+  const findDoor = () => (player.walking || player.physics ? cities.findDoor(player.position, player.yaw) : null);
+  addEventListener('keydown', (event) => {
+    const door = event.code === 'KeyE' && !event.repeat ? findDoor() : null;
+    if (door) cities.useDoor(door);
+  });
   const surroundings = createSurroundings(player, chunkManager);
   const sounds = createSounds();
   player.goTo(PLACES[0]);
@@ -68,7 +79,8 @@ async function startGame() {
     windTime.value += seconds;
     groundCover.update(camera.position);
     plants.update(camera.position);
-    cities.update(camera.position, player.position);
+    cities.update(camera.position, player.position, seconds);
+    prompt.show(findDoor() ? PROMPT.door : '');
     setCasters([playerCamera.getCasters()], plants.getCasters());
     atmosphere.update(origin.toWorld(player.position), camera.position, seconds);
     const { hearing, water } = surroundings.update(seconds);
