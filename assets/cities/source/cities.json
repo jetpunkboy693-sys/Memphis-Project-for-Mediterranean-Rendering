@@ -1,10 +1,10 @@
 {
-  "note": "Cities. x, z: the middle, in world metres. turn: degrees. road, sidewalk: metres wide. trees, shrubs: what grows in planters, gardens and between houses. grids: parts with straight streets, each with the middle at x, z in the city's own metres, and a plan with one letter per block, north up. '.' is empty, '*' is PROCEDURAL: houses that follow from the seed, 'g' is a public garden, and the letters under specials are SPECIAL blocks with a building from buildings.bin in them. Winding streets are drawn in streets.svg, in the layer with the city's name. Without a height, the city lies at the height of the land.",
+  "note": "Cities. x, z: the middle, in world metres. turn: degrees. road, sidewalk: metres wide. trees, shrubs: what grows in planters, gardens and between houses. grids: parts with straight streets, each with the middle at x, z in the city's own metres, and a plan with one letter per block, north up. '.' is empty, '*' is PROCEDURAL: houses that follow from the seed, 'g' is a public garden, and the letters under specials are SPECIAL blocks with a building from buildings.bin in them. Winding streets are drawn in streets.svg, in the layer with the city's name. Without a height, the city lies at the height of the land. streets: more streets, as lists of x and z. isBare: no houses stand along them. sites: buildings from landmarks.bin, each with its middle and its turn in degrees; it looks south before that. row: such buildings side by side, from x, z at the left end of their fronts.",
   "cities": [
     {
       "name": "Memphis", "x": 0, "z": 0, "turn": 8, "seed": 4, "road": 7, "sidewalk": 3.5,
       "trees": ["sycamore fig", "date palm", "Nile acacia", "olive"], "shrubs": ["henna", "bush"],
-      "specials": { "S": "house of the scribes", "M": "house of the merchants" },
+      "specials": { "S": "house of the scribes", "M": "market hall" },
       "grids": [
         { "x": 30, "z": 0, "plan": [
           "***..",
@@ -16,41 +16,35 @@
       ]
     },
     {
-      "name": "Showground", "x": 560, "z": -40, "seed": 7, "road": 7, "sidewalk": 3.5,
-      "trees": ["sycamore fig", "date palm", "Nile acacia", "olive"], "shrubs": ["henna", "bush"],
-      "specials": { "A": "Aegyptopetrol", "B": "Pear", "C": "Amun Airways", "D": "Ra Energy", "E": "Sobek Shipping", "F": "Two Lands Insurance" },
-      "grids": [
-        { "x": 0, "z": 0, "plan": [
-          "ABC**",
-          "DEF**"
-        ] }
-      ]
-    },
-    {
-      "name": "National Mall", "x": 250, "z": -455, "seed": 12, "road": 9, "sidewalk": 4, "house": "none",
+      "name": "National Mall", "x": 250, "z": -470, "seed": 12, "road": 9, "sidewalk": 4, "isBare": true,
       "trees": ["date palm", "sycamore fig"], "shrubs": ["henna", "bush"],
+      "streets": [
+        [[-212, -52], [-106, -52], [0, -52], [106, -52], [212, -52]],
+        [[-212, 52], [-106, 52], [0, 52], [106, 52], [212, 52]],
+        [[-212, -52], [-212, 0], [-212, 52]],
+        [[212, -52], [212, 0], [212, 52]]
+      ],
       "sites": [
         { "landmark": "National Mall" },
-        { "landmark": "Parliament of Aegypt", "x": -343, "z": 0, "turn": 90 },
-        { "landmark": "Palace of the Pharaoh", "x": 365, "z": 0, "turn": 270 },
-        { "landmark": "National Museum of Aegypt", "x": 0, "z": -95 },
-        { "landmark": "Treasury of Aegypt", "x": 130, "z": -89 },
-        { "landmark": "National Aegyptian Stock Exchange", "x": -130, "z": -93 },
-        { "landmark": "National Library", "x": 0, "z": 89, "turn": 180 },
-        { "landmark": "Hall of Maat", "x": 130, "z": 89, "turn": 180 },
-        { "landmark": "Ministry of the Nile", "x": -130, "z": 89, "turn": 180 }
+        { "landmark": "Supreme Court of Aegypt", "x": 0, "z": -93 },
+        { "landmark": "Parliament of Aegypt", "x": -251, "z": 0, "turn": 90 },
+        { "landmark": "Palace of the Pharaoh", "x": 261, "z": 0, "turn": 270 },
+        { "landmark": "National Museum of Aegypt", "x": 0, "z": 93, "turn": 180 },
+        { "landmark": "National Bank of Aegypt", "x": -96, "z": -89 },
+        { "landmark": "National Library", "x": 96, "z": -89 }
       ]
     },
     {
-      "name": "Fishing landing", "x": 1113, "z": -700, "turn": -8.5, "height": 16.25, "seed": 11, "road": 7, "sidewalk": 2.5, "house": "fisher house", "dock": 43,
-      "trees": ["date palm", "Egyptian willow", "Nile acacia"], "shrubs": ["bush", "tamarisk"]
-    },
-    { "name": "Botanical reserve", "x": 830, "z": -380, "seed": 2, "sites": [{ "landmark": "Nile Botanical Reserve" }] },
-    { "name": "Great Pyramid", "x": -11253, "z": -14927, "height": 84, "seed": 3, "sites": [{ "landmark": "Great Pyramid" }] },
-    { "name": "Khafre", "x": -11587, "z": -14587, "height": 109, "seed": 4, "sites": [{ "landmark": "Pyramid of Khafre" }] },
-    { "name": "Menkaure", "x": -11831, "z": -14190, "height": 107, "seed": 5, "sites": [{ "landmark": "Pyramid of Menkaure" }] },
-    { "name": "Sphinx", "x": -10935, "z": -14495, "height": 38, "seed": 6, "sites": [{ "landmark": "Great Sphinx", "turn": 90 }] },
-    { "name": "Red Pyramid", "x": -4314, "z": 3963, "height": 84, "seed": 7, "sites": [{ "landmark": "Red Pyramid" }] },
-    { "name": "Bent Pyramid", "x": -4002, "z": 6003, "height": 76, "seed": 8, "sites": [{ "landmark": "Bent Pyramid" }] }
+      "name": "Building Row", "x": 720, "z": 60, "seed": 21, "isBare": true,
+      "trees": ["sycamore fig", "date palm", "Nile acacia", "olive"], "shrubs": ["henna", "bush"],
+      "streets": [
+        [[-194, 0], [-104, 0], [-14, 0], [78, 0], [170, 0]],
+        [[170, -36], [170, 0], [170, 36]]
+      ],
+      "row": { "x": -182, "z": -7, "apart": 2, "landmarks": [
+        "market", "tennis court", "seker-hamat court", "swimming pool", "fisher house", "potter house", "pigeon house", "apartment house",
+        "cafe", "bakery", "butcher", "convenience store", "iPear", "local bank", "liquor store", "arcade", "11-7", "corner store"
+      ] }
+    }
   ]
 }

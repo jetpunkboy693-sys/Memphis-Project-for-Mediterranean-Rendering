@@ -1,111 +1,87 @@
-// The Parliament of Aegypt: a horseshoe of stone, 120 m wide, that opens towards the National Mall. In its bend stands the great chamber under a golden dome.
-// Its walls are three rooms thick and have no window to the chamber: nobody outside gets to see how the members argue.
-import { addFrieze } from './mall.js';
+// The Parliament of Aegypt: a dome over a round hall, between two wings with pylons. Nobody gets in, but the seats, the speaker's chair and the flags can be seen through the high windows.
+import { addCornice, addFrieze } from './mall.js';
 
-/** @typedef {import('./kit.js').Source} Source */
+const BASE = 2.6;
 
-const BEND = { z: -14, middle: 47, deep: 22, parts: 12 }; // the round part: its centre, and the ring of stone around it
-/** Places along the bend, from the left end to the right. @param {number} count @param {number} radius @returns {{ x: number, z: number, yaw: number }[]} yaw: looks outwards */
-const along = (count, radius) => Array.from({ length: count }, (_, i) => {
-  const turn = ((i + 0.5) / count) * Math.PI;
-  return { x: Math.cos(turn) * radius, z: BEND.z - Math.sin(turn) * radius, yaw: (Math.atan2(Math.cos(turn), -Math.sin(turn)) / Math.PI) * 180 };
-});
-
-/** @type {Source} */
+/** @type {import('./kit.js').Source} */
 export const PARLIAMENT = {
-  name: 'Parliament of Aegypt', area: [-68, 68, -74, 66], top: 78, reach: [55, 520], ground: 'paved',
-  bodies: [[-22, 22, 34, -36, 8], [36, 58, 21, -14, 46], [-58, -36, 21, -14, 46], [-40, 40, 21, -68, -44], [32, 62, 30, 46, 56], [-62, -32, 30, 46, 56]],
-  trees: [{ at: [20, 27, 0.2], plant: 'date palm', size: 1, mirror: true, rows: [[5, 0, 0, 7]] }],
+  name: 'Parliament of Aegypt', area: [-60, 60, -36, 30], top: 48, reach: [60, 420],
+  bodies: [[-17, 17, 18, -24, 5.6], [-50, -18, 14, -22, 3], [18, 50, 14, -22, 3]],
+  trees: [{ at: [26, 21, 0.7], plant: 'date palm', size: 0.95, mirror: true, rows: [[4, 7, 0]] }, { at: [30, 9.4, 1], plant: 'henna', size: 0.8, mirror: true, rows: [[5, 4, 0]] }],
   build(building) {
-    const { box, taper, round, steps, sign, use, spot } = building;
-    box([-68, 68, 0, 0.17, -74, 66], 'paving', { pattern: 'paving', level: 2 });
-    const { middle, deep, parts } = BEND;
-    const high = 21;
-    // --- The bend: blocks of stone side by side, each turned a little further ---
-    const wide = 2 * (middle + deep / 2) * Math.tan(Math.PI / parts / 2) + 0.1;
-    along(parts, middle).forEach(({ x, z, yaw }, i) => {
-      const put = (/** @type {number} */ halfX, /** @type {number} */ halfZ, /** @type {number} */ low, /** @type {number} */ top, /** @type {import('./kit.js').Color} */ color, options = {}) => box([x - halfX, x + halfX, low, top, z - halfZ, z + halfZ], color, { yaw, level: 2, ...options });
-      const lift = (i % 2) * 0.03;
-      put(wide / 2 + 0.3, deep / 2 + 0.7, 0.1, 2.2 + lift, 'basalt', { pattern: 'marble' });
-      put(wide / 2, deep / 2, 2, high + lift, 'marble', { pattern: 'marble', solid: true });
-      put(wide / 2 + 0.06, deep / 2 + 0.08, 15.4, 17.4, 'marble', { pattern: 'glyphs', extra: 1.95 });
-      put(wide / 2 + 0.1, deep / 2 + 0.16, 15.1, 15.4, 'gold', { level: 1 });
-      put(wide / 2 + 0.1, deep / 2 + 0.16, 17.4, 17.7, 'gold', { level: 1 });
-      put(wide / 2 + 0.3, deep / 2 + 0.9, high, high + 1.3 + lift, 'marbleDark');
-      put(wide / 2 - 1.2, deep / 2 - 1.2, high + 1.2, high + 4.5 + lift, 'marble', { pattern: 'marble' });
-      put(wide / 2 - 1.1, deep / 2 - 1.1, high + 3, high + 4, 'blue', { pattern: 'bands', level: 1 });
-    });
-    // Outside, a deep blind niche in every second block, and half columns between them.
-    along(parts, middle + deep / 2 + 0.25).forEach(({ x, z, yaw }, i) => {
-      box([x - 2.4, x + 2.4, 2.2, 12.5, z - 0.4, z + 0.4], i % 2 ? 'marbleDark' : 'red', { yaw, level: 1, pattern: i % 2 ? 'glyphs' : 'plain', extra: i % 2 ? 1.6 : 0 });
-      box([x - 2.8, x + 2.8, 12.5, 13.4, z - 0.7, z + 0.7], 'gold', { yaw, level: 1 });
-    });
-    along(parts + 1, middle + deep / 2 + 1.1).forEach(({ x, z }) => round(x, 2, z, 1.1, 13.2, 'column', 'marble', { pattern: 'marble', level: 2 }));
-    // Inside the horseshoe, a walk below columns.
-    along(20, 32.6).forEach(({ x, z }) => use('column', x, 0.17, z, 1.35));
-    along(parts, 33.4).forEach(({ x, z, yaw }) => box([x - 4.7, x + 4.7, 13.6, 15.2, z - 2.4, z + 2.4], 'marble', { yaw, pattern: 'marble', level: 2 }));
-    // --- The two arms, and the towers at their ends ---
-    box([36, 58, 0.1, high, -14, 48], 'marble', { pattern: 'marble', solid: true, mirror: 'x' });
-    box([35.3, 58.7, 0.1, 2.2, -14, 48], 'basalt', { pattern: 'marble', mirror: 'x' });
-    addFrieze(building, [36, 58, -14, 48], 15.4, 17.4, 'marble', 1.95, { mirror: 'x' });
-    box([35.1, 58.9, high, high + 1.3, -14, 48], 'marbleDark', { mirror: 'x' });
-    box([37.5, 56.5, high + 1.2, high + 4.5, -14, 46], 'marble', { pattern: 'marble', mirror: 'x' });
-    use('column', 33.4, 0.17, -10, 1.35, { mirror: 'x', rows: [[10, 0, 0, 5.8]] });
-    box([31.6, 36, 13.6, 15.2, -14, 45], 'marble', { pattern: 'marble', mirror: 'x' });
-    for (const x of [35.9, 58.05]) box([x - 0.1, x + 0.1, 4.6, 11, -8.4, -6], 'sky', { pattern: 'window', extra: 0.4, mirror: 'x', rows: [[9, 0, 0, 5.8]], level: 2 });
-    taper([32, 62, 0.1, 31, 45, 57], 2.4, 1.9, 'marble', { pattern: 'marble', solid: true, mirror: 'x' });
-    box([34.4, 59.6, 31, 32.8, 46.6, 55.4], 'marbleDark', { mirror: 'x' });
-    taper([33.7, 60.3, 22, 24.4, 46.2, 55.8], 0.2, 0.16, 'marble', { pattern: 'glyphs', extra: 2.35, mirror: 'x', level: 2 });
-    taper([33.95, 60.05, 25.4, 28.6, 46.4, 55.6], 0.3, 0.2, 'blue', { pattern: 'bands', mirror: 'x' });
-    use('banner', 39.5, 8, 56.6, 1.3, { mirror: 'x', rows: [[3, 7.5, 0, 0]] });
-    use('standingKing', 37.4, 1.8, 59.8, 5, { mirror: 'x', rows: [[2, 19.2, 0, 0]] });
-    taper([34.6, 40.2, 0.1, 1.85, 57.3, 62.6], 0.1, 0.1, 'marbleDark', { pattern: 'marble', solid: true, mirror: 'x', rows: [[2, 19.2, 0, 0]] });
-    use('flag', 43, 0.17, 59, 2.6, { mirror: 'x', rows: [[2, 8, 0, 0]] });
-    // --- The great chamber: a round hall with columns around it, a second storey, and the dome ---
-    for (const [radius, y] of [[29, 0.9], [27.6, 1.7], [26.4, 2.5]]) round(0, 0, BEND.z, radius, y, 'pole', 'marbleDark', { pattern: 'marble', level: 2 });
-    round(0, 2.4, BEND.z, 21.5, 17.6, 'pole', 'marble', { pattern: 'marble', level: 2 });
-    for (const [halfX, halfZ] of [[15, 15], [20, 8], [8, 20]]) box([-halfX, halfX, 2.4, 19, BEND.z - halfZ, BEND.z + halfZ], 'marble', { solid: true, level: 0 }); // nobody walks through it
-    for (let i = 0; i < 24; i++) {
-      const turn = ((i + 0.5) / 24) * Math.PI * 2;
-      use('column', Math.cos(turn) * 24.2, 2.5, BEND.z + Math.sin(turn) * 24.2, 1.5);
+    const { box, taper, round, steps, sign, use, room, wall, plaque } = building;
+    box([-60, 60, 0, 0.17, -36, 30], 'paving', { pattern: 'paving', level: 2 });
+    box([-3.5, 3.5, 0.12, 0.2, 19, 30], 'floorRed', { pattern: 'tiles', level: 2 });
+    box([-53, 53, 0.1, 1.3, -30, 7.4], 'marbleDark', { pattern: 'marble', solid: true, floor: true, level: 2 });
+    box([-19, 19, 1.3, BASE - 0.05, -27, 13], 'marble', { pattern: 'marble', solid: true, floor: true, level: 2 });
+    steps([-15, 15, 0.17, BASE - 0.05, 13, 19], 'marble');
+
+    // --- The chamber. Its front is mostly glass ---
+    const hall = room([-16, 16, -23, 5], BASE, 16, { floor: 'floorBlue', lamp: 9, ceiling: 'sky' });
+    wall('x', 5.6, 1, [-16.6, 16.6, BASE - 0.1, 18], hall, -1, [['gate', 0, 3.6, 0.1, 6.4], ['tall', -5.2, 3, 1.1, 10.6], ['tall', 5.2, 3, 1.1, 10.6], ['tall', -11, 3, 1.1, 10.6], ['tall', 11, 3, 1.1, 10.6]], { thick: 0.6 });
+    wall('x', -23.6, -1, [-16.6, 16.6, BASE - 0.1, 18], hall, -1, [], { thick: 0.6 });
+    for (const side of [-1, 1]) wall('z', side * 16.6, side, [-23.6, 5.6, BASE - 0.1, 18], hall, -1, [], { thick: 0.6 });
+    const inside = { room: hall };
+    // Three rising half circles of benches, open towards the speaker at the back.
+    for (const [ring, radius] of [5.6, 8.6, 11.6].entries()) {
+      const count = 7 + ring * 3;
+      for (let i = 0; i < count; i++) {
+        const angle = ((i + 0.5) / count - 0.5) * Math.PI * 1.02;
+        const [x, z, yaw] = [Math.sin(angle) * radius, -12 + Math.cos(angle) * radius, (angle * 180) / Math.PI + 180];
+        const half = (radius * Math.PI * 0.45) / count;
+        const low = BASE + ring * 0.45;
+        if (ring) box([x - half * 1.1, x + half * 1.1, BASE, low, z - 1.3, z + 1.3], 'marbleDark', { ...inside, yaw });
+        box([x - half, x + half, low + 0.42, low + 0.56, z - 0.35, z + 0.3], 'red', { pattern: 'cloth', extra: 9, ...inside, yaw });
+        box([x - half, x + half, low + 0.5, low + 1.15, z - 0.42, z - 0.32], 'wood', { pattern: 'wood', ...inside, yaw });
+        const [deskX, deskZ] = [Math.sin(angle) * (radius - 1.05), -12 + Math.cos(angle) * (radius - 1.05)];
+        box([deskX - half * 0.86, deskX + half * 0.86, low, low + 0.9, deskZ - 0.12, deskZ + 0.14], 'wood', { pattern: 'wood', ...inside, yaw });
+        box([deskX - 0.2, deskX + 0.2, low + 0.9, low + 0.93, deskZ - 0.14, deskZ + 0.14], 'linen', { ...inside, yaw });
+      }
     }
-    round(0, 17.4, BEND.z, 26.4, 3.4, 'pole', 'marble', { pattern: 'glyphs', extra: 3.3, level: 2 });
-    round(0, 20.8, BEND.z, 27.2, 1.1, 'pole', 'gold', { level: 2 });
-    round(0, 21.9, BEND.z, 19.5, 12, 'pole', 'marble', { pattern: 'marble', level: 2 });
-    round(0, 30.5, BEND.z, 20, 2, 'pole', 'blue', { pattern: 'bands', level: 2 });
-    for (let i = 0; i < 16; i++) { // kings all around the second storey
-      const turn = ((i + 0.5) / 16) * Math.PI * 2;
-      const [x, z] = [Math.cos(turn) * 21.2, BEND.z + Math.sin(turn) * 21.2];
-      box([x - 0.9, x + 0.9, 21.9, 29.5, z - 0.9, z + 0.9], 'marbleDark', { yaw: (-turn / Math.PI) * 180 + 90, pattern: 'glyphs', extra: 0.9, level: 2 });
+    box([-5, 5, BASE, BASE + 0.9, -22.8, -17.4], 'marble', { pattern: 'marble', ...inside });
+    box([-2, 2, BASE + 0.9, BASE + 2.1, -18.4, -17.8], 'wood', { pattern: 'wood', ...inside });
+    box([-1.8, 1.8, BASE + 1.1, BASE + 1.9, -17.8, -17.72], 'gold', { pattern: 'glyphs', extra: 10.8, ...inside });
+    box([-0.9, 0.9, BASE + 1.4, BASE + 4.6, -20.6, -20.2], 'red', { pattern: 'cloth', extra: 9, ...inside });
+    box([-1, 1, BASE + 4.6, BASE + 4.9, -20.7, -20.1], 'gold', { pattern: 'metal', ...inside });
+    use('wings', 0, 11.4, -22.3, 1.6, inside);
+    box([-15.9, 15.9, 8, 10, -23, -22.9], 'marble', { pattern: 'glyphs', extra: 11.6, ...inside });
+    for (const x of [7.5, 10.5]) use('banner', x, BASE + 1, -22.95, 0.45, { ...inside, mirror: 'x' });
+    use('column', 14.6, BASE, -21.4, 1.3, { ...inside, mirror: 'x', rows: [[4, 0, 0, 7.4]] });
+
+    // --- The front: eight columns, a painted cornice, and the dome on a ring of small columns ---
+    use('column', -15.4, BASE - 0.05, 10.6, 1.36, { rows: [[4, 3.7, 0, 0]], mirror: 'x' });
+    box([-17.6, 17.6, 16.1, 20.2, 4, 12.4], 'marble', { pattern: 'marble', level: 2 });
+    sign([-13, 13, 17, 19.4, 12.36, 12.58], 'Parliament of Aegypt', 'blue', { ink: 'gold' });
+    addCornice(building, [-17.6, 17.6, -23.6, 12.4], 20.2, 1.6);
+    box([-17, 17, 18, 20.2, -23.6, 4], 'marble', { pattern: 'marble', level: 2 });
+    round(0, 21.8, -8, 15, 2.2, 'pole', 'marbleDark', { pattern: 'marble', level: 2 });
+    round(0, 24, -8, 11.6, 6.4, 'pole', 'sky', { pattern: 'window', extra: 0.4, level: 2 });
+    for (let i = 0; i < 16; i++) use('column', Math.sin((i / 8) * Math.PI) * 12.7, 24, -8 + Math.cos((i / 8) * Math.PI) * 12.7, 0.62);
+    round(0, 30.2, -8, 14, 1, 'pole', 'marble', { pattern: 'marble', level: 2 });
+    round(0, 31.2, -8, 13.2, 0.9, 'pole', 'blue', { level: 2 });
+    round(0, 32, -8, 12.6, 10, 'dome', 'gold', { pattern: 'metal', level: 2 });
+    round(0, 41.5, -8, 2, 2.6, 'pole', 'marble', { level: 2 });
+    use('falcon', 0, 44, -8, 1.5);
+
+    // --- Wings: lit windows between flat pillars, and a pylon at each end ---
+    for (const side of [-1, 1]) {
+      const [x0, x1] = side > 0 ? [17, 40] : [-40, -17];
+      box([x0, x1, 1.3, 14, -21, 2.4], 'marble', { pattern: 'marble', solid: true, level: 2 });
+      addCornice(building, [x0, x1, -21, 2.4], 14, 1.2);
+      for (let i = 0; i < 4; i++) use('litWindow', side * (21.6 + i * 5.1), 3.4, 2.4, 0.95);
+      for (let i = 0; i < 5; i++) box([side * (19.1 + i * 5.1) - 0.45, side * (19.1 + i * 5.1) + 0.45, 1.3, 13.6, 2.4, 2.75], 'marbleDark', { pattern: 'marble', level: 1 });
+      taper([side * 45 - 6.5, side * 45 + 6.5, 1.2, 24, -14, 5], 1.5, 1.4, 'marble', { pattern: 'marble', solid: true, level: 2 });
+      addCornice(building, [side * 45 - 5.1, side * 45 + 5.1, -12.7, 3.7], 24, 1.4);
+      for (const y of [9, 12.4, 15.8]) taper([side * 45 - 5.4 + y * 0.03, side * 45 + 5.4 - y * 0.03, y, y + 2.9, 3, 4.95 - y * 0.055], 0.1, 0.16, 'marble', { pattern: 'glyphs', extra: 2.8, level: 1 });
+      use('seatedKing', side * 45, 1.3, 7.4, 1.25);
+      use('flag', side * 39.8, 1.3, 5.4, 1.9);
+      use('flag', side * 50.4, 1.3, 5.4, 1.9);
+      box([side * 38 - 9.8, side * 38 + 9.8, 0.1, 0.95, 8.4, 10.6], 'marbleDark', { pattern: 'marble', level: 1, solid: true });
+      box([side * 38 - 9.6, side * 38 + 9.6, 0.2, 1.02, 8.6, 10.4], 'earth', { pattern: 'earth', level: 1 });
     }
-    round(0, 33.9, BEND.z, 21, 1.4, 'pole', 'gold', { level: 2 });
-    round(0, 35.3, BEND.z, 19.4, 20, 'dome', 'gold', { pattern: 'metal', level: 2 });
-    round(0, 54.2, BEND.z, 4.4, 7, 'papyrus', 'marble', { pattern: 'marble', level: 2 });
-    round(0, 61, BEND.z, 4.9, 1, 'pole', 'gold', { level: 2 });
-    use('ankh', 0, 62, BEND.z, 11);
-    // --- The porch in front of it, with the name in letters 3 m high ---
-    box([-24, 24, 0.1, 2.5, 6, 21], 'marbleDark', { pattern: 'marble', solid: true, floor: true });
-    steps([-20, 20, 0.17, 2.5, 21, 27], 'marble');
-    box([-19, 19, 2.4, 20, -4, 9.5], 'marble', { pattern: 'marble', solid: true });
-    use('column', -21, 2.5, 18.4, 1.5, { rows: [[8, 6, 0, 0]] });
-    box([-24, 24, 17.4, 23, 7, 21], 'marble', { pattern: 'marble' });
-    sign([-22.6, 22.6, 18.1, 22.3, 20.95, 21.3], 'PARLIAMENT OF AEGYPT', 'blue', { ink: 'gold' });
-    box([-25, 25, 23, 24.2, 5, 22], 'marbleDark');
-    taper([-24.6, 24.6, 24.2, 33, 5.4, 21.4], 24.2, 0, 'marble', { pattern: 'marble' });
-    use('wings', 0, 25.3, 21.5, 3.1);
-    box([-4.4, 4.4, 2.5, 14.6, 9.4, 10], 'marbleDark', { pattern: 'glyphs', extra: 1, level: 2 });
-    box([-3.2, 3.2, 2.5, 13, 9.9, 10.2], 'wood', { pattern: 'wood', level: 2 });
-    box([-3.2, 3.2, 3.6, 4, 10.2, 10.3], 'gold', { pattern: 'metal', rows: [[6, 0, 1.7, 0]] });
-    box([-0.08, 0.08, 2.5, 13, 10.15, 10.32], 'dark', { level: 1 });
-    spot('locked', 0, 3.8, 10.2);
-    use('guard', 5.6, 2.5, 12.4, 2.6, { mirror: 'x', rows: [[2, 5.4, 0, 0]] });
-    use('lion', 22.4, 2.5, 24.2, 2.8, { mirror: 'x' });
-    box([20, 24.8, 0.1, 2.52, 21, 27.2], 'marbleDark', { pattern: 'marble', solid: true, mirror: 'x' });
-    use('brazier', 12, 2.5, 19.8, 2.2, { mirror: 'x' });
-    // --- The court ---
-    box([14, 27, 0.1, 0.24, 30, 62], 'lawn', { pattern: 'lawn', mirror: 'x', level: 2 });
-    use('lantern', 11, 0.17, 32, 1.2, { mirror: 'x', rows: [[4, 0, 0, 9]] });
-    use('sphinx', 7, 0.17, 33, 1.2, { mirror: 'x', rows: [[3, 0, 0, 10]] });
-    use('bench', 12.8, 0.17, 36, 1.2, { mirror: 'x', rows: [[3, 0, 0, 9]], turn: 3 });
+    for (const x of [26, 33, 40, 47]) use('tub', x, 0.15, 21, 1.1, { mirror: 'x' });
+    for (const x of [8, 22.5, 29.5, 36.5]) use('lantern', x, 0.15, 22, 1.15, { mirror: 'x' });
+    use('sphinx', 10.5, 0.15, 24.4, 0.8, { mirror: 'x' });
+    plaque('Parliament of Aegypt|Three hundred seats for the two lands: those of the Delta on the left, those of the Valley on the right. The doors are shut while the house sits, but its windows are high, so that everybody can look in.', 5.2, BASE - 0.05, 8, {});
   },
 };

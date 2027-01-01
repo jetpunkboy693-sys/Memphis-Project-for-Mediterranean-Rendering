@@ -1,33 +1,33 @@
-// Landmark decompresser: unpacks landmarks.bin, which holds the special buildings: the Parliament, the pyramids, the palace and so on.
+// Landmark decompresser: unpacks landmarks.bin, which holds the buildings that are made by hand: the Parliament, the Supreme Court, every sort of store, and the sculptures in and around them.
 // Each is a list of base shapes (boxes, tapered boxes, round shapes), stretched and coloured by numbers. Three things keep the list short: a shape can be repeated in rows, mirrored,
 // or be a whole group of shapes, such as a column or a statue, that is stored once and used everywhere.
 // The format is described in References/landmarkInfo.md. The matching compresser is tools/compileLandmarks.js; both use the functions called code....
 import { createNumberCoder } from './bitPacker.js';
 import { codeList, codeText } from './terrainDecompresser.js';
 
-export const LANDMARKS_MAGIC = [0x4d, 0x50, 0x4c, 0x32]; // "MPL2"
+export const LANDMARKS_MAGIC = [0x4d, 0x50, 0x4c, 0x33]; // "MPL3"
 const STEP = 0.01; // metres; thin things such as glass need it
 
 /** What an item is. From `round` on it is a round shape, with its number in PROFILES added. */
-export const ITEM = { box: 0, taper: 1, group: 2, steps: 3, artifact: 4, round: 8 };
+export const ITEM = { box: 0, taper: 1, group: 2, steps: 3, sculpture: 4, round: 8 };
 
-/** One shape, or a group of them. x, y, z: the middle of its foot. wide, high, deep: its size. inX, inZ: of a taper: metres its top is shorter on each side. For a group or a sculpture from artifacts.bin, `wide` is how much bigger than stored it is, and `inX` its number.
+/** One shape, or a group of them. x, y, z: the middle of its foot. wide, high, deep: its size. inX, inZ: of a taper: metres its top is shorter on each side. For a group or a sculpture, `wide` is how much bigger than stored it is, and `inX` its number.
  * color: number in the palette. extra: for its pattern. room: number of the room it stands in, or -1 = outside. isSolid: nobody walks through it. isFloor: people walk on top of it. level: 0 = only drawn from nearby, 1 = also from the street, 2 = always.
  * yaw: degrees that a box or taper is turned around its middle. turn: quarter turns. For steps: which way they go down, 0 = towards +z. text, ink: for signs. rows: copies in a row: how many, and how far apart. mirror: 1 = also at -x, 2 = also at -z, 3 = both.
  * @typedef {{ shape: number, x: number, y: number, z: number, wide: number, high: number, deep: number, inX: number, inZ: number, color: number, pattern: number, extra: number, room: number, isSolid: boolean, isFloor: boolean, level: number,
  *   turn: number, yaw: number, text: string, ink: number, rows: { count: number, x: number, y: number, z: number }[], mirror: number }} Item */
-/** lampY: height of its lamp. floor, ceiling: numbers in the palette. @typedef {{ x0: number, x1: number, z0: number, z1: number, base: number, top: number, lampY: number, floor: number, floorPattern: number, ceiling: number }} LandmarkRoom */
-/** kind: door = can be opened, gate = always shut, tall = a high window, arch = open. @typedef {{ from: number, to: number, low: number, high: number, kind: 'door' | 'gate' | 'tall' | 'arch' }} LandmarkOpening */
+/** lampY: height of its lamp. lamp: 0 = a golden chandelier, 1 = bright panels on the ceiling, 2 = a hanging shade, 3 = none to be seen. hole: where stairs come up through its floor: x0, x1, z0, z1, or nothing. floor, ceiling: numbers in the palette. @typedef {{ x0: number, x1: number, z0: number, z1: number, base: number, top: number, lampY: number, lamp: number, hole: number[], floor: number, floorPattern: number, ceiling: number }} LandmarkRoom */
+/** kind: door = can be opened, gate = always shut, tall = a high window, arch = open, shop = one big pane of glass, sash = a window of a home. @typedef {{ from: number, to: number, low: number, high: number, kind: 'door' | 'gate' | 'tall' | 'arch' | 'shop' | 'sash' }} LandmarkOpening */
 /** As in housePlan.js. @typedef {{ along: 'x' | 'z', at: number, sign: number, from: number, to: number, low: number, top: number, thick: number, inner: number, outer: number, color: number, pattern: number, openings: LandmarkOpening[] }} LandmarkWall */
-/** bodies: boxes that fill it from inside, for shadows and for hiding what lies behind: x0, x1, y1, z0, z1. pits: holes in the ground: x0, x1, z0, z1, the height of their floor, and of the water in them (at or below the floor: none). spots: where somebody can press E: x, y, z, what happens there (a number from SPOTS), and which text. slopes: pyramids that people can climb: x, z, half its width, height, and for a bent one where it bends: half and height there.
- * reach: metres from which its rooms and then its details are drawn. @typedef {{ width: number, depth: number, top: number, reach: number[], rooms: LandmarkRoom[], walls: LandmarkWall[], items: Item[], bodies: number[][], slopes: number[][], pits: number[][], spots: number[][] }} Landmark */
-/** @typedef {{ palette: number[][], groups: Item[][], landmarks: Landmark[] }} LandmarkFile */
+/** bodies: boxes that fill it from inside, for shadows and for hiding what lies behind: x0, x1, y1, z0, z1. pits: holes in the ground: x0, x1, z0, z1, the height of their floor, and of the water in them (at or below the floor: none). spots: where somebody can press E: x, y, z, what happens there (a number from SPOTS), and which of its texts.
+ * reach: metres from which its rooms and then its details are drawn. @typedef {{ width: number, depth: number, top: number, reach: number[], rooms: LandmarkRoom[], walls: LandmarkWall[], items: Item[], bodies: number[][], pits: number[][], spots: number[][], texts: string[] }} Landmark */
+/** @typedef {{ palette: number[][], groups: Item[][], landmarks: Landmark[], sculptures: import('./sculptures.js').Sculpture[] }} LandmarkFile */
 
 /** What can happen where somebody presses E. locked: a gate that stays shut. */
-export const SPOTS = /** @type {const} */ (['read', 'bill', 'film', 'locked']);
-export const OPENINGS = /** @type {const} */ (['door', 'gate', 'tall', 'arch']);
+export const SPOTS = /** @type {const} */ (['read', 'locked']);
+export const OPENINGS = /** @type {const} */ (['door', 'gate', 'tall', 'arch', 'shop', 'sash']);
 /** What each number is about, so that the packer can learn from the numbers of the same sort before it. */
-const SORT = { count: 0, shape: 1, place: 2, size: 3, color: 4, pattern: 5, flag: 6, room: 7, letter: 8, row: 9, wall: 10, inset: 11 };
+const SORT = { count: 0, shape: 1, place: 2, size: 3, color: 4, pattern: 5, flag: 6, room: 7, letter: 8, row: 9, wall: 10, inset: 11, face: 12 };
 
 /** @param {import('./bitPacker.js').NumberCoder} coder @param {LandmarkFile} [file] @returns {LandmarkFile} */
 export function codeLandmarks(coder, file) {
@@ -40,7 +40,7 @@ export function codeLandmarks(coder, file) {
   /** @param {Item | undefined} item @returns {Item} */
   const codeItem = (item) => {
     const shape = whole(item?.shape, SORT.shape);
-    const isGroup = shape === ITEM.group || shape === ITEM.artifact;
+    const isGroup = shape === ITEM.group || shape === ITEM.sculpture;
     const [x, y, z] = [metres(item?.x, SORT.place, 0, shape), metres(item?.y, SORT.place, 1, shape), metres(item?.z, SORT.place, 2, shape)];
     const wide = metres(item?.wide, SORT.size, 0, shape);
     const high = isGroup ? 0 : metres(item?.high, SORT.size, 1, shape);
@@ -69,7 +69,7 @@ export function codeLandmarks(coder, file) {
     width: metres(landmark?.width, SORT.size, 5), depth: metres(landmark?.depth, SORT.size, 5), top: metres(landmark?.top, SORT.size, 6), reach: [0, 1].map((i) => whole(landmark?.reach[i], SORT.row, 9)),
     rooms: codeList(coder, landmark?.rooms, (room) => {
       const [x0, x1, z0, z1, base, top, lampY] = list(room && [room.x0, room.x1, room.z0, room.z1, room.base, room.top, room.lampY], 7, SORT.wall);
-      return { x0, x1, z0, z1, base, top, lampY, floor: whole(room?.floor, SORT.color), floorPattern: whole(room?.floorPattern, SORT.pattern), ceiling: whole(room?.ceiling, SORT.color) };
+      return { x0, x1, z0, z1, base, top, lampY, lamp: whole(room?.lamp, SORT.room, 10), hole: codeList(coder, room?.hole, (value) => metres(value, SORT.wall)), floor: whole(room?.floor, SORT.color), floorPattern: whole(room?.floorPattern, SORT.pattern), ceiling: whole(room?.ceiling, SORT.color) };
     }),
     walls: codeList(coder, landmark?.walls, (wall) => {
       const flags = whole(wall && Number(wall.along === 'z') + Number(wall.sign < 0) * 2, SORT.flag, 20);
@@ -85,10 +85,24 @@ export function codeLandmarks(coder, file) {
     }),
     items: codeList(coder, landmark?.items, codeItem),
     bodies: codeList(coder, landmark?.bodies, (body) => list(body, 5, SORT.wall)),
-    slopes: codeList(coder, landmark?.slopes, (slope) => list(slope, 6, SORT.wall)), pits: codeList(coder, landmark?.pits, (pit) => list(pit, 6, SORT.wall)),
+    pits: codeList(coder, landmark?.pits, (pit) => list(pit, 6, SORT.wall)),
     spots: codeList(coder, landmark?.spots, (spot) => [...list(spot, 3, SORT.wall), whole(spot?.[3], SORT.room, 8), whole(spot?.[4], SORT.room, 9)]),
+    texts: codeList(coder, landmark?.texts, (text) => codeText(coder, text, SORT.letter)),
   }));
-  return { palette, groups, landmarks };
+  const sculptures = codeList(coder, file?.sculptures, (sculpture) => ({
+    rows: codeList(coder, sculpture?.rows, (row) => {
+      const [outline, color, pattern] = [whole(row?.outline, SORT.shape, 50), whole(row?.color, SORT.color, 50), whole(row?.pattern, SORT.pattern, 50)];
+      const flags = whole(row && row.axis + Number(row.isPair) * 4 + Number(row.isFine) * 8, SORT.flag, 50);
+      // Each face is close to the one before, so only the difference is stored.
+      const last = [0, 0, 0, 0, 0, 0];
+      return {
+        outline, color, pattern, axis: flags % 4, isPair: Math.floor(flags / 4) % 2 === 1, isFine: flags >= 8, extra: pattern ? metres(row?.extra, SORT.room, 4) : 0,
+        faces: codeList(coder, row?.faces, (face) => last.map((value, i) => (last[i] = Math.round((value + metres((face?.[i] ?? 0) - value, SORT.face, i)) * 100) / 100))),
+      };
+    }),
+    solids: codeList(coder, sculpture?.solids, (solid) => list(solid, 6, SORT.wall)),
+  }));
+  return { palette, groups, landmarks, sculptures };
 }
 
 /** @param {Uint8Array} file @returns {LandmarkFile} */

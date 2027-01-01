@@ -2,7 +2,7 @@
 // from the place on the block and a few sums. Every pattern fades once it gets smaller than a pixel of the screen, which stops shimmering.
 import * as THREE from 'three';
 import { PATTERN, PROFILES } from './blocks.js';
-import { CITY, HOUSE, INTERIOR, LIGHT, STONE, TOWER, YARD } from './config.js';
+import { CITY, HOUSE, INTERIOR, LIGHT, STONE, YARD } from './config.js';
 import { casterUniforms, LAMP_CODE, ROOM_SHADOW_CODE } from './light.js';
 import { BLOTS_FRAGMENT, makeSolid, SHADOW_FRAGMENT, toGlsl, windTime } from './renderer.js';
 import { PAVING } from './roads.js';
@@ -15,10 +15,6 @@ const colorOf = (/** @type {number[]} */ color) => `vec3(${toLinear(color).map(t
 
 /** Doors that are not shut: x, y and z of each in the city's own metres, and how far it stands open, 0-1. */
 export const openDoors = { value: Array.from({ length: CITY.doors.most }, () => new THREE.Vector4()) };
-
-/** The picture that the screen of the theatre shows; see theatre.js. */
-export const movieScreen = { value: /** @type {THREE.Texture} */ (new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1)) };
-movieScreen.value.needsUpdate = true;
 
 // ============================================================================
 // PATTERNS
@@ -65,7 +61,6 @@ flat varying float vFront;
 uniform float windTime;
 uniform sampler2D signText;
 uniform sampler2D logoPicture;
-uniform sampler2D movie;
 const vec3 INKS[${Object.keys(INKS).length}] = vec3[](${Object.values(INKS).map(colorOf)});
 // The dot of a sign's text at a spot: 1 = a letter, 0 = the board, and how clearly it still shows. Read from the front, whichever way the board looks.
 vec2 readSign(vec2 spot, vec2 size, float blur) {
@@ -76,14 +71,6 @@ vec2 readSign(vec2 spot, vec2 size, float blur) {
   int line = int(mod(floor(vPattern.y), 256.0));
   return vec2(isIn && texelFetch(signText, ivec2(at.x, line * 8 + at.y), 0).r > 0.5 ? 1.0 : 0.0, fadeOut(blur, dot1 * 3.0));
 }
-// The window of an office tower at a spot. xy: which one, counted from the middle. z: 1 = glass, 0 = the frame around it. extra: 0 = single windows, 1 = upright strips, 2 = bands around the building.
-vec3 readFacade(vec2 spot) {
-  vec2 cell = spot / vec2(${toGlsl(TOWER.window[0])}, ${toGlsl(TOWER.window[1])});
-  vec2 inside = abs(fract(cell) - 0.5);
-  float glass = vPattern.y < 0.5 ? float(inside.x < 0.34 && inside.y < 0.3) : vPattern.y < 1.5 ? float(inside.x < 0.3 && inside.y < 0.44) : float(inside.x < 0.47 && inside.y < 0.27);
-  return vec3(floor(cell), glass);
-}
-bool isLitOffice(vec2 cell) { return speck(cell + vec2(vHalf.x * 7.0, vHalf.z * 3.0), 530u) < ${toGlsl(TOWER.lit)}; }
 // The picture of an arcade machine that nobody plays: blocks that march, and a ball.
 vec3 drawScreen(vec2 up) {
   float game = floor(vPattern.y);
@@ -173,13 +160,7 @@ vec3 addPattern(vec3 color) {
     layer *= worn > 0.86 ? 0.88 : worn < 0.12 ? 1.07 : 1.0;
     return addGrain(color * mix(1.0, layer, fadeOut(blur, high * 5.0)) * mix(0.97, joint, fadeOut(blur, high * 0.5)), spot, blur);
   }
-  if (pattern == ${PATTERN.facade}) {
-    if (isFlat) return addGrain(addSlabs(color, spot, blur, 2.0), spot, blur);
-    vec3 window = readFacade(spot);
-    vec3 pane = ${colorOf(TOWER.glass)} * (0.7 + 0.5 * speck(window.xy, 531u));
-    return mix(mix(color, ${colorOf(TOWER.glass)}, 0.45), window.z > 0.5 ? pane : color, fadeOut(blur, ${toGlsl(TOWER.window[0] * 0.5)}));
-  }
-  if (pattern == ${PATTERN.screen} || pattern == ${PATTERN.movie}) return color;
+  if (pattern == ${PATTERN.screen}) return color;
   if (pattern == ${PATTERN.ticker}) {
     // A band of light that prices run along. It reads a line of signs.js over and over.
     if (isFlat) return color;
@@ -515,8 +496,6 @@ diffuseColor.rgb *= addPattern(kind == ${PATTERN.wall} || kind == ${PATTERN.eart
   gl_FragColor.rgb = shown == int(mod(vPattern.y + 0.5, 3.0)) ? vTint * 2.2 : gl_FragColor.rgb * 0.3;
 } else if (kind == ${PATTERN.window}) {
   gl_FragColor.rgb = mix(gl_FragColor.rgb, ${LAMP_COLOR} * (0.8 + 0.3 * vInside.y / vHalf.y), vPattern.y < ${toGlsl(INTERIOR.lit)} ? 0.9 * lampPower : 0.0);
-} else if (kind == ${PATTERN.movie}) {
-  gl_FragColor.rgb = texture2D(movie, vec2(vFront * vInside.x / vHalf.x, vInside.y / vHalf.y) * 0.5 + 0.5).rgb * 1.5;
 } else if (kind == ${PATTERN.screen}) {
   vec2 up = vFacing.x > vFacing.z ? vec2(-vFront * vInside.z / vHalf.z, vInside.y / vHalf.y) : vec2(vFront * vInside.x / vHalf.x, vInside.y / vHalf.y);
   gl_FragColor.rgb = vPattern.y > 8.5 ? vTint * 1.5 : drawScreen(up) * 1.4; // above 8: a plain lit screen
@@ -525,15 +504,7 @@ diffuseColor.rgb *= addPattern(kind == ${PATTERN.wall} || kind == ${PATTERN.eart
   if (kind == ${PATTERN.ticker}) gl_FragColor.rgb = diffuseColor.rgb * 1.5;
   else if (kind == ${PATTERN.logo}) gl_FragColor.rgb += diffuseColor.rgb * lampPower * 0.8;
   else if (kind == ${PATTERN.sign}) gl_FragColor.rgb += diffuseColor.rgb * lampPower * (vPattern.y >= ${toGlsl(Object.keys(INKS).indexOf('neon') * 256)} ? 1.3 : 0.7); // lit from in front at night
-  else if (kind == ${PATTERN.facade}) {
-    if (vFacing.y < 0.6) {
-      vec2 spot = vFacing.x > vFacing.z ? vPlace.zy : vPlace.xy;
-      float blur = max(fwidth(spot.x), fwidth(spot.y));
-      vec3 window = readFacade(spot);
-      float shine = mix(${toGlsl(TOWER.lit * 0.2)}, window.z * float(isLitOffice(window.xy)), fadeOut(blur, ${toGlsl(TOWER.window[0] * 0.6)}));
-      gl_FragColor.rgb += ${LAMP_COLOR} * lampPower * shine * 0.9 + window.z * dayShare * pow(max(0.0, dot(reflect(normalize(vAway), sideNow), SUN)), 12.0) * vec3(0.7, 0.62, 0.45);
-    }
-  } else if (kind == ${PATTERN.courses}) {
+  else if (kind == ${PATTERN.courses}) {
     gl_FragColor.rgb += diffuseColor.rgb * floodlight(spotNow.y - townHeight, sideNow.y, 0.022, 0.42);
   } else if (kind == ${PATTERN.glyphs} && lamp < 0) {
     gl_FragColor.rgb += diffuseColor.rgb * floodlight(spotNow.y - townHeight, sideNow.y, 0.11, 0.7);
@@ -549,7 +520,7 @@ diffuseColor.rgb *= addPattern(kind == ${PATTERN.wall} || kind == ${PATTERN.eart
 }`,
 };
 
-const uniforms = { ...casterUniforms, openDoors, windTime, signText, logoPicture, movie: movieScreen };
+const uniforms = { ...casterUniforms, openDoors, windTime, signText, logoPicture };
 const SOLID = { solid: ['normal', 'fog'] };
 
 /** For the shared cube. */
@@ -559,11 +530,11 @@ export const createRoundMaterial = () => makeSolid(new THREE.MeshLambertMaterial
 /** For pyramids, gables and everything else that gets narrower towards its top. */
 export const createTaperMaterial = () => makeSolid(new THREE.MeshLambertMaterial(), 'city taper', { uniforms, vertex: TAPER_VERTEX, fragment: BLOCK_FRAGMENT, ...SOLID });
 // ============================================================================
-// ARTIFACTS
+// SCULPTURES
 // ============================================================================
 
 /** place: where a copy stands in the city, and its size. spin: how it is turned, as a quaternion. paint: number of its colour, its pattern and the pattern's extra number in hundredths. */
-const artifactVertex = (/** @type {number} */ colors) => ({
+const sculptureVertex = (/** @type {number} */ colors) => ({
   common: `attribute vec4 place;
 attribute vec4 spin;
 attribute vec4 paint;
@@ -592,7 +563,7 @@ vPattern = vec2(paint.y, paint.z / 100.0);`,
   project_vertex: PULL,
 });
 /** Gold and polished stone catch the light of the sky, the sun and the lamp of a room. */
-const ARTIFACT_SHINE = `{
+const SCULPTURE_SHINE = `{
   vec3 facing = inverseTransformDirection(normal, viewMatrix);
   vec3 mirrored = reflect(normalize(vAway), facing);
   float gloss = kind == ${PATTERN.metal} ? 1.0 : 0.22;
@@ -602,28 +573,10 @@ const ARTIFACT_SHINE = `{
   if (kind == ${PATTERN.metal}) gl_FragColor.rgb *= 0.82 + 0.3 * smoothstep(-0.5, 0.6, mirrored.y);
   if (!isIndoors) gl_FragColor.rgb += diffuseColor.rgb * floodlight(vAway.y + cameraPosition.y - townHeight, facing.y, 0.1, 0.65);
 }`;
-/** For the sculptures of artifacts.bin. They are the only things in a city with smooth shading. @param {number[][]} palette */
-export const createArtifactMaterial = (palette) => makeSolid(new THREE.MeshLambertMaterial(), 'city artifact', {
-  uniforms: { ...uniforms, paints: { value: palette.map((color) => new THREE.Vector3(...toLinear(color))) } }, vertex: artifactVertex(palette.length), solid: ['fog'],
-  fragment: { ...BLOCK_FRAGMENT, opaque_fragment: `bool isIndoors = dot(vAway, vAway) < ${toGlsl((CITY.insideUntil + 30) ** 2)} && findLamp(vAway + cameraPosition) >= 0;\n${BLOCK_FRAGMENT.opaque_fragment}\n${ARTIFACT_SHINE}` },
-});
-
-/** For the puppets of theatre.js, which stand in a small world of their own, without the lamps and shadows of the city. @param {number[][]} palette */
-export const createPuppetMaterial = (palette) => makeSolid(new THREE.MeshLambertMaterial(), 'puppet', {
-  uniforms: { paints: { value: palette.map((color) => new THREE.Vector3(...toLinear(color))) } }, solid: ['fog'],
-  vertex: {
-    common: `attribute vec4 paint;
-uniform vec3 paints[${palette.length}];
-flat varying vec3 vTint;
-flat varying vec2 vPattern;
-varying float vUp;`,
-    begin_vertex: 'vTint = paints[int(paint.x + 0.5)];\nvPattern = vec2(paint.y, paint.z / 100.0);\nvUp = position.y;',
-  },
-  fragment: {
-    common: 'flat varying vec3 vTint;\nflat varying vec2 vPattern;\nvarying float vUp;',
-    color_fragment: `diffuseColor.rgb *= vTint;
-if (int(vPattern.x + 0.5) == ${PATTERN.stripes} && fract(vUp / (vPattern.y * 2.0)) < 0.5) diffuseColor.rgb *= 0.4;`,
-  },
+/** For sculptures: one flat shade on each of their faces; see sculptures.js. @param {number[][]} palette */
+export const createSculptureMaterial = (palette) => makeSolid(new THREE.MeshLambertMaterial(), 'city sculpture', {
+  uniforms: { ...uniforms, paints: { value: palette.map((color) => new THREE.Vector3(...toLinear(color))) } }, vertex: sculptureVertex(palette.length), solid: ['normal', 'fog'],
+  fragment: { ...BLOCK_FRAGMENT, opaque_fragment: `bool isIndoors = dot(vAway, vAway) < ${toGlsl((CITY.insideUntil + 30) ** 2)} && findLamp(vAway + cameraPosition) >= 0;\n${BLOCK_FRAGMENT.opaque_fragment}\n${SCULPTURE_SHINE}` },
 });
 
 /** For flowers. */

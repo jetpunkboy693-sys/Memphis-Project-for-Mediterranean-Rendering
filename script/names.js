@@ -1,31 +1,29 @@
-// Names: what stands on the signs. Every shop gets a name that is put together from short lists, so that no two streets look the same.
+// Names: what stands on the signs of stores. Each is put together from two short lists by the seed of its plot, so every bakery of a city has a name of its own.
 import { pick } from './blocks.js';
 
-/** What a shop can sell. The order is the number in buildings.bin: only ever add to the end. */
+/** The sorts of stores. The order is the order of their logos: only ever add to the end. */
 export const STORES = /** @type {const} */ (['bakery', 'convenience', 'corner', 'tech', 'bank', 'eleven', 'butcher', 'liquor', 'arcade', 'cafe']);
 /** @typedef {typeof STORES[number]} Store */
 
-const OWNERS = ['Ahmose', 'Nefer', 'Hapi', 'Merit', 'Sennu', 'Tiye', 'Pepi', 'Khufu', 'Isis', 'Ramses', 'Bes', 'Sobek', 'Teti', 'Menna', 'Anu', 'Hori'];
-const PLACES = ['Nile', 'Memphis', 'Ptah', 'Lotus', 'Papyrus', 'White Wall', 'Delta', 'Scarab', 'Sunrise', 'Two Lands', 'Ibis', 'Reed'];
+const OWNERS = ['Ahmose', 'Nefer', 'Hapi', 'Merit', 'Sennu', 'Tiye', 'Pepi', 'Khufu', 'Ramses', 'Bes', 'Sobek', 'Teti', 'Menna', 'Anu', 'Hori'].map((name) => `${name}'s`);
+const PLACES = ['Nile', 'Memphis', 'Ptah', 'Lotus', 'Papyrus', 'White Wall', 'Delta', 'Scarab', 'Two Lands', 'Ibis'];
 
-/** first: what a name can start with. last: what it can end with. Every pair makes sense. @type {Record<Store, { first: string[], last: string[] }>} */
+/** What a name can start and end with. Every pair makes sense. @type {Record<Store, [string[], string[]]>} */
 const PARTS = {
-  bakery: { first: [...OWNERS.map((name) => `${name}'s`), 'Golden', 'Emmer', 'Hot', 'Sunrise'], last: ['Bakery', 'Breads', 'Oven', 'Loaves', 'Bread & Honey'] },
-  convenience: { first: [...PLACES, 'Quick', 'Daily', 'Everyday'], last: ['Mini Market', 'Convenience', 'Express', 'Mart', 'Stop'] },
-  corner: { first: ['Deli', 'Snack', 'Lotus', 'Ibis', 'Scarab', 'Cat', 'Fig', 'Date'], last: ['Corner', 'Corner Store', 'on the Corner'] },
-  tech: { first: ['iPear'], last: ['', 'Store'] },
-  bank: { first: [...PLACES, 'Grain & Gold', 'Scribe'], last: ['Savings Bank', 'Bank', 'Credit Union', 'Trust'] },
-  eleven: { first: ['11-7'], last: [''] },
-  butcher: { first: [...OWNERS.map((name) => `${name}'s`), 'Apis', 'Prime', 'Happy Cow'], last: ['Butcher', 'Meats', 'Steaks', 'Drumsticks', 'Cuts'] },
-  liquor: { first: [...OWNERS.map((name) => `${name}'s`), 'Hathor', 'Old Jar', 'Red Nile', 'Barley'], last: ['Liquor', 'Beer & Wine', 'Brews', 'Beer House', 'Spirits'] },
-  cafe: { first: [...OWNERS.map((name) => `${name}'s`), 'Mint', 'Hibiscus', 'Two Spoons', 'Blue Lotus', 'Papyrus'], last: ['Cafe', 'Tea House', 'Teas', 'Tea Garden'] },
-  arcade: { first: ['Pixel', 'Senet', 'Scarab', 'Lucky Cat', 'Sphinx', 'Neon Nile'], last: ['Arcade', 'Games', 'Game Palace'] },
+  bakery: [[...OWNERS, 'Golden', 'Emmer', 'Sunrise'], ['Bakery', 'Breads', 'Oven', 'Loaves']],
+  convenience: [[...PLACES, 'Quick', 'Daily'], ['Mini Market', 'Express', 'Mart', 'Stop']],
+  corner: [['Deli', 'Snack', 'Lotus', 'Scarab', 'Cat', 'Fig', 'Date'], ['Corner']],
+  tech: [['iPear'], ['']],
+  bank: [[...PLACES, 'Grain & Gold'], ['Savings Bank', 'Local Bank', 'Credit Union']],
+  eleven: [['11-7'], ['']],
+  butcher: [[...OWNERS, 'Apis', 'Prime'], ['Butcher', 'Meats', 'Steaks', 'Cuts']],
+  liquor: [[...OWNERS, 'Hathor', 'Old Jar', 'Barley'], ['Liquor', 'Beer & Wine', 'Brews']],
+  arcade: [['Pixel', 'Senet', 'Scarab', 'Sphinx', 'Neon Nile'], ['Arcade']],
+  cafe: [[...OWNERS, 'Mint', 'Hibiscus', 'Blue Lotus'], ['Cafe', 'Tea House']],
 };
 
 /** @param {Store} store @param {() => number} random */
-export const nameStore = (store, random) => `${pick(PARTS[store].first, random)} ${pick(PARTS[store].last, random)}`.trim();
+export const nameStore = (store, random) => `${pick(PARTS[store][0], random)} ${pick(PARTS[store][1], random)}`.trim();
 
-/** 1st, 2nd, 3rd ... @param {number} number */
-export const ordinal = (number) => `${number}${Math.floor(number / 10) % 10 === 1 ? 'th' : ['th', 'st', 'nd', 'rd'][number % 10] ?? 'th'}`;
-/** Streets get real names later; until then they have numbers. @param {number} number */
-export const nameMarket = (number) => `${ordinal(number)} Avenue Market!`;
+/** A text from landmarks.bin. In {braces} stands the sort of a store, and its name takes that place. @param {string} text @param {() => number} random */
+export const fillIn = (text, random) => text.replace(/\{(\w+)\}/, (_, store) => nameStore(/** @type {Store} */ (store), random));

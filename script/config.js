@@ -287,35 +287,21 @@ export const PLACES = [
   { name: 'Muqattam cliffs', x: 5900, z: -8500, y: 328, yaw: -0.8, pitch: -0.12 },
   { name: 'Dunes', x: -10750, z: 2300, y: 173, yaw: 0.6, pitch: -0.16 },
   { name: 'Western desert', x: -10650, z: -2250, y: 238, yaw: 0.9, pitch: -0.18 },
-  // Everything from the second part of Day 7. The places in Memphis follow from its seed: work them out again when its streets change.
-  { name: 'Market on a boulevard', x: -61, z: 9, y: 22.4, yaw: 1.74, pitch: 0.08 },
-  { name: 'Bakery', x: -83, z: 90, y: 22.6, yaw: 0.47, pitch: 0.05 },
-  { name: 'iPear', x: 28, z: 19, y: 22.6, yaw: -2.67, pitch: 0.05 },
-  { name: '11-7 with its gas station', x: 142, z: -44, y: 22.6, yaw: 0.47, pitch: 0.05 },
-  { name: 'Arcade', x: -162, z: -92, y: 22.6, yaw: 2.97, pitch: 0.05 },
-  { name: 'Apartment house', x: 82, z: 11, y: 25.3, yaw: -2.67, pitch: 0.25 },
-  { name: 'Pigeon house', x: -121, z: 138, y: 25.3, yaw: 0.09, pitch: -0.1 },
-  { name: 'Tennis court', x: 89, z: -36, y: 26.3, yaw: -2.29, pitch: -0.3 },
-  { name: 'Seker-hamat court', x: 23, z: -70, y: 24.3, yaw: 2.08, pitch: -0.2 },
-  { name: 'Swimming pool', x: -36, z: -8, y: 23.6, yaw: -1.8, pitch: -0.18 },
-  { name: 'Showground: towers', x: 330, z: 60, y: 60, yaw: -1.16, pitch: -0.03 },
-  { name: 'Showground: street between the towers', x: 470, z: -42, y: 22.4, yaw: -1.57, pitch: 0.1 },
-  { name: 'National Mall, from above', x: 640, z: -330, y: 131, yaw: 1.29, pitch: -0.15 },
-  { name: 'Parliament of Aegypt', x: -38, z: -455, y: 24, yaw: 1.57, pitch: 0.16 },
-  { name: 'Palace of the Pharaoh', x: 549, z: -455, y: 27.5, yaw: -1.57, pitch: 0.1 },
-  { name: 'Palace: through the windows of the throne hall', x: 628, z: -442, y: 26, yaw: -1.3, pitch: 0.05 },
-  { name: 'National Museum of Aegypt', x: 250, z: -506, y: 23.6, yaw: 0, pitch: 0.14 },
-  { name: 'Museum: hall of giants', x: 225, z: -561, y: 24.6, yaw: 0.12, pitch: 0.1 },
-  { name: 'Museum: theatre in the cellar', x: 250.5, z: -584, y: 17.2, yaw: 0, pitch: 0.06 },
-  { name: 'Treasury of Aegypt', x: 380, z: -508, y: 23.6, yaw: 0, pitch: 0.12 },
-  { name: 'National Aegyptian Stock Exchange', x: 120, z: -506, y: 24, yaw: 0, pitch: 0.16 },
-  { name: 'Nile Botanical Reserve', x: 831, z: -310, y: 20.8, yaw: 0, pitch: 0.05 },
-  { name: 'Bridge in the reserve', x: 840, z: -352, y: 21, yaw: 0, pitch: -0.05 },
-  { name: 'Fishing landing', x: 1190, z: -630, y: 32, yaw: 0.65, pitch: -0.22 },
-  { name: 'Pyramids of Giza', x: -10870, z: -14440, y: 50, yaw: 0.86, pitch: 0 },
-  { name: 'Great Sphinx', x: -10880, z: -14505, y: 48, yaw: 1.74, pitch: 0.1 },
-  { name: 'Red Pyramid', x: -4060, z: 4260, y: 110, yaw: 0.7, pitch: 0.05 },
-  { name: 'Bent Pyramid', x: -3800, z: 6210, y: 90, yaw: 0.77, pitch: 0.08 },
+  { name: 'National Mall, from above', x: 250, z: -330, y: 92, yaw: 0, pitch: -0.3 },
+  { name: 'National Mall, between the sphinxes', x: 180, z: -470, y: 23.4, yaw: -1.57, pitch: 0.06 },
+  { name: 'Supreme Court', x: 250, z: -505, y: 23.4, yaw: 0, pitch: 0.2 },
+  { name: 'Supreme Court, inside', x: 250, z: -574, y: 26.4, yaw: 0, pitch: 0.06 },
+  { name: 'Parliament of Aegypt', x: 62, z: -470, y: 24, yaw: 1.57, pitch: 0.16 },
+  { name: 'Palace of the Pharaoh', x: 440, z: -470, y: 24, yaw: -1.57, pitch: 0.16 },
+  { name: 'National Museum of Aegypt', x: 250, z: -428, y: 24, yaw: 3.14, pitch: 0.14 },
+  { name: 'National Bank of Aegypt', x: 154, z: -516, y: 23.4, yaw: 0, pitch: 0.16 },
+  { name: 'National Library', x: 346, z: -516, y: 23.4, yaw: 0, pitch: 0.16 },
+  { name: 'Building Row, from above', x: 790, z: 115, y: 48, yaw: 0.25, pitch: -0.35 },
+  { name: 'Building Row: iPear and its neighbours', x: 781, z: 71, y: 20.9, yaw: 0, pitch: 0.05 },
+  { name: 'Building Row: arcade and 11-7', x: 842, z: 72, y: 21, yaw: 0, pitch: 0.05 },
+  { name: 'Building Row: cafe and bakery', x: 724, z: 70, y: 20.9, yaw: 0, pitch: 0.05 },
+  { name: 'Building Row: flats and craftsmen', x: 680, z: 70, y: 21.2, yaw: 0, pitch: 0.06 },
+  { name: 'Building Row: market and courts', x: 546, z: 64, y: 20.9, yaw: 0, pitch: 0.02 },
   { name: '4,000 km away (test)', x: 4e6, z: -4e6, y: 330, yaw: 0, pitch: -0.12 },
 ];
 
@@ -338,26 +324,19 @@ export const CITY = {
   sink: 0.15, // the ground under a city lies this much below its streets
   shoulder: 6, // the land stays level for this far around it, and then turns back into itself over `blend` metres
   blend: 55,
-  bank: 12, // the same where houses have jetties, without a shoulder
   depthPull: 0.003, // the same as for shapes: keeps distant ground from poking through
   // Blocks between grid streets: how many cells wide they can be, and how deep each row of houses and the alley between the two rows are.
   grid: { across: [10, 14], row: 4, alley: 1, houses: [3, 3, 4, 4, 5] },
   // Winding streets: widths and depths of the plots along them, in cells. gap: metres between two plots, which become small alleys with flowers. ground: metres of green beyond the sidewalk.
   winding: { houses: [3, 3, 4], depths: [3, 3, 4], gap: [2.4, 5], ground: 20, step: 2.5 },
   roundabout: { radius: 6, chance: 0.14 }, // radius: of the middle of its road
-  lights: { every: 24, high: 4.6, arm: 1.25, reach: 14, power: 2.7, fade: 0.085, block: 0.125, most: 14, color: [255, 206, 132] }, // streetlights. fade: how quickly their light gets less with distance. block: metres; it is drawn in squares of this size. most: that can shine at the same time, the nearest first
+  lights: { every: 24, high: 4.6, arm: 1.25, reach: 14, power: 2.7, fade: 0.085, block: 0.125, most: 12, color: [255, 206, 132] }, // streetlights. fade: how quickly their light gets less with distance. block: metres; it is drawn in squares of this size. most: that can shine at the same time, the nearest first
   signals: { seconds: 14, yellow: 0.14, back: 1.2 }, // traffic lights: a whole round, the share of it that is yellow, and metres between the next street and where a crossing ends
   // Where people cross, in metres past the end of the crossing: the stripes, and then the line where cars wait. Signals and lights stand at that line.
   crosswalk: { from: 0.5, to: 3.1, stop: 3.7, color: [226, 220, 202], studs: [214, 168, 84] },
   // Parking bays, cut into the sidewalk wherever there is room between planters, lights, crossings and alleys. long, deep: of one space. chance: share of the places that get one.
   parking: { long: 5.4, deep: 2.1, most: 3, apart: 0.35, chance: 0.85, color: [108, 103, 102] },
   gap: { depth: 12, every: [1.1, 2.2] }, // the narrow alleys between two houses of a grid: how deep they are, and metres between the bins and boxes in them
-  // What stands on the plots along the streets, as shares of them. corner: of the plots at a corner that may have a corner store. nextStore: metres between any two stores, sameStore: between two of one sort; where that does not work out, a home is built.
-  // wide: stores that need a plot of at least 4 cells. stations: gas stations for every 100 rows of plots.
-  mix: { store: 0.2, corner: 0.5, flats: 0.09, craft: 0.14, nextStore: 22, sameStore: 125, wide: ['tech', 'arcade', 'bank'], stations: 8 },
-  station: { store: 4, forecourt: 5 }, // cells of a row that an 11-7 takes, and its gas station beside it
-  grounds: { cells: 8, chance: 0.14 }, // places to play: cells of a row that one takes, and the chance that a row has one
-  market: { share: 0.3, first: 51 }, // share of the boulevards that are markets, and the number of the first avenue, until streets have names
   // Boulevards for people behind the houses of a grid. every: metres between two pairs of lantern posts. high: of their lights.
   boulevard: { every: 8, high: 3.15 },
   // reach: metres from which a door can be opened. seconds: that it takes. most: doors that can be open at the same time. shutsAt: metres from the player at which it falls shut.
@@ -376,9 +355,6 @@ export const CITY = {
   planter: { every: 12, long: 3, wide: 1.15, high: 0.025, rim: 0.13, fromKerb: 0.4, fromCorner: 7, bushAt: 1, treeSize: 0.62, bushSize: 0.6 },
 };
 
-/** Places to play, which cities build in turn; see grounds.js. */
-export const GROUND_SORTS = /** @type {const} */ (['tennis', 'seker', 'pool']);
-
 // The core of the building engine: sizes that all styles share, in metres. See housePlan.js.
 export const HOUSE = {
   kerb: CITY.kerb, ground: CITY.kerb + 0.15, // the floor downstairs is one step above the yard
@@ -386,8 +362,6 @@ export const HOUSE = {
   margin: 0.55, setback: 0.7, // to the sides and the front of the plot
   room: 4.5, hallDeep: 4.9, // a room is at least this big; the hall is deeper, because the stairs are in it
   door: [1.2, 2.3], terraceDoor: [1, 2.12], passage: [1, 2.15], shopWindow: [0.8, 1.95], // wide and high; for the shop: from and to
-  storeDoor: [1.35, 2.3], stock: 3.4, // the door of a store, and how deep the room for its stock is
-  balcony: { wide: 3.2, deep: 0.95, chance: 0.75 }, // of apartment houses. chance: share of the columns of rooms that have them
   sideWindows: 0.7, // share of the walls beside and behind a house that have windows
   screens: 0.3, // share of the windows with a reed screen instead of shutters
   stairs: { long: 2, landing: 1, wide: 1.1, steps: 8, rail: 0.9 }, // one flight
@@ -410,12 +384,6 @@ export const YARD = {
 
 // Stone of the special buildings. Colours are 0-255. marble: polished limestone, as on the Parliament. The pyramids have the stone they were built with.
 export const STONE = { marble: [240, 230, 208], shine: [176, 208, 232] };
-
-// Office towers; see towers.js. Metres. window: wide and high, with the wall around it. lit: share of the windows with light at night.
-export const TOWER = { window: [2.4, 3.4], glass: [70, 112, 138], lit: 0.42, lobby: 5.2 };
-
-// What people put on the outside of their homes; see decorate.js. Shares of the houses that have each thing.
-export const DECOR = { triangles: 0.42, windowBoxes: 0.5, frames: 0.5, bay: 0.4, climber: 0.45, rug: 0.35, blessing: 0.5, pots: 0.45 };
 
 // What is inside: colours, lamps and shadows. Which furniture a room gets is in rooms.js, and how each piece is made in furniture.js.
 export const INTERIOR = {
@@ -514,7 +482,7 @@ export const PLAYER_VIEW = {
 };
 
 // The line of text for what the player can do. top: pixels from the top of the 240. opacity: a little see-through.
-export const PROMPT = { top: 176, opacity: 0.72, door: 'Press [E] to interact', locked: 'Locked', game: 'Press [E] to play', read: 'Press [E] to read', bill: 'Press [E] to buy a treasury bill', film: 'Press [E] to start the film again' };
+export const PROMPT = { top: 176, opacity: 0.72, door: 'Press [E] to interact', locked: 'Locked', game: 'Press [E] to play', read: 'Press [E] to read' };
 
 // The picture tubes of arcade machines. zoom, bend: how the glass bends the picture. afterglow: share of an old picture that is left in the next one. lines: brightness of every third row. noise: 0-255.
 export const ARCADE = { zoom: 1.06, bend: 0.12, afterglow: 0.8, lines: 0.42, noise: 46, reach: 1.5 };

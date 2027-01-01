@@ -4,10 +4,9 @@
 import * as THREE from 'three';
 import { BLOSSOM_BLOCK, CUBE_BLOCK, isClear, PART, PATTERN, TAPER_BLOCK } from './blocks.js';
 import { openBuildings } from './buildingDecompresser.js';
-import { buildHouse, dealKinds, findCasters } from './buildings.js';
+import { buildHouse, findCasters } from './buildings.js';
 import { openCities } from './cityDecompresser.js';
-import { buildGround, listSurfaces, waterOf } from './grounds.js';
-import { layOutCity, placeAt, placeFrom, pondAt, POND_LEVEL, toCity } from './cityLayout.js';
+import { layOutCity, placeAt, placeFrom, toCity } from './cityLayout.js';
 import { createBlossomMaterial, createCubeMaterial, createGlassMaterial, createRoundMaterial, createStreetMaterial, createTaperMaterial, openDoors } from './cityMaterial.js';
 import { ARCADE, CITY, HOUSE, INTERIOR, SHADOWS, VIEW } from './config.js';
 import { CULLING, findHidden, isInView, lookAround, OUTSIDE, turnView } from './culling.js';
@@ -15,12 +14,11 @@ import { setLamps, setShadowBuildings, setStreetLamps } from './light.js';
 import { openLandmarks, SPOTS } from './landmarkDecompresser.js';
 import { buildLandmark } from './landmarks.js';
 import { PAVING_NUMBERS, paveStreets } from './roads.js';
-import { lampOf, powerOf } from './rooms.js';
+import { lampOf } from './rooms.js';
 import { BLOSSOM, CUBE, ROUND, TAPER } from './shapes.js';
-import { clamp } from './shorthands.js';
-import { GAMES } from './stores.js';
+import { createSculptures } from './sculptures.js';
+import { clamp, createRandom } from './shorthands.js';
 import { buildAlley, buildIsland, buildLight, buildPlanter, buildPocketGarden, buildSignal } from './streetThings.js';
-import { designTower } from './towers.js';
 import { buildGarden } from './yards.js';
 
 /** @typedef {import('./blocks.js').Block} Block */
@@ -142,10 +140,10 @@ function boxAround({ x, z, turn }, halfX, halfZ, high) {
 /** Something on a street. until: metres from which it is no longer drawn. @typedef {{ stand: Stand, whole: Box, until: number, has: (detail: number) => boolean, get: (detail: number) => Numbers, solids: () => Block[], boxes: () => number[][] }} Thing */
 /** What a house has once its rooms are worked out. outside: blocks that stand in no room. @typedef {{ outside: Block[], shell: Numbers, yard: Numbers, rooms: Numbers[], solids: Block[], blocks: Block[], doors: Block[], machines: Block[], lamps: import('./buildings.js').Lamp[], holes: { box: Box, isPane: boolean, door: Block | undefined }[][], boxes: number[][] }} Inside */
 
-/** @param {City} city @param {import('./buildingDecompresser.js').Catalog} catalog @param {import('./landmarkDecompresser.js').LandmarkFile} landmarkFile @param {import('./artifacts.js').Artifacts} artifacts */
-function createCity(city, catalog, landmarkFile, artifacts) {
-  const { specials } = catalog;
+/** @param {City} city @param {import('./buildingDecompresser.js').Catalog} catalog @param {import('./landmarkDecompresser.js').LandmarkFile} landmarkFile @param {ReturnType<typeof createSculptures>} sculptures */
+function createCity(city, { kinds, specials }, landmarkFile, sculptures) {
   const layout = layOutCity(city);
+  const chances = kinds.flatMap((kind) => Array.from({ length: kind.weight }, () => kind));
 
   // --- Houses. Plans are quick; walls and rooms are only worked out when somebody gets near ---
   /** What every building can do, a house as well as a landmark. reach: metres from which its rooms and then its windows are drawn.
@@ -170,7 +168,7 @@ function createCity(city, catalog, landmarkFile, artifacts) {
         if (inside) return inside;
         const blocks = house.build(0);
         const lamps = house.plan.rooms.map((room) => {
-          const { x, y, z, power } = 'lamp' in room ? room.lamp : { ...lampOf(room), power: powerOf(room) };
+          const { x, y, z, power } = 'lamp' in room ? room.lamp : { ...lampOf(room), power: 1 };
           return { x, y, z, power, top: room.top + 0.18, floor: room.base, room: room.area, casters: findCasters(blocks, room, y) };
         });
         // What casts a shadow outside: the house itself, and the biggest things on and around it.
@@ -183,7 +181,7 @@ function createCity(city, catalog, landmarkFile, artifacts) {
         return (inside = {
           holes, outside: blocks.filter(({ part }) => part === PART.outside), blocks: blocks.filter(({ pattern, profile }) => pattern !== PATTERN.door && pattern !== PATTERN.glow && profile !== TAPER_BLOCK), lamps,
           shell: sort(blocks, (part) => part === PART.shell), yard: sort(blocks, (part) => part === PART.outside), rooms: house.plan.rooms.map(({ number }) => sort(blocks, (part) => part === number)),
-          solids: blocks.filter(({ solid }) => solid), doors, machines: blocks.filter(({ pattern, extra }) => pattern === PATTERN.screen && extra < GAMES),
+          solids: blocks.filter(({ solid }) => solid), doors, machines: blocks.filter(({ pattern, extra }) => pattern === PATTERN.screen && extra < 8),
           boxes: extras.map(({ x0, x1, y0, y1, z0, z1 }) => [x0, x1, y0, y1, z0, z1]),
         });
       },
@@ -191,13 +189,13 @@ function createCity(city, catalog, landmarkFile, artifacts) {
       getBodies: () => house.bodies.map(({ x0, x1, z0, z1, y1 }) => [x0 + 0.04, x1 - 0.04, 0, y1 - 0.08, z0 + 0.04, z1 - 0.04]),
     };
   };
-  const kinds = dealKinds(catalog, layout.lots, city.house, city.seed);
-  const houses = layout.lots.map((lot, i) => {
-    const house = buildHouse(lot.special >= 0 ? { ...lot, seed: specials[lot.special].seed } : lot, kinds[i]);
-    return raise(lot, house, boxAround(lot, lot.width / 2 + 0.3, lot.depth / 2 + 0.3 + Math.max(lot.reach, lot.dock ?? 0), house.top + HIGHEST), [CITY.roomsUntil, CITY.detailUntil]);
+  const houses = layout.lots.map((lot) => {
+    const kind = lot.special >= 0 ? specials[lot.special].kind : chances[Math.floor(createRandom(lot.seed ^ 0x1234)() * chances.length)];
+    const house = buildHouse(lot.special >= 0 ? { ...lot, seed: specials[lot.special].seed } : lot, kind);
+    return raise(lot, house, boxAround(lot, lot.width / 2 + 0.3, lot.depth / 2 + 0.3 + lot.reach, house.top + HIGHEST), [CITY.roomsUntil, CITY.detailUntil]);
   });
   const landmarks = layout.places.map((place) => {
-    const building = buildLandmark(place, place.tower < 0 ? landmarkFile : designTower(catalog.towers[place.tower], place.width, place.depth), artifacts.artifacts);
+    const building = buildLandmark(place, landmarkFile);
     return Object.assign(raise(place, building, boxAround(place, building.width / 2, building.depth / 2, building.top), building.reach), {
       /** Its sculptures, in the metres of the city. */
       sculptures: building.models.map((model) => ({ ...model, ...placeAt(place, model.x, model.z), yaw: model.yaw + place.turn })),
@@ -207,7 +205,7 @@ function createCity(city, catalog, landmarkFile, artifacts) {
       fires: null,
     });
   });
-  const modelField = artifacts.createField();
+  const modelField = sculptures.createField();
   /** @type {(typeof houses[0] | typeof landmarks[0])[]} */
   const buildings = [...houses, ...landmarks];
 
@@ -228,9 +226,7 @@ function createCity(city, catalog, landmarkFile, artifacts) {
     };
   };
   const { lights: { high } } = CITY;
-  const grounds = layout.grounds.map((ground) => ({ lot: ground, surfaces: listSurfaces(ground), water: waterOf(ground), ...createThing(ground, ground.width / 2, ground.depth / 2, 5.5, 320, (detail) => buildGround(ground, detail), 60) }));
   const things = [
-    ...grounds,
     ...layout.lights.map((stand) => createThing(stand, 1.5, 1.5, high + 0.6, 190, buildLight)),
     ...layout.signals.map((signal) => createThing(signal, 0.3, 0.3, 3.6, 150, (detail) => buildSignal(signal.phase, detail))),
     ...layout.alleys.map((alley) => createThing(alley, Math.max(alley.width / 2, ...alley.sides.map(Math.abs)) + 0.6, alley.depth / 2 + alley.reach, 4, alley.sort === 'gap' ? 60 : 110, (detail) => buildAlley(alley, detail), alley.sort === 'gap' ? 16 : 30)),
@@ -241,7 +237,7 @@ function createCity(city, catalog, landmarkFile, artifacts) {
 
   // --- Meshes ---
   const fields = { cubes: createField(CUBE, MATERIALS.cubes), rounds: createField(ROUND, MATERIALS.rounds), tapers: createField(TAPER, MATERIALS.tapers), blossoms: createField(BLOSSOM, MATERIALS.blossoms), panes: createField(CUBE, MATERIALS.panes) };
-  const streets = layout.network.edges.length ? createStreets(layout) : new THREE.Mesh(new THREE.BufferGeometry(), MATERIALS.street); // a pyramid in the desert has none
+  const streets = layout.network.edges.length ? createStreets(layout) : new THREE.Mesh(new THREE.BufferGeometry(), MATERIALS.street); // a monument may stand alone
   const mesh = new THREE.Group();
   mesh.rotation.y = city.turn;
   mesh.add(streets, fields.cubes.mesh, fields.rounds.mesh, fields.tapers.mesh, fields.blossoms.mesh, modelField.group, fields.panes.mesh);
@@ -260,7 +256,7 @@ function createCity(city, catalog, landmarkFile, artifacts) {
   const findRoom = ({ plan }, { x, z }, y, margin = 0) => plan.rooms.findIndex(({ area, base, top }) => isIn(area, x, z, margin) && y > base - 0.05 - margin && y < top + margin);
 
   return {
-    city, layout, mesh, houses, landmarks, buildings, things, grounds,
+    city, layout, mesh, houses, landmarks, buildings, things,
 
     /** Chooses what is drawn: only what the camera can see. Runs every frame, but hands the graphics card a new list only when something changed.
      * @param {THREE.PerspectiveCamera} camera @param {(door: Block) => boolean} isShut @returns {boolean} can anything outside be seen? */
@@ -310,8 +306,8 @@ function createCity(city, catalog, landmarkFile, artifacts) {
       /** @type {Record<keyof Numbers, Float32Array[]>} */
       const lists = { cubes: [], rounds: [], tapers: [], blossoms: [], panes: [] };
       let key = 17;
-      /** @type {{ model: import('./artifacts.js').Model, distance: number }[]} */
-      const sculptures = [];
+      /** @type {import('./sculptures.js').Model[]} */
+      const shownModels = [];
       /** Adds the sculptures of a landmark. rooms: those that can be seen. @param {typeof buildings[0]} house @param {number} number @param {number} distance of the whole building @param {Iterable<number>} rooms */
       const showSculptures = (house, number, distance, rooms) => {
         if (!('sculptures' in house) || !house.sculptures.length) return;
@@ -322,8 +318,9 @@ function createCity(city, catalog, landmarkFile, artifacts) {
           const reach = model.size * 2.4;
           // What shares a house with the camera is seen directly; only the rest of the world shows through windows.
           if (isOn && !(house === buildings[home] && model.room >= 0 ? [picture] : views).some((view) => isInView(view, { x0: model.x - reach, x1: model.x + reach, y0: model.y - 0.2, y1: model.y + reach, z0: model.z - reach, z1: model.z + reach }))) return;
-          sculptures.push({ model, distance: away });
-          key = (Math.imul(key, 31) + number * 4096 + i * 8 + artifacts.levelFor(model.number, model.size, away)) | 0;
+          const level = sculptures.levelFor(model.number, model.size, away);
+          shownModels.push({ ...model, level });
+          key = (Math.imul(key, 31) + number * 4096 + i * 8 + level) | 0;
         });
       };
       const show = (/** @type {Numbers} */ numbers, /** @type {number} */ name) => {
@@ -370,10 +367,9 @@ function createCity(city, catalog, landmarkFile, artifacts) {
         if (!thing.has(detail) && isLate()) return;
         show(thing.get(detail), (number + 1) * 1000003 + sort * 7 + detail);
       }));
-      key = (Math.imul(key, 31) + artifacts.countReady()) | 0;
       if (key !== shownKey) {
         shownKey = key;
-        modelField.fill(sculptures);
+        modelField.fill(shownModels);
         for (const sort of SORTS) fields[sort].fill(lists[sort]);
       }
       return views.length > 0;
@@ -392,11 +388,12 @@ function createCity(city, catalog, landmarkFile, artifacts) {
 const STEP = 3; // metres the camera moves before shadows and lamps are chosen again
 const STEP_UP = 0.6; // metres; a floor this much above the feet can still be stepped on
 
-/** @param {THREE.Scene} scene @param {ReturnType<typeof import('./worldOrigin.js').createWorldOrigin>} origin @param {{ cities: Uint8Array, buildings: Uint8Array, landmarks: Uint8Array }} files @param {import('./artifacts.js').Artifacts} artifacts */
-export function createCities(scene, origin, files, artifacts) {
+/** @param {THREE.Scene} scene @param {ReturnType<typeof import('./worldOrigin.js').createWorldOrigin>} origin @param {{ cities: Uint8Array, buildings: Uint8Array, landmarks: Uint8Array }} files */
+export function createCities(scene, origin, files) {
   const source = openCities(files.cities);
   const catalog = openBuildings(files.buildings);
   const landmarkFile = openLandmarks(files.landmarks);
+  const sculptures = createSculptures(landmarkFile);
   /** Doors that somebody opened, the oldest first. share: how far each stands open now. spot: its middle, in the city's metres.
    * @type {Map<Block, { city: City, spot: { x: number, z: number }, isOpen: boolean, share: number }>} */
   const moving = new Map();
@@ -525,7 +522,7 @@ export function createCities(scene, origin, files, artifacts) {
         }
         for (const city of near) {
           if (shown.has(city)) continue;
-          const found = createCity(city, catalog, landmarkFile, artifacts);
+          const found = createCity(city, catalog, landmarkFile, sculptures);
           shown.set(city, found);
           place(found);
           scene.add(found.mesh);
@@ -551,8 +548,8 @@ export function createCities(scene, origin, files, artifacts) {
     getGround(x, z, feet = Infinity) {
       const here = findCity(x, z);
       if (!here) return null;
-      const { found: { city, layout, buildings, grounds }, spot } = here;
-      const around = findNear([...buildings, ...grounds], lotOf, spot, 0);
+      const { found: { city, layout, buildings }, spot } = here;
+      const around = findNear(buildings, lotOf, spot, 0);
       const ground = layout.groundAt(spot.x, spot.z) ?? -Infinity;
       // Over a pit there is no ground, and for somebody in a cellar it is the ceiling.
       const isHole = around.some(({ item, own }) => 'pits' in item && item.pits.some(([x0, x1, z0, z1]) => isIn({ x0, x1, z0, z1 }, own.x, own.z)));
@@ -560,9 +557,8 @@ export function createCities(scene, origin, files, artifacts) {
       let [slopeX, slopeZ, turn] = [0, 0, 0];
       for (const { item, own } of around) for (const surface of item.surfaces) {
         if (own.x < surface.x0 || own.x > surface.x1 || own.z < surface.z0 || own.z > surface.z1 || (surface.hole && isIn(surface.hole, own.x, own.z))) continue;
-        const spotOn = surface.rise?.(own.x, own.z) ?? { y: surface.y + surface.slopeZ * (own.z - surface.z0) + (surface.slopeX ?? 0) * (own.x - surface.x0), slopeX: surface.slopeX ?? 0, slopeZ: surface.slopeZ };
-        // Nobody gets into a pyramid from below.
-        if (spotOn.y > height && (surface.rise || city.y + spotOn.y <= feet + STEP_UP)) [height, slopeX, slopeZ, turn] = [spotOn.y, spotOn.slopeX, spotOn.slopeZ, item.lot.turn + city.turn];
+        const spotOn = { y: surface.y + surface.slopeZ * (own.z - surface.z0) + (surface.slopeX ?? 0) * (own.x - surface.x0), slopeX: surface.slopeX ?? 0, slopeZ: surface.slopeZ };
+        if (spotOn.y > height && city.y + spotOn.y <= feet + STEP_UP) [height, slopeX, slopeZ, turn] = [spotOn.y, spotOn.slopeX, spotOn.slopeZ, item.lot.turn + city.turn];
       }
       if (height === -Infinity) height = ground;
       if (height === -Infinity) return null;
@@ -570,25 +566,12 @@ export function createCities(scene, origin, files, artifacts) {
       return { height: city.y + height, slopeX: slopeX * c + slopeZ * s, slopeZ: slopeZ * c - slopeX * s, grass: 0, isStreet: true };
     },
 
-    /** Does a path or a building cover the grass at a spot? Only in parks, where the land itself shows; elsewhere the streets hide it. @param {number} x @param {number} z world position */
-    isBare(x, z) {
-      for (const { city, layout } of shown.values()) for (const place of layout.places) {
-        if (!place.clear.length || Math.hypot(x - city.x, z - city.z) > layout.radius) continue;
-        const spot = toCity(city, x, z);
-        const own = placeFrom(place, spot.x, spot.z);
-        if (place.clear.some(([x0, x1, z0, z1]) => isIn({ x0, x1, z0, z1 }, own.x, own.z, -1.2))) return true;
-      }
-      return false;
-    },
-
     /** Height of the water in a pool or pond, or null. @param {number} x @param {number} z local position */
     getWater(x, z) {
       const here = findCity(x, z);
       if (!here) return null;
-      const pool = findNear(here.found.grounds, lotOf, here.spot, 0).find(({ item: { water }, own }) => water && isIn(water, own.x, own.z));
-      if (pool?.item.water) return here.found.city.y + pool.item.water.y;
       for (const { item, own } of findNear(here.found.landmarks, lotOf, here.spot, 0)) for (const [x0, x1, z0, z1, floor, water] of item.pits) if (water > floor && isIn({ x0, x1, z0, z1 }, own.x, own.z)) return here.found.city.y + water;
-      return pondAt(here.found.layout, here.spot.x, here.spot.z) > 0.05 ? here.found.city.y + POND_LEVEL : null;
+      return null;
     },
 
     /** The door in front of somebody, or null. @param {{ x: number, y: number, z: number }} place local position @param {number} [yaw] where they look; without it, any door nearby will do */
@@ -623,7 +606,7 @@ export function createCities(scene, origin, files, artifacts) {
     },
 
     /** Where somebody can press E besides doors and machines: a board to read, a counter, a locked gate. @param {{ x: number, y: number, z: number }} place local position of the eyes @param {number} yaw
-     * @returns {{ kind: typeof SPOTS[number], text: number, building: ReturnType<typeof createCity>['landmarks'][0], city: City } | null} */
+     * @returns {{ kind: typeof SPOTS[number], text: string, building: ReturnType<typeof createCity>['landmarks'][0], city: City } | null} */
     findSpot({ x, y, z }, yaw) {
       const here = findCity(x, z);
       if (!here) return null;
@@ -632,16 +615,9 @@ export function createCities(scene, origin, files, artifacts) {
         const away = Math.hypot(offX, offZ);
         const turn = yaw - here.found.city.turn - item.lot.turn;
         const reach = SPOTS[kind] === 'locked' ? 3 : 2;
-        if (away < reach && Math.abs(y - here.found.city.y - atY) < 1.6 && -Math.sin(turn) * offX - Math.cos(turn) * offZ > away * 0.55) return { kind: SPOTS[kind], text, building: item, city: here.found.city };
+        if (away < reach && Math.abs(y - here.found.city.y - atY) < 1.6 && -Math.sin(turn) * offX - Math.cos(turn) * offZ > away * 0.55) return { kind: SPOTS[kind], text: item.texts[text], building: item, city: here.found.city };
       }
       return null;
-    },
-
-    /** Is somebody in the cellar of a building that has a theatre? @param {{ x: number, y: number, z: number }} place local position */
-    isInCellar({ x, y, z }) {
-      const here = findCity(x, z);
-      if (!here || y > here.found.city.y) return false;
-      return findNear(here.found.landmarks, lotOf, here.spot, 0).some(({ item, own }) => item.spots.some(([atX, , atZ, kind]) => SPOTS[kind] === 'film' && Math.hypot(atX - own.x, atZ - own.z) < 24));
     },
 
     /** Opens a door, or shuts it. @param {{ door: Block, city: City, lot: Stand }} found see findDoor */

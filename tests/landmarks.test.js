@@ -1,0 +1,141 @@
+// Tests for everything in landmarks.bin: the file, and that people can walk through every room that is open, and into none that is shut.
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { test } from 'node:test';
+import { PART, PATTERN } from '../script/blocks.js';
+import { CITY, PHYSICS } from '../script/config.js';
+import { ITEM, openLandmarks } from '../script/landmarkDecompresser.js';
+import { buildLandmark } from '../script/landmarks.js';
+import { nameStore, STORES as SORTS } from '../script/names.js';
+import { buildSculpture } from '../script/sculptures.js';
+import { createRandom } from '../script/shorthands.js';
+import { signOf } from '../script/signs.js';
+import { buildLandmarkFile, landmarkDir, LANDMARKS, packLandmarks } from '../tools/compileLandmarks.js';
+import { HOMES } from '../tools/landmarks/homes.js';
+import { SCULPTURES } from '../tools/landmarks/sculptures.js';
+import { STORES } from '../tools/landmarks/stores.js';
+
+const packed = new Uint8Array(await readFile(new URL('landmarks.bin', landmarkDir)));
+const file = openLandmarks(packed);
+const buildings = LANDMARKS.map(({ name, area }, number) => {
+  const building = buildLandmark({ number, x: 0, z: 0, turn: 0, width: area[1] - area[0], depth: area[3] - area[2], seed: 5, area, trees: [] }, file);
+  return { name, area, ...building, blocks: building.build(0) };
+});
+
+test('the file is up to date, small, and keeps every number', () => {
+  assert.deepEqual(packLandmarks(buildLandmarkFile()), packed, 'run: npm run landmarks');
+  assert.ok(packed.length < 45000, `${packed.length} bytes`);
+  assert.throws(() => openLandmarks(new Uint8Array([1, 2, 3, 4, 5])), /Not a landmark/);
+  assert.equal(new Set(LANDMARKS.map(({ name }) => name)).size, LANDMARKS.length);
+});
+
+/** Rooms that stay shut; they only show through windows and grilles. */
+const SHUT = { 'Parliament of Aegypt': [0], 'Palace of the Pharaoh': [0], 'National Bank of Aegypt': [1] };
+const CELL = 0.2;
+
+/** Every spot that somebody can walk to from the street in front. Gives back the numbers of the rooms they get into, and the highest floor. @param {typeof buildings[0]} building */
+function explore({ area: [x0, x1, , z1], area, surfaces, blocks, pits, plan }) {
+  const solids = blocks.filter(({ solid }) => solid);
+  const near = new Map(); // solids by squares of 2 m, or this would take minutes
+  for (const block of solids) for (let x = Math.floor((block.x0 - 0.4) / 2); x <= (block.x1 + 0.4) / 2; x++) for (let z = Math.floor((block.z0 - 0.4) / 2); z <= (block.z1 + 0.4) / 2; z++) {
+    const key = `${x},${z}`;
+    if (!near.has(key)) near.set(key, []);
+    near.get(key).push(block);
+  }
+  const floorAt = (/** @type {number} */ x, /** @type {number} */ z, /** @type {number} */ feet) => {
+    let best = pits.some(([a, b, c, d]) => x > a && x < b && z > c && z < d) ? -Infinity : CITY.kerb;
+    for (const { x0: a, x1: b, z0: c, z1: d, y, slopeX = 0, slopeZ, hole } of surfaces) {
+      if (x < a || x > b || z < c || z > d || (hole && x > hole.x0 && x < hole.x1 && z > hole.z0 && z < hole.z1)) continue;
+      const high = y + slopeZ * (z - c) + slopeX * (x - a);
+      if (high > best && high <= feet + 0.6) best = high;
+    }
+    return best;
+  };
+  const isFree = (/** @type {number} */ x, /** @type {number} */ z, /** @type {number} */ y) => !(near.get(`${Math.floor(x / 2)},${Math.floor(z / 2)}`) ?? []).some((/** @type {any} */ box) =>
+    y + PHYSICS.tall > box.y0 && y + PHYSICS.stepUp < box.y1 && Math.hypot(Math.max(box.x0 - x, 0, x - box.x1), Math.max(box.z0 - z, 0, z - box.z1)) < PHYSICS.body - 0.02);
+  const seen = new Set();
+  const rooms = new Set();
+  let top = 0;
+  /** @type {number[][]} */
+  const queue = [];
+  /** column, row: whole cells, so that nothing is lost by rounding. */
+  const visit = (/** @type {number} */ column, /** @type {number} */ row, /** @type {number} */ feet) => {
+    const [x, z] = [column * CELL, row * CELL];
+    if (x < x0 || x > x1 || z < area[2] || z > z1) return;
+    const y = floorAt(x, z, feet);
+    const key = `${column},${row},${Math.round(y / 0.8)}`;
+    if (y === -Infinity || seen.has(key) || !isFree(x, z, y)) return;
+    seen.add(key);
+    queue.push([column, row, y]);
+  };
+  for (let column = Math.ceil(x0 / CELL) + 1; column * CELL < x1; column += 4) visit(column, Math.floor((z1 - 0.3) / CELL), CITY.kerb);
+  for (const [column, row, y] of queue) {
+    const [x, z] = [column * CELL, row * CELL];
+    top = Math.max(top, y);
+    for (const { number, area: room, base } of plan.rooms) if (x > room.x0 && x < room.x1 && z > room.z0 && z < room.z1 && Math.abs(y - base) < 0.1) rooms.add(number);
+    for (const [right, down] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) visit(column + right, row + down, y);
+  }
+  return { rooms, top };
+}
+
+for (const building of buildings) if (building.plan.rooms.length) test(`people can get into every open room: ${building.name}`, () => {
+  const { rooms, top } = explore(building);
+  const shut = SHUT[/** @type {keyof typeof SHUT} */ (building.name)] ?? [];
+  for (const { number } of building.plan.rooms) assert.equal(rooms.has(number), !shut.includes(number), `room ${number}`);
+  if (STORES.some(({ name }) => name === building.name)) assert.ok(top < 1, `somebody got up to ${top} m in a store`);
+});
+
+test('no store has washing, stairs or anything else of a home', () => {
+  const homely = HOMES.map(({ name }) => name);
+  for (const { name, blocks } of buildings) {
+    const { items } = file.landmarks[LANDMARKS.findIndex((other) => other.name === name)];
+    const isStore = STORES.some((store) => store.name === name);
+    if (isStore) assert.ok(!items.some(({ shape }) => shape === ITEM.steps) && !blocks.some(({ pattern }) => pattern === PATTERN.laundry), name);
+    if (homely.includes(name)) assert.ok(blocks.some(({ pattern }) => pattern === PATTERN.laundry), name);
+  }
+});
+
+test('nothing from outside reaches into a room, and everything in a room stays there', () => {
+  for (const { name, blocks, plan } of buildings) for (const { x0, x1, y0, y1, z0, z1, part, isGhost, turn } of blocks) {
+    if (isGhost || turn) continue; // what is turned has no box
+    for (const { number, area, base, top } of plan.rooms) {
+      const isIn = x0 < area.x1 - 0.12 && x1 > area.x0 + 0.12 && z0 < area.z1 - 0.12 && z1 > area.z0 + 0.12 && y0 < top - 0.1 && y1 > base + 0.1;
+      if (part === PART.outside) assert.ok(!isIn, `${name}: a block at ${[x0, x1, y0, y1, z0, z1].map((value) => value.toFixed(2))} reaches into room ${number}`);
+      if (part === number) assert.ok(x0 > area.x0 - 0.3 && x1 < area.x1 + 0.3 && z0 > area.z0 - 0.3 && z1 < area.z1 + 0.3 && y0 > base - 0.5 && y1 < top + 0.6, `${name}: a block of room ${number} at ${[x0, x1, y0, y1, z0, z1].map((value) => value.toFixed(2))} is not in it`);
+    }
+  }
+});
+
+test('from further away every building needs fewer blocks', () => {
+  for (const { name, build, blocks } of buildings) {
+    const [street, far] = [build(1).length, build(2).length];
+    assert.ok(street <= blocks.length && far <= street && far < 900, `${name}: ${blocks.length}, ${street}, ${far}`);
+  }
+});
+
+test('sculptures are closed, low-poly, and lose their finest parts far away', () => {
+  Object.keys(SCULPTURES).forEach((name, i) => {
+    const [near, far] = [buildSculpture(file.sculptures[i]), buildSculpture(file.sculptures[i], true)];
+    const count = near.positions.length / 9;
+    assert.ok(count > 200 && count < 2400, `${name} has ${count} triangles`);
+    assert.ok(far.positions.length <= near.positions.length);
+    assert.ok(near.positions.every(Number.isFinite) && near.normals.every(Number.isFinite));
+    // All sides of a closed shape add up to nothing: no hole, and none turned inside out.
+    const sum = [0, 0, 0];
+    let volume = 0;
+    for (let t = 0; t < near.positions.length; t += 9) {
+      const [a, b, c] = [0, 3, 6].map((n) => Array.from(near.positions.subarray(t + n, t + n + 3)));
+      const cross = [b[1] * c[2] - b[2] * c[1], b[2] * c[0] - b[0] * c[2], b[0] * c[1] - b[1] * c[0]];
+      volume += (a[0] * cross[0] + a[1] * cross[1] + a[2] * cross[2]) / 6;
+      const [p, q] = [b.map((value, n) => value - a[n]), c.map((value, n) => value - a[n])];
+      [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]].forEach((value, n) => (sum[n] += value));
+    }
+    assert.ok(Math.hypot(...sum) < 0.02, `${name}: ${sum}`);
+    assert.ok(volume > 0, `${name} is inside out`);
+  });
+});
+
+test('names and signs: every sort of store gets many names, and every text fits on its sign', () => {
+  for (const store of SORTS) for (let seed = 0; seed < 40; seed++) assert.ok(nameStore(store, createRandom(seed)).length <= 26);
+  for (const { items } of file.landmarks) for (const { text } of items) if (text) assert.ok(signOf(text) >= 0 && text.length <= 42, text);
+});
