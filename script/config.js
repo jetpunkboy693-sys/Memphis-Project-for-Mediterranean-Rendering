@@ -306,7 +306,8 @@ export const CITY = {
   shoulder: 6, // the land stays level for this far around it, and then turns back into itself over `blend` metres
   blend: 55,
   depthPull: 0.003, // the same as for shapes: keeps distant ground from poking through
-  doorOpens: [1.9, 3.1], // metres from a door at which it stands open, and at which it is shut
+  // reach: metres from which a door can be opened. seconds: that it takes. most: doors that can be open at the same time. shutsAt: metres from the player at which it falls shut.
+  doors: { reach: 2.1, seconds: 0.45, most: 8, shutsAt: 30 },
   roomsUntil: 34, // houses this near have rooms; up to detailUntil they have windows; further off they are plain shapes
   detailUntil: 260,
   asphalt: [50, 48, 50], sandstone: [232, 200, 132], kerbColor: [206, 142, 78], lineColor: [214, 178, 96], planterColor: [218, 150, 80], soil: [122, 92, 62],
@@ -324,11 +325,11 @@ export const CITY = {
 /** @type {Building[]} */
 export const BUILDINGS = [
   // The two houses in cairostreets.png come first.
-  { name: 'shop', wide: [0.8, 0.9], deep: [0.72, 0.8], wall: [226, 178, 104], band: [222, 150, 88], trim: [158, 84, 40], bandHeight: 0.72, parapet: 0.4, shutter: [122, 66, 36], door: [138, 78, 42], tall: 0.35, plinth: true, shop: true, window: [1, 1, 2.2], spacing: 3 },
-  { name: 'white house', wide: [0.74, 0.88], deep: [0.68, 0.78], wall: [236, 218, 194], band: [230, 200, 112], trim: [200, 178, 152], bandHeight: 0.7, parapet: 0.4, shutter: [92, 112, 158], door: [84, 102, 148], tall: 0.55, stripe: [104, 104, 156], window: [0.9, 0.9, 2.2], spacing: 2.6 },
-  { name: 'mud house', wide: [0.6, 0.76], deep: [0.6, 0.72], wall: [202, 160, 112], band: [184, 138, 92], trim: [134, 96, 62], bandHeight: 0.6, parapet: 0.35, shutter: [112, 80, 54], door: [122, 86, 56], tall: 0.15, window: [0.7, 1.2, 2.1], spacing: 3.4 },
-  { name: 'rose house', wide: [0.7, 0.84], deep: [0.66, 0.76], wall: [222, 172, 136], band: [240, 214, 170], trim: [168, 104, 78], bandHeight: 0.68, parapet: 0.4, shutter: [92, 132, 118], door: [150, 74, 58], tall: 0.6, stripe: [176, 92, 62], window: [0.85, 0.9, 2.3], spacing: 2.4 },
-  { name: 'sand store', wide: [0.82, 0.92], deep: [0.7, 0.8], wall: [218, 194, 148], band: [196, 122, 74], trim: [120, 86, 58], bandHeight: 0.7, parapet: 0.4, shutter: [98, 124, 96], door: [104, 76, 52], tall: 0.25, plinth: true, shop: true, window: [1.1, 1, 2.2], spacing: 3.2 },
+  { name: 'shop', wide: [0.8, 0.9], deep: [0.72, 0.8], wall: [226, 178, 104], band: [222, 150, 88], trim: [158, 84, 40], bandHeight: 0.72, parapet: 0.4, shutter: [122, 66, 36], door: [138, 78, 42], tall: 0.35, plinth: true, shop: true, window: [1, 1.25, 1.95], spacing: 3 },
+  { name: 'white house', wide: [0.74, 0.88], deep: [0.68, 0.78], wall: [236, 218, 194], band: [230, 200, 112], trim: [200, 178, 152], bandHeight: 0.7, parapet: 0.4, shutter: [92, 112, 158], door: [84, 102, 148], tall: 0.55, stripe: [104, 104, 156], window: [0.9, 1.25, 1.95], spacing: 2.6 },
+  { name: 'mud house', wide: [0.6, 0.76], deep: [0.6, 0.72], wall: [202, 160, 112], band: [184, 138, 92], trim: [134, 96, 62], bandHeight: 0.6, parapet: 0.35, shutter: [112, 80, 54], door: [122, 86, 56], tall: 0.15, window: [0.7, 1.35, 1.9], spacing: 3.4 },
+  { name: 'rose house', wide: [0.7, 0.84], deep: [0.66, 0.76], wall: [222, 172, 136], band: [240, 214, 170], trim: [168, 104, 78], bandHeight: 0.68, parapet: 0.4, shutter: [92, 132, 118], door: [150, 74, 58], tall: 0.6, stripe: [176, 92, 62], window: [0.85, 1.25, 2], spacing: 2.4 },
+  { name: 'sand store', wide: [0.82, 0.92], deep: [0.7, 0.8], wall: [218, 194, 148], band: [196, 122, 74], trim: [120, 86, 58], bandHeight: 0.7, parapet: 0.4, shutter: [98, 124, 96], door: [104, 76, 52], tall: 0.25, plinth: true, shop: true, window: [1.1, 1.25, 1.95], spacing: 3.2 },
 ];
 export const HOUSE = {
   wall: 0.28, storey: 3.2, roof: 0.22, yard: 0.9, kerb: CITY.kerb, door: [1.25, 2.35], frame: 0.11, // metres
@@ -435,6 +436,9 @@ export const PLAYER_VIEW = {
   clearance: 0.4, // the camera stays this far above the ground
   keepAround: 64, // land this close to the player is always drawn, also where the camera does not look yet
 };
+
+// The line of text for what the player can do. top: pixels from the top of the 240. opacity: a little see-through.
+export const PROMPT = { top: 176, opacity: 0.72, door: 'Press [E] to interact' };
 
 // The sun: the same cube as the rocks, but huge, far away and glowing. It stands where LIGHT.sun says.
 // radius: degrees, bigger than the real one. sides: brightness of its three sides. spin: turns per second. Colours are 0-255.

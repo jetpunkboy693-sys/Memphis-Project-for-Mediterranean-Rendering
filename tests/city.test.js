@@ -97,14 +97,14 @@ test('floors stand out from the walls, roofs are open, and every room has a lamp
     assert.ok(floors.every((color) => colorGap(color, wall) > INTERIOR.floorGap - 15));
     assert.equal(lamps.length, floors.length * 2);
     for (const { x, y, z, floor, room } of lamps) assert.ok(x > room.x0 && x < room.x1 && z > room.z0 && z < room.z1 && y > floor + 2);
-    const roof = surfaces[1].y;
+    const roof = Math.max(...surfaces.filter(({ slope }) => !slope).map(({ y }) => y));
     const [middleX, middleZ] = [(body.x0 + body.x1) / 2, (body.z0 + body.z1) / 2];
     for (const level of levels) assert.ok(level.every((block) => block.y1 <= roof + 1e-9 || block.x0 > middleX || block.x1 < middleX || block.z0 > middleZ || block.z1 < middleZ), 'something lies over the terrace');
     assert.ok(levels[0].some(({ pattern }) => pattern === PATTERN.door) && levels[0].some(({ pattern }) => pattern === PATTERN.glass));
   }
 });
 
-test('walls stop the player, and doors let them in', () => {
+test('walls and shut doors stop the player, and open doors let them in', () => {
   let entered = 0;
   for (const { lot, levels, body } of houses.slice(0, 30)) {
     const middle = (body.x0 + body.x1) / 2;
@@ -117,23 +117,38 @@ test('walls stop the player, and doors let them in', () => {
     const sill = /** @type {import('../script/blocks.js').Block} */ (levels[0].find((block) => Math.abs(block.x1 - block.x0 - HOUSE.door[0]) < 1e-6 && Math.abs((lot.faces > 0 ? block.z1 : block.z0) - front) < 1e-6));
     const guest = putPerson((sill.x0 + sill.x1) / 2, front + lot.faces * 0.8, CITY.kerb);
     guest.walk(0, -lot.faces * 2.5, 1);
+    assert.ok(!inside(guest.where()), 'walked through a shut door');
+    const { x, z } = fromCity(memphis, guest.where().x, guest.where().z);
+    const eyes = new THREE.Vector3(x, memphis.y + CITY.kerb + 1.85, z);
+    const found = cities.findDoor(eyes, memphis.turn + (lot.faces > 0 ? 0 : Math.PI));
+    assert.ok(found && !cities.findDoor(eyes, memphis.turn + (lot.faces > 0 ? Math.PI : 0)), 'only a door in front of somebody can be used');
+    cities.useDoor(found);
+    for (let i = 0; i < 40; i++) cities.update(eyes, eyes, 1 / 60);
+    guest.walk(0, -lot.faces * 2.5, 1);
     if (inside(guest.where()) && Math.abs(guest.where().y - CITY.kerb - 0.15) < 0.01) entered++;
   }
   assert.equal(entered, 30);
 });
 
-test('stairs lead to the second floor, and nobody falls through it', () => {
-  const tall = houses.filter(({ surfaces }) => surfaces.length > 2);
+test('stairs lead to every floor and up to the terrace, and nobody falls back down', () => {
+  const tall = houses.filter(({ floors }) => floors.length > 1);
   assert.ok(tall.length > 15 && tall.length < houses.length * 0.7, `${tall.length} tall houses`);
-  for (const { surfaces: [ground, , steps, upper] } of tall) {
-    const slope = steps.slope ?? 0;
-    assert.ok(Math.abs(slope) < 1, 'too steep to climb');
-    const way = Math.sign(slope);
-    const person = putPerson(way > 0 ? steps.x0 + 0.3 : steps.x1 - 0.3, (steps.z0 + steps.z1) / 2, ground.y);
-    person.walk(way * 2.5, 0, 2.6);
-    assert.ok(Math.abs(person.where().y - upper.y) < 0.02, `got to ${person.where().y.toFixed(2)} m instead of ${upper.y.toFixed(2)} m`);
-    person.walk(0, 0, 1);
-    assert.ok(Math.abs(person.where().y - upper.y) < 0.02, 'fell back down');
+  for (const { surfaces, floors, body } of houses) {
+    const flights = surfaces.filter(({ slope }) => slope);
+    assert.equal(flights.length, floors.length);
+    flights.forEach((steps, i) => {
+      const [from, to] = [surfaces[i * 2].y, surfaces[i * 2 + 2].y];
+      const slope = steps.slope ?? 0;
+      assert.ok(Math.abs(slope) < 1, 'too steep to climb');
+      const way = Math.sign(slope);
+      const person = putPerson(way > 0 ? steps.x0 - 0.4 : steps.x1 + 0.4, (steps.z0 + steps.z1) / 2, from);
+      person.walk(way * 2.5, 0, 2.9);
+      const { x, y } = person.where();
+      assert.ok(Math.abs(y - to) < 0.02, `flight ${i} got to ${y.toFixed(2)} m instead of ${to.toFixed(2)} m`);
+      assert.ok(x > body.x0 && x < body.x1, 'walked off the house');
+      person.walk(0, 0, 1);
+      assert.ok(Math.abs(person.where().y - to) < 0.02, 'fell back down');
+    });
   }
 });
 

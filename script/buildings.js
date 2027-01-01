@@ -34,10 +34,11 @@ function fillOpenings(pile, wall, base, { trim, shutter, door }, isFlat, random)
     pile.add(onWall(wall, from - wide, from + lap, bottom, top, inner, outer), trim);
     pile.add(onWall(wall, to - lap, to + wide, bottom, top, inner, outer), trim);
     pile.add(onWall(wall, from - wide, to + wide, top - lap, top + wide, inner, outer), trim);
-    if (kind !== 'door') pile.add(onWall(wall, from - wide, to + wide, bottom - wide, bottom + lap, inner, outer + (kind === 'shop' ? 0.22 : 0.07)), shade(trim, 1.12));
+    // A shop's sill reaches into the room, and holds what is for sale.
+    if (kind !== 'door') pile.add(onWall(wall, from - wide, to + wide, bottom - wide, bottom + lap, inner - (kind === 'shop' && !isFlat ? 0.3 : 0), outer + (kind === 'shop' ? 0.22 : 0.07)), shade(trim, 1.12));
 
     if (kind === 'door') {
-      // It swings open for whoever comes near; the graphics card does that (see cities.js). The number says where its hinges are, and which way is in.
+      // It swings open when the player asks for it; the graphics card turns it (see cities.js). The number says where its hinges are, and which way is in.
       const hinge = -pile.faces;
       pile.add(onWall(wall, from + lap, to - lap, bottom, top - lap, isFlat ? 0 : -0.14, isFlat ? 0.02 : -0.08), door, PATTERN.door, false, isFlat ? 0 : hinge * (pile.faces > 0 ? 1 : 2));
       continue;
@@ -47,19 +48,23 @@ function fillOpenings(pile, wall, base, { trim, shutter, door }, isFlat, random)
       for (const [a, b] of [[from - wide - half, from - wide], [to + wide, to + wide + half]]) pile.add(onWall(wall, a, b, bottom, top, 0, 0.045), shutter, PATTERN.wood);
     }
     if (isFlat) pile.add(onWall(wall, from, to, bottom, top, 0, 0.02), HOUSE.dark, PATTERN.window);
-    else if (kind === 'window') {
-      const middle = (from + to) / 2;
+    else {
       const cross = bottom + (top - bottom) * 0.62;
       pile.add(onWall(wall, from, to, bottom, top, -0.15, -0.13), HOUSE.glass, PATTERN.glass, true);
-      pile.add(onWall(wall, middle - 0.03, middle + 0.03, bottom, top, -0.17, -0.11), trim);
-      pile.add(onWall(wall, from, to, cross - 0.03, cross + 0.03, -0.17, -0.11), trim);
-    } else {
-      // Baskets and crates on the counter.
-      for (let at = from + 0.35; at < to - 0.3; at += lerp(0.55, 0.95, random())) {
-        const [size, tall] = [lerp(0.14, 0.24, random()), lerp(0.16, 0.34, random())];
+      const panes = kind === 'shop' ? 3 : 2;
+      for (let pane = 1; pane < panes; pane++) pile.add(onWall(wall, lerp(from, to, pane / panes) - 0.03, lerp(from, to, pane / panes) + 0.03, bottom, top, -0.17, -0.11), trim);
+      if (kind === 'window') {
+        pile.add(onWall(wall, from, to, cross - 0.03, cross + 0.03, -0.17, -0.11), trim);
+        continue;
+      }
+      // A basket or two behind the glass, not more.
+      const count = 1 + Math.floor(random() * 2);
+      for (let i = 0; i < count; i++) {
+        const at = lerp(from + 0.4, to - 0.4, (i + lerp(0.3, 0.7, random())) / count);
+        const [size, tall] = [lerp(0.15, 0.2, random()), lerp(0.18, 0.28, random())];
         const goods = HOUSE.goods[Math.floor(random() * HOUSE.goods.length)];
-        pile.add(onWall(wall, at - size, at + size, bottom, bottom + tall, -size * 2, -0.02), HOUSE.wood, PATTERN.wood);
-        pile.add(onWall(wall, at - size * 0.8, at + size * 0.8, bottom + tall, bottom + tall + 0.07, -size * 1.8, -0.08), goods);
+        pile.add(onWall(wall, at - size, at + size, bottom + lap, bottom + tall, -0.2 - size * 2, -0.2), HOUSE.wood, PATTERN.wood);
+        pile.add(onWall(wall, at - size * 0.8, at + size * 0.8, bottom + tall, bottom + tall + 0.07, -0.2 - size * 1.8, -0.2 - size * 0.2), goods);
       }
     }
   }
@@ -114,7 +119,7 @@ export function buildHouse({ x, z, width, depth, plot, faces, seed }) {
   const inFront = [door];
   if (kind.shop) {
     const side = -Math.sign(doorAt);
-    inFront.push({ from: side > 0 ? doorAt + 1.3 : -w + 0.9, to: side > 0 ? w - 0.9 : doorAt - 1.3, low: 1, high: 2.25, kind: 'shop' });
+    inFront.push({ from: side > 0 ? doorAt + 1.3 : -w + 0.9, to: side > 0 ? w - 0.9 : doorAt - 1.3, low: 1, high: 1.8, kind: 'shop' });
   } else {
     if (door.from + w > 2.4) inFront.push(...placeWindows(-w + 0.3, door.from - 0.3, kind.spacing, kind.window));
     if (w - door.to > 2.4) inFront.push(...placeWindows(door.to + 0.3, w - 0.3, kind.spacing, kind.window));
@@ -130,10 +135,12 @@ export function buildHouse({ x, z, width, depth, plot, faces, seed }) {
   };
   /** Every floor has its own walls. @type {Storey[]} */
   const storeys = [{ base: ground, top: ground + storey, walls, passageAt: lerp(-w + 1.6, w - 1.6, random()) }];
-  const stairs = isTall ? planStairs(w, back + thick, ground, ground + perFloor, random() < 0.5 ? 1 : -1) : null;
-  if (stairs) {
-    // Nothing opens behind the stairs. Upstairs there are only windows.
-    walls.back.openings = walls.back.openings.filter(({ from, to }) => to < stairs.zone.x0 || from > stairs.zone.x1);
+  // One flight of stairs to every floor, and the last one to the terrace. They lie right above each other.
+  const climbs = random() < 0.5 ? 1 : -1;
+  const flights = Array.from({ length: isTall ? 2 : 1 }, (_, number) => planStairs(w, back + thick, ground + perFloor * number, ground + perFloor * (number + 1), climbs));
+  const [{ zone, hole }] = flights;
+  walls.back.openings = walls.back.openings.filter(({ from, to }) => to < zone.x0 || from > zone.x1); // nothing opens behind them
+  if (isTall) {
     const upper = Object.fromEntries(Object.entries(walls).map(([name, wall]) => [name, {
       ...wall, openings: name === 'front' ? placeWindows(-w + 0.3, w - 0.3, kind.spacing, kind.window) : name === 'back' ? [] : wall.openings,
     }]));
@@ -152,6 +159,7 @@ export function buildHouse({ x, z, width, depth, plot, faces, seed }) {
     const chance = createRandom(seed ^ 0x55555);
     // The roof is an open terrace. Its floor has the colour of the cloth that hangs over its edge.
     const terrace = [-w, w, roof - 0.05, roof, back, d];
+    const inner = [back + thick, d - thick];
     if (level === 2) {
       pile.add([-w, w, 0, roof - 0.05, back, d], wallColor);
       pile.add(terrace, bandColor);
@@ -166,51 +174,50 @@ export function buildHouse({ x, z, width, depth, plot, faces, seed }) {
         for (const wall of Object.values(floor.walls)) addWall(pile, wall, floor.base, floor.top + HOUSE.roof - (floor === storeys[storeys.length - 1] ? 0.05 : 0), wallColor);
         // The ceiling has the colour of the walls. What lies on top of it is the next floor, and that has its own.
         const above = floors[number + 1];
-        const inner = [back + thick, d - thick];
         const ceiling = [-w + thick, w - thick, floor.top, floor.top + HOUSE.roof - 0.05, ...inner];
-        for (const part of stairs && above ? cutHole(ceiling, stairs.hole) : [ceiling]) pile.add(part, shade(wallColor, 0.93));
-        if (stairs && above) for (const part of cutHole([-w + thick, w - thick, floor.top + HOUSE.roof - 0.05, floor.top + HOUSE.roof, ...inner], stairs.hole)) pile.add(part, above.color, PATTERN[above.pattern]);
-        return divideFloor(pile, { w, d, number, floor, split, color: shade(wallColor, 0.97), door: number ? null : door, kept: stairs ? [clearStairs(stairs, number)] : [] });
+        for (const part of cutHole(ceiling, hole)) pile.add(part, shade(wallColor, 0.93));
+        if (above) for (const part of cutHole([-w + thick, w - thick, floor.top + HOUSE.roof - 0.05, floor.top + HOUSE.roof, ...inner], hole)) pile.add(part, above.color, PATTERN[above.pattern]);
+        return divideFloor(pile, { w, d, number, floor, split, color: shade(wallColor, 0.97), door: number ? null : door, kept: clearStairs(zone, climbs, number) });
       });
-      if (stairs) addStairs(pile, stairs, wallColor, floors[0].color);
+      flights.forEach((flight, number) => addStairs(pile, flight, wallColor, floors[number].color, number > 0, number === flights.length - 1 ? kind.parapet + 0.1 : HOUSE.stairs.rail));
       things = furnishHouse(pile, rooms, chance);
     }
-    pile.add(terrace, bandColor, PATTERN.tiles);
+    if (level === 1) {
+      pile.add(terrace, bandColor, PATTERN.tiles);
+      pile.add([hole.x0, hole.x1, roof, roof + 0.01, hole.z0, hole.z1], HOUSE.dark); // from far away, the stairwell is just dark
+    } else for (const part of cutHole(terrace, hole)) pile.add(part, bandColor, PATTERN.tiles);
     for (const wall of Object.values(walls)) {
       const [from, to] = wall.along === 'x' ? [-w - 0.06, w + 0.06] : [back, d];
       pile.add(onWall(wall, from, to, roof - kind.bandHeight, roof, 0, 0.06), bandColor, PATTERN.scallops);
-      pile.add(onWall(wall, wall.along === 'x' ? -w : back + thick, wall.along === 'x' ? w : d - thick, roof, edge, -0.16, 0), wallColor); // a low wall, so that nobody falls off
+      pile.add(onWall(wall, wall.along === 'x' ? -w : back + thick, wall.along === 'x' ? w : d - thick, roof, edge, -0.16, 0), wallColor, PATTERN.plain, true); // a low wall, so that nobody falls off
       if (kind.stripe) pile.add(onWall(wall, from, to, roof - kind.bandHeight - 0.28, roof - kind.bandHeight - 0.12, 0, 0.03), kind.stripe, PATTERN.stripe);
       if (kind.plinth) pile.add(onWall(wall, from, to, 0, HOUSE.kerb + 0.3, 0, 0.05), trim);
     }
     for (const { base, walls: own } of storeys) for (const wall of Object.values(own)) fillOpenings(pile, wall, base, colors, level === 1, chance);
     if (kind.plinth) for (const side of [-1, 1]) pile.add([side * w - 0.09, side * w + 0.09, 0, edge, d - 0.07, d + 0.09], trim);
     const pots = createRandom(seed ^ 0x33333); // the same ones from near and far
-    for (const side of [-1, 1]) if (pots() < 0.7) addFlowers(pile, side * (w - 0.55), roof, lerp(back + 0.6, d - 0.6, pots()), 1.3, pots);
+    for (const side of [-1, 1]) if (pots() < 0.7) addFlowers(pile, side * (w - 0.55), roof, lerp(0, d - 0.6, pots()), 1.3, pots); // not where the stairs come up
     return pile.blocks;
   });
 
   const pile = createPile(x, middleZ, faces);
   const outline = pile.span(-w, w, back, d);
   /** @type {Surface[]} */
-  const surfaces = [{ ...outline, y: ground }, { ...outline, y: roof }];
-  if (stairs) {
-    const { zone, hole, climbs, low, high } = stairs;
-    const [steps, open] = [pile.span(zone.x0, zone.x1, zone.z0, zone.z1), pile.span(hole.x0, hole.x1, hole.z0, hole.z1)];
-    const rises = climbs * faces; // a house that is turned around has its stairs the other way
-    surfaces.push({ ...steps, y: rises > 0 ? low : high, slope: (rises * (high - low)) / (zone.x1 - zone.x0) }, { ...outline, y: high, hole: open });
-  }
+  const surfaces = [{ ...outline, y: ground }];
+  const [steps, open] = [pile.span(zone.x0, zone.x1, zone.z0, zone.z1), pile.span(hole.x0, hole.x1, hole.z0, hole.z1)];
+  const rises = climbs * faces; // a house that is turned around has its stairs the other way
+  for (const { low, high } of flights) surfaces.push({ ...steps, y: rises > 0 ? low : high, slope: (rises * (high - low)) / (zone.x1 - zone.x0) }, { ...outline, y: high, hole: open });
   const lamps = rooms.map((room) => {
     const lamp = lampOf(room);
     const { x0, z0 } = pile.span(lamp.x, lamp.x, lamp.z, lamp.z);
     return { x: x0, y: lamp.y, z: z0, floor: room.base, room: pile.span(room.area.x0, room.area.x1, room.area.z0, room.area.z1) };
   });
-  return { levels, surfaces, lamps, things, floors: floors.map(({ color }) => color), wall: wallColor, body: { ...outline, y1: edge - 0.05 } };
+  return { levels, surfaces, lamps, things, floors: floors.map(({ color }) => color), wall: wallColor, body: { ...outline, y1: roof - 0.06 } };
 }
 
 // ============================================================================
 // STAIRS
-// They run along the back wall, in front of which nothing else stands.
+// They run along the back wall, in front of which nothing else stands: up to the terrace, in one or two flights right above each other.
 // ============================================================================
 
 /** climbs: 1 = up towards +x, -1 = towards -x. low, high: the floors they join. zone: where they stand. hole: the opening above them.
@@ -225,29 +232,29 @@ function planStairs(w, z, low, high, climbs) {
   return { zone, hole: { ...zone, ...(climbs > 0 ? { x0: zone.x0 + covered } : { x1: zone.x1 - covered }) }, climbs, low, high };
 }
 
-/** The stairs, and the floor in front of their first step or behind their last one: nothing may stand there. @param {Stairs} stairs @param {number} floor 0 = downstairs @returns {Rect} */
-const clearStairs = ({ zone, climbs }, floor) => ((climbs > 0) === (floor === 0) ? { ...zone, x0: zone.x0 - 1 } : { ...zone, x1: zone.x1 + 1 });
+/** The stairs, and the floor where people step on and off: nothing may stand there. @param {Rect} zone @param {number} climbs @param {number} floor 0 = downstairs. Upstairs, one flight ends and the next one begins @returns {Rect[]} */
+const clearStairs = (zone, climbs, floor) => [{ ...zone, x0: zone.x0 - (floor || climbs > 0 ? 1 : 0), x1: zone.x1 + (floor || climbs < 0 ? 1 : 0) }];
 
 /** What is left of a ceiling around a hole at its back edge. @param {number[]} ceiling x0, x1, y0, y1, z0, z1 @param {Stairs['hole']} hole */
 const cutHole = ([x0, x1, y0, y1, z0, z1], hole) => [[x0, x1, y0, y1, hole.z1, z1], [x0, hole.x0, y0, y1, z0, hole.z1], [hole.x1, x1, y0, y1, z0, hole.z1]];
 
-/** @param {Pile} pile @param {Stairs} stairs @param {number[]} color of the walls @param {number[]} stepColor */
-function addStairs(pile, { zone, hole, climbs, low, high }, color, stepColor) {
+/** @param {Pile} pile @param {Stairs} stairs @param {number[]} color of the walls @param {number[]} stepColor
+ * @param {boolean} isOpen another flight lies below it, so its steps are thin @param {number} rail height of the rail around the hole above */
+function addStairs(pile, { zone, hole, climbs, low, high }, color, stepColor, isOpen, rail) {
   const { steps } = HOUSE.stairs;
   const long = zone.x1 - zone.x0;
   const at = (/** @type {number} */ share) => (climbs > 0 ? zone.x0 + long * share : zone.x1 - long * share);
   for (let step = 0; step < steps; step++) {
     const [x0, x1] = [at(step / steps), at((step + 1) / steps)].sort((a, b) => a - b);
     const top = lerp(low, high, (step + 1) / steps);
-    pile.add([x0, x1, low, top, zone.z0, zone.z1], shade(stepColor, step % 2 ? 0.88 : 1));
+    pile.add([x0, x1, isOpen ? Math.max(low, top - 0.34) : low, top, zone.z0, zone.z1], shade(stepColor, step % 2 ? 0.88 : 1));
     // Their side is a wall for whoever stands beside them, but it stays below the feet of whoever climbs.
     const reach = lerp(low, high, step / steps) - 0.15;
     if (reach > low + 0.4) pile.add([x0, x1, low, reach, zone.z1, zone.z1 + 0.03], color, PATTERN.plain, true);
   }
   const end = at(1);
-  pile.add([Math.min(end, end - climbs * 0.05), Math.max(end, end - climbs * 0.05), low, high - 0.5, zone.z0, zone.z1], color, PATTERN.plain, true);
+  if (!isOpen) pile.add([Math.min(end, end - climbs * 0.05), Math.max(end, end - climbs * 0.05), low, high - 0.5, zone.z0, zone.z1], color, PATTERN.plain, true);
   // A rail upstairs, along the hole and across its low end.
-  const { rail } = HOUSE.stairs;
   pile.add([hole.x0, hole.x1, high, high + rail, hole.z1, hole.z1 + 0.09], color, PATTERN.plain, true);
   const start = climbs > 0 ? hole.x0 : hole.x1;
   pile.add([Math.min(start, start - climbs * 0.09), Math.max(start, start - climbs * 0.09), high, high + rail, hole.z0, hole.z1 + 0.09], color, PATTERN.plain, true);
