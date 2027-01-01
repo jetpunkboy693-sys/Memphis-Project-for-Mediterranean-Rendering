@@ -375,7 +375,7 @@ export const INTERIOR = {
   light: { power: 1.5, fade: 0.07, most: 24 },
   // Shadows of furniture and people, away from the lamp. most: things in one room that throw one. room: brightness of a room by day, where the sun does not reach. day: what is left of that in a shadow.
   // night: share of the lamp's light that still gets there. block: they are drawn in squares of this size, in metres.
-  shadow: { most: 24, room: 0.72, day: 0.6, night: 0.22, block: 0.0625 },
+  shadow: { most: 24, room: 0.98, day: 0.66, night: 0.22, block: 0.0625 },
 };
 
 // Day and night. The sun rises in the east at 6 and sets in the west at 18; the moon stands opposite it.

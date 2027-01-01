@@ -217,11 +217,11 @@ export function joinRoads(lines, half, walk, random) {
       else squares.set(`${x},${z}`, [{ a, b, edge }]);
     }
   }
-  /** Metres to the middle line of the nearest street, and that street. Infinity when none is within `reach`. @param {number} x @param {number} z @param {Edge | null} [except] not this one */
-  function findRoad(x, z, except = null) {
+  /** Metres to the middle line of the nearest street, and that street. Infinity when none is within `reach`. @param {number} x @param {number} z @param {Edge | null} [except] not this one @param {boolean} [onlyBends] only winding ones */
+  function findRoad(x, z, except = null, onlyBends = false) {
     let [closest, nearest] = [reach ** 2, /** @type {Edge | null} */ (null)];
     for (const { a, b, edge } of squares.get(`${Math.floor(x / SQUARE)},${Math.floor(z / SQUARE)}`) ?? []) {
-      if (edge === except) continue;
+      if (edge === except || (onlyBends && !edge.isBend)) continue;
       const [ux, uz, offX, offZ] = [b.x - a.x, b.z - a.z, x - a.x, z - a.z];
       const t = clamp((offX * ux + offZ * uz) / (ux * ux + uz * uz || 1), 0, 1);
       const away = (offX - ux * t) ** 2 + (offZ - uz * t) ** 2;

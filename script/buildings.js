@@ -72,7 +72,7 @@ export function buildHouse(lot, kind) {
   /** Walls, floors and roofs around the rooms, as somebody sees them who can walk in. @param {Pile} pile */
   function raiseWalls(pile) {
     for (const wall of walls) {
-      if (!wall.floor) pile.add(onFace(wall, wall.from, wall.to, 0, wall.low, -wall.thick, 0), colors.wall, PATTERN.wall);
+      if (!wall.floor) pile.add(onFace(wall, wall.from, wall.to, 0, wall.low - 0.015, -wall.thick, 0), colors.wall, PATTERN.wall); // a little lower than the floor, which shows in the doorways
       addWall(pile, wall, wall.thick, wall.low, wall.top, wall.side === 'inside' ? shade(colors.wall, 0.98) : colors.wall, PATTERN.wall);
     }
     for (const room of rooms) {
@@ -167,8 +167,10 @@ function addStairs(pile, plan, floor, color, stepColor) {
     for (let step = 0; step < steps; step++) {
       const from = flight ? lerp(z0, z1, step / steps) : lerp(z1, z0, (step + 1) / steps);
       const y = (flight ? half : low) + (FLIGHT.rise * (step + 1)) / steps;
-      const box = [x0, x1, Math.max(low - (floor ? 0.2 : 0), under(y)), y, from, from + (z1 - z0) / steps];
-      pile.add(box, shade(stepColor, step % 2 ? 0.9 : 1), PATTERN.wood);
+      const box = [x0, x1, Math.max(low - (floor ? 0.2 : 0), under(y)), y - 0.06, from, from + (z1 - z0) / steps];
+      pile.add(box, shade(color, step % 2 ? 0.97 : 1), PATTERN.wall);
+      // A wooden tread that sticks out a little at the front.
+      pile.add([x0 - 0.015, x1 + 0.015, y - 0.06, y, box[4] - (flight ? 0.03 : 0), box[5] + (flight ? 0 : 0.03)], shade(stepColor, step % 2 ? 0.92 : 1), PATTERN.wood);
       // What nobody can walk through, a little below the feet of whoever climbs.
       const reach = y - FLIGHT.rise / steps - 0.15;
       if (reach > low + 0.3) pile.add([x0 + 0.01, x1 - 0.01, Math.max(low, under(y) + 0.02), reach, box[4] + 0.01, box[5] - 0.01], color, PATTERN.wall, solid);
@@ -176,7 +178,8 @@ function addStairs(pile, plan, floor, color, stepColor) {
       if (flight) pile.add([middle - 0.05, middle + 0.05, floor ? half - 0.3 : low, y + rail - 0.1, box[4], box[5]], color, PATTERN.wall, solid);
     }
   });
-  pile.add([zone.x0, zone.x1, under(half), half, zone.z0, turn], shade(stepColor, 0.95), PATTERN.wood);
+  pile.add([zone.x0, zone.x1, under(half), half - 0.06, zone.z0, turn], color, PATTERN.wall);
+  pile.add([zone.x0, zone.x1, half - 0.06, half, zone.z0, turn + 0.02], shade(stepColor, 0.96), PATTERN.wood);
   if (!floor) pile.add([zone.x0 + 0.01, zone.x1 - 0.01, low, half - 0.15, zone.z0, turn - 0.01], color, PATTERN.wall, solid);
 
   // --- Rails around the hole above, except where people step off, and on again if there is another flight ---

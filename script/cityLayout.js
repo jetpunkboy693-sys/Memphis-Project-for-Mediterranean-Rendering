@@ -252,11 +252,7 @@ function createLayout({ road, sidewalk, seed, trees, shrubs, grids, bends }) {
 
   // --- The green ground beside winding streets, with trees between the houses ---
   const { ground } = CITY.winding;
-  const depthOfGreen = (/** @type {number} */ x, /** @type {number} */ z) => {
-    const { away, edge } = findRoad(x, z);
-    if (!edge?.isBend) return -1;
-    return between + ground - away;
-  };
+  const depthOfGreen = (/** @type {number} */ x, /** @type {number} */ z) => between + ground - findRoad(x, z, null, true).away;
   /** @type {Greenery[]} */
   const greenery = [];
   for (const edge of built) for (const side of [-1, 1]) for (let along = 6; along < edge.length - 6; along += 6.5) {

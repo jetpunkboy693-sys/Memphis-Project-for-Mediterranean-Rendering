@@ -2,9 +2,9 @@
 <!-- Winding streets. One layer per city, with its name. One unit is a metre in the city's own metres, x is east before it is turned, y is south, (0, 0) is its middle. Ends within 14 m of another street join it. After a change: npm run cities -->
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" viewBox="-430 -180 680 360" width="34" height="18">
 <g inkscape:groupmode="layer" inkscape:label="Memphis" id="Memphis">
-<path fill="none" stroke="#50484c" stroke-width="7" d="M-125,0Q-125,0 -150,-11Q-175,-22 -200,2Q-225,26 -255,22Q-285,18 -310,-8Q-335,-34 -370,-27Q-405,-20 -405,-20"/>
+<path fill="none" stroke="#50484c" stroke-width="7" d="M-131,0Q-131,0 -153,-11Q-175,-22 -200,2Q-225,26 -255,22Q-285,18 -310,-8Q-335,-34 -370,-27Q-405,-20 -405,-20"/>
 <path fill="none" stroke="#50484c" stroke-width="7" d="M-212,10Q-212,10 -217,-21Q-222,-52 -252,-74Q-282,-96 -314,-91Q-346,-86 -356,-58Q-366,-30 -366,-30"/>
-<path fill="none" stroke="#50484c" stroke-width="7" d="M-116,75Q-116,75 -138,91.5Q-160,108 -198,102Q-236,96 -270,104Q-304,112 -321,88Q-338,64 -328,27Q-318,-10 -318,-10"/>
-<path fill="none" stroke="#50484c" stroke-width="7" d="M-125,-100Q-125,-100 -148.5,-117Q-172,-134 -202,-142Q-232,-150 -259,-120Q-286,-90 -286,-90"/>
+<path fill="none" stroke="#50484c" stroke-width="7" d="M-131,75Q-131,75 -145.5,91.5Q-160,108 -198,102Q-236,96 -270,104Q-304,112 -321,88Q-338,64 -328,27Q-318,-10 -318,-10"/>
+<path fill="none" stroke="#50484c" stroke-width="7" d="M-131,-100Q-131,-100 -151.5,-117Q-172,-134 -202,-142Q-232,-150 -259,-120Q-286,-90 -286,-90"/>
 </g>
 </svg>
