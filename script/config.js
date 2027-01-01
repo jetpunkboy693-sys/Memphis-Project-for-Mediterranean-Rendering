@@ -324,6 +324,8 @@ export const CITY = {
   gap: { depth: 12, every: [1.1, 2.2] }, // the narrow alleys between two houses of a grid: how deep they are, and metres between the bins and boxes in them
   // What stands on the plots along the streets, as shares of them: stores are much rarer than homes. corner: of the plots at a corner that have a corner store or another store.
   mix: { store: 0.1, corner: 0.34, flats: 0.09, craft: 0.09 },
+  grounds: { cells: 8, chance: 0.14 }, // places to play: cells of a row that one takes, and the chance that a row has one
+  market: { share: 0.3, first: 51 }, // share of the boulevards that are markets, and the number of the first avenue, until streets have names
   // Boulevards for people behind the houses of a grid. every: metres between two pairs of lantern posts. high: of their lights.
   boulevard: { every: 8, high: 3.15 },
   // reach: metres from which a door can be opened. seconds: that it takes. most: doors that can be open at the same time. shutsAt: metres from the player at which it falls shut.
@@ -338,6 +340,9 @@ export const CITY = {
   // Flush with the sidewalk. Room for a tree in the middle and a bush on each side.
   planter: { every: 12, long: 3, wide: 1.15, high: 0.025, rim: 0.13, fromKerb: 0.4, fromCorner: 7, bushAt: 1, treeSize: 0.62, bushSize: 0.6 },
 };
+
+/** Places to play, which cities build in turn; see grounds.js. */
+export const GROUND_SORTS = /** @type {const} */ (['tennis', 'seker', 'pool']);
 
 // The core of the building engine: sizes that all styles share, in metres. See housePlan.js.
 export const HOUSE = {

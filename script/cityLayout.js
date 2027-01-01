@@ -3,7 +3,7 @@
 // No three.js here: the background worker uses it to level the land under a city and to plant its trees, and cities.js to draw it.
 // All places are in the city's own metres: from its middle, before it is turned.
 import { pick } from './blocks.js';
-import { CITY, HOUSE } from './config.js';
+import { CITY, GROUND_SORTS, HOUSE } from './config.js';
 import { BLOCK } from './cityDecompresser.js';
 import { bendLine, clearEnds, findNearest, greenHeight, joinRoads, spotOnEdge } from './roads.js';
 import { clamp, createRandom, lerp, smooth } from './shorthands.js';
@@ -13,14 +13,15 @@ import { clamp, createRandom, lerp, smooth } from './shorthands.js';
 /** A thing that is turned: its front looks to +z before that. @typedef {{ x: number, z: number, turn: number }} Stand */
 /** cells: how many cells of the grid it takes, along the street and away from it. special: number of a special building, or -1. corner: 1 or -1 where its right or left side looks at a street too. dock: metres that it may build out over water behind it. reach: metres from its front to the sidewalk, where a street bends away from it. seed: for everything about its house. @typedef {Stand & { width: number, depth: number, cells: number[], special: number, reach: number, seed: number, corner?: number, dock?: number }} Lot */
 /** @typedef {Stand & { width: number, depth: number, seed: number }} Garden */
-/** sort: 'path' = a green path between two houses, 'boulevard' = for people, behind the houses of a grid block, 'gap' = a narrow alley between two houses, with bins and boxes. It runs along its own z, with its entrance at +z.
- * sides: x of the plots on its left and right at its far end, and then the same at its entrance. reach: metres from its entrance to the sidewalk. @typedef {Stand & { width: number, depth: number, sort: 'path' | 'boulevard' | 'gap', sides: number[], reach: number, seed: number }} Alley */
+/** market: for a boulevard with a market, the number of its avenue. sort: 'path' = a green path between two houses, 'boulevard' = for people, behind the houses of a grid block, 'gap' = a narrow alley between two houses, with bins and boxes. It runs along its own z, with its entrance at +z.
+ * sides: x of the plots on its left and right at its far end, and then the same at its entrance. reach: metres from its entrance to the sidewalk. @typedef {Stand & { width: number, depth: number, sort: 'path' | 'boulevard' | 'gap', sides: number[], reach: number, seed: number, market?: number }} Alley */
+/** Somewhere to play. sort: see grounds.js. @typedef {Stand & { width: number, depth: number, sort: 'tennis' | 'seker' | 'pool', seed: number }} Ground */
 /** It lies along its own x. plants: 16-bit numbers of its tree and its two bushes. @typedef {Stand & { plants: number[], random: number }} Planter */
 /** phase: 0 or 1; streets that cross have different ones. @typedef {Stand & { phase: number }} Signal */
 /** Two lantern posts of a boulevard, which stand on both sides of its middle along their own z. @typedef {Stand} Lanterns */
 /** A parking bay. Its front is the street. @typedef {Stand & { width: number, depth: number }} Bay */
 /** A tree or bush that stands by itself. @typedef {{ x: number, z: number, id: number, size: number, random: number }} Greenery */
-/** blocks: the paved ground between grid streets. @typedef {{ network: import('./roads.js').Network, blocks: Rect[], lots: Lot[], gardens: Garden[], alleys: Alley[], planters: Planter[], lights: Stand[], signals: Signal[], lanterns: Lanterns[], bays: Bay[], greenery: Greenery[], radius: number, bounds: Rect,
+/** blocks: the paved ground between grid streets. @typedef {{ network: import('./roads.js').Network, blocks: Rect[], lots: Lot[], gardens: Garden[], grounds: Ground[], alleys: Alley[], planters: Planter[], lights: Stand[], signals: Signal[], lanterns: Lanterns[], bays: Bay[], greenery: Greenery[], radius: number, bounds: Rect,
  *   depthOfGround: (x: number, z: number) => number, depthAt: (x: number, z: number) => number, groundAt: (x: number, z: number) => number | null }} Layout */
 
 /** @type {WeakMap<City, Layout>} */
@@ -123,6 +124,8 @@ function createLayout({ road, sidewalk, seed, trees, shrubs, grids, bends }) {
   const lots = [];
   /** @type {Garden[]} */
   const gardens = [];
+  /** @type {Ground[]} */
+  const grounds = [];
   /** @type {Alley[]} */
   const alleys = [];
   const blocks = spread.flatMap((grid) => grid.blocks);
@@ -155,8 +158,10 @@ function createLayout({ road, sidewalk, seed, trees, shrubs, grids, bends }) {
       for (const at of [0, cells - 1]) if (at < first || at >= last) gardens.push({ x: x0 + (at + 0.5) * cell, z: z - looks * 2, turn, width: cell, depth: deep - 4, seed: seedOf(1000 + gardens.length) });
       // A special building stands in the middle of the row that looks south.
       const special = kind >= BLOCK.special && looks > 0 ? kind - BLOCK.special : -1;
-      const own = special >= 0 ? 5 : 0;
-      const side = Math.floor((last - first - own) / 2);
+      // Here and there, somewhere to play takes half a row instead.
+      const isGround = special < 0 && last - first >= CITY.grounds.cells + 3 && random() < CITY.grounds.chance;
+      const own = special >= 0 ? 5 : isGround ? CITY.grounds.cells : 0;
+      const side = isGround ? (random() < 0.5 ? 0 : last - first - own) : Math.floor((last - first - own) / 2);
       const parts = own ? [...shareOutCells(side, random), -own, ...shareOutCells(last - first - own - side, random)] : shareOutCells(last - first, random);
       let at = first;
       let wasHouse = false;
@@ -164,6 +169,7 @@ function createLayout({ road, sidewalk, seed, trees, shrubs, grids, bends }) {
         const wide = Math.abs(part);
         const x = x0 + (at + wide / 2) * cell;
         if (wide === 1) alleys.push({ x, z, turn, width: cell, depth: deep, sort: 'path', sides: [-cell / 2, cell / 2, -cell / 2, cell / 2], reach: 0, seed: seedOf(2000 + alleys.length) });
+        else if (isGround && part < 0) grounds.push({ x, z, turn, width: wide * cell, depth: deep, sort: GROUND_SORTS[(grounds.length + seed) % GROUND_SORTS.length], seed: seedOf(7000 + grounds.length) });
         else if (wide === 2) gardens.push({ x, z, turn, width: cell * 2, depth: deep, seed: seedOf(1000 + gardens.length) });
         else {
           // Between two houses next to each other there is a narrow alley.
@@ -174,10 +180,18 @@ function createLayout({ road, sidewalk, seed, trees, shrubs, grids, bends }) {
           }
           lots.push({ x, z, turn, width: wide * cell, depth: deep, cells: [wide, CITY.grid.row], special: part < 0 ? special : -1, reach: 0, seed: seedOf(lots.length), corner: (at === 0 ? -1 : at + wide === cells ? 1 : 0) * looks });
         }
-        wasHouse = wide > 2;
+        wasHouse = wide > 2 && !(isGround && part < 0);
         at += wide;
       }
     }
+  }
+
+  // --- A few boulevards are markets ---
+  const boulevards = alleys.filter(({ sort }) => sort === 'boulevard');
+  const marketAt = createRandom(seed * 31 + 9);
+  for (let left = Math.round(boulevards.length * CITY.market.share); left > 0; left--) {
+    const own = pick(boulevards.filter(({ market }) => !market), marketAt);
+    own.market = CITY.market.first + boulevards.indexOf(own);
   }
 
   // Every second pair lights the ground; the others only glow, which is enough so close together.
@@ -391,7 +405,7 @@ function createLayout({ road, sidewalk, seed, trees, shrubs, grids, bends }) {
   const marks = network.edges.flatMap((edge) => Array.from({ length: Math.ceil(edge.length / 12) + 1 }, (_, i) => ({ ...spotOnEdge(edge, (edge.length * i) / Math.ceil(edge.length / 12)), isBend: edge.isBend })));
 
   return {
-    network, blocks, lots, gardens, alleys, planters, lights, signals, lanterns, bays, greenery, radius, bounds, depthOfGround,
+    network, blocks, lots, gardens, grounds, alleys, planters, lights, signals, lanterns, bays, greenery, radius, bounds, depthOfGround,
     depthAt(x, z) {
       let best = -Infinity;
       for (const { x0, x1, z0, z1 } of blocks) best = Math.max(best, Math.min(x - x0, x1 - x, z - z0, z1 - z) + between);
@@ -416,10 +430,10 @@ function createLayout({ road, sidewalk, seed, trees, shrubs, grids, bends }) {
   };
 }
 
-/** Beds along a boulevard, and the free places between them where stalls can stand later. They take turns on both sides, so that there is always one of each. @param {Alley} alley @returns {{ side: number, z: number, isBed: boolean }[]} */
-const shareOutSides = ({ depth }) => {
+/** Beds along a boulevard, and the free places between them, where benches or stalls stand. They take turns on both sides, so that there is always one of each. A market has fewer beds and more stalls. @param {Alley} alley @returns {{ side: number, z: number, isBed: boolean }[]} */
+const shareOutSides = ({ depth, market }) => {
   const count = Math.floor((depth - 3) / 4);
-  return [-1, 1].flatMap((side) => Array.from({ length: count }, (_, i) => ({ side, z: (i - (count - 1) / 2) * 4, isBed: (i + (side > 0 ? 1 : 0)) % 2 === 0 })));
+  return [-1, 1].flatMap((side) => Array.from({ length: count }, (_, i) => ({ side, z: (i - (count - 1) / 2) * 4, isBed: market ? (i + (side > 0 ? 3 : 1)) % 4 === 0 : (i + (side > 0 ? 1 : 0)) % 2 === 0 })));
 };
 export const listBeds = (/** @type {Alley} */ alley) => shareOutSides(alley).filter(({ isBed }) => isBed);
 export const listStalls = (/** @type {Alley} */ alley) => shareOutSides(alley).filter(({ isBed }) => !isBed);

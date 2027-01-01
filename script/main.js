@@ -57,7 +57,9 @@ async function startGame() {
   const cities = createCities(scene, origin, { cities: new Uint8Array(cityFile), buildings: new Uint8Array(buildingFile) });
   /** What is underfoot: a street or floor, or else the land. @param {number} x @param {number} z local position @param {number} [feet] floors above these do not count */
   const getGround = (x, z, feet) => cities.getGround(x, z, feet) ?? chunkManager.getGround(x, z);
-  const player = createPlayer(canvas, origin, getGround, chunkManager.getWater, (x, z) => [...plants.getSolids(x, z), ...cities.getSolids(x, z)]);
+  /** The same for water: pools, and then the river. @param {number} x @param {number} z local position */
+  const getWater = (x, z) => cities.getWater(x, z) ?? chunkManager.getWater(x, z);
+  const player = createPlayer(canvas, origin, getGround, getWater, (x, z) => [...plants.getSolids(x, z), ...cities.getSolids(x, z)]);
   const playerCamera = createPlayerCamera(scene, camera, player, getGround, cities.isBlocked, modelFile);
   const groundCover = createScatter(scene, origin, chunkManager, createGroundCover());
   const particles = createParticles(scene, origin);

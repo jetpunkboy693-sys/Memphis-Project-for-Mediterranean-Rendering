@@ -6,6 +6,7 @@ import { BLOSSOM_BLOCK, CUBE_BLOCK, isClear, PART, PATTERN, TAPER_BLOCK } from '
 import { openBuildings } from './buildingDecompresser.js';
 import { buildHouse, findCasters, pickKind } from './buildings.js';
 import { openCities } from './cityDecompresser.js';
+import { buildGround, listSurfaces, waterOf } from './grounds.js';
 import { layOutCity, placeAt, placeFrom, toCity } from './cityLayout.js';
 import { createBlossomMaterial, createCubeMaterial, createGlassMaterial, createRoundMaterial, createStreetMaterial, createTaperMaterial, openDoors } from './cityMaterial.js';
 import { ARCADE, CITY, HOUSE, INTERIOR, SHADOWS, VIEW } from './config.js';
@@ -201,7 +202,9 @@ function createCity(city, catalog) {
     };
   };
   const { lights: { high } } = CITY;
+  const grounds = layout.grounds.map((ground) => ({ lot: ground, surfaces: listSurfaces(ground), water: waterOf(ground), ...createThing(ground, ground.width / 2, ground.depth / 2, 5.5, 320, (detail) => buildGround(ground, detail), 60) }));
   const things = [
+    ...grounds,
     ...layout.lights.map((stand) => createThing(stand, 1.5, 1.5, high + 0.6, 190, buildLight)),
     ...layout.signals.map((signal) => createThing(signal, 0.3, 0.3, 3.6, 150, (detail) => buildSignal(signal.phase, detail))),
     ...layout.alleys.map((alley) => createThing(alley, Math.max(alley.width / 2, ...alley.sides.map(Math.abs)) + 0.6, alley.depth / 2 + alley.reach, 4, alley.sort === 'gap' ? 60 : 110, (detail) => buildAlley(alley, detail), alley.sort === 'gap' ? 16 : 30)),
@@ -231,7 +234,7 @@ function createCity(city, catalog) {
   const findRoom = ({ plan }, { x, z }, y) => plan.rooms.findIndex(({ area, base, top }) => x > area.x0 && x < area.x1 && z > area.z0 && z < area.z1 && y > base - 0.05 && y < top);
 
   return {
-    city, layout, mesh, houses, things,
+    city, layout, mesh, houses, things, grounds,
 
     /** Chooses what is drawn: only what the camera can see. Runs every frame, but hands the graphics card a new list only when something changed.
      * @param {THREE.PerspectiveCamera} camera @param {(door: Block) => boolean} isShut @returns {boolean} can anything outside be seen? */
@@ -367,7 +370,7 @@ export function createCities(scene, origin, files) {
   }
   /** Houses or things near a spot, with the spot in their own metres. @template {{ whole: Box }} T @param {T[]} list @param {(item: T) => Stand} standOf @param {{ x: number, z: number }} spot @param {number} reach */
   const findNear = (list, standOf, spot, reach) => list.flatMap((item) => (isIn(item.whole, spot.x, spot.z, reach) ? [{ item, own: placeFrom(standOf(item), spot.x, spot.z) }] : []));
-  const lotOf = (/** @type {{ lot: Lot }} */ { lot }) => lot;
+  const lotOf = (/** @type {{ lot: Stand }} */ { lot }) => lot;
   /** Where something stands, in local metres. @param {ReturnType<typeof createCity>} found @param {Stand} stand @returns {Stand} */
   const toLocal = ({ city, mesh }, stand) => {
     const { x, z } = placeAt({ x: mesh.position.x, z: mesh.position.z, turn: city.turn }, stand.x, stand.z);
@@ -476,16 +479,24 @@ export function createCities(scene, origin, files) {
     getGround(x, z, feet = Infinity) {
       const here = findCity(x, z);
       if (!here) return null;
-      const { found: { city, layout, houses }, spot } = here;
+      const { found: { city, layout, houses, grounds }, spot } = here;
       const ground = layout.groundAt(spot.x, spot.z);
       if (ground === null) return null;
       let [height, slope, turn] = [ground, 0, 0];
-      for (const { item, own } of findNear(houses, lotOf, spot, 0)) for (const surface of item.surfaces) {
+      for (const { item, own } of findNear([...houses, ...grounds], lotOf, spot, 0)) for (const surface of item.surfaces) {
         if (own.x < surface.x0 || own.x > surface.x1 || own.z < surface.z0 || own.z > surface.z1 || (surface.hole && isIn(surface.hole, own.x, own.z))) continue;
         const y = surface.y + surface.slopeZ * (own.z - surface.z0);
         if (y > height && city.y + y <= feet + STEP_UP) [height, slope, turn] = [y, surface.slopeZ, item.lot.turn + city.turn];
       }
       return { height: city.y + height, slopeX: slope * Math.sin(turn), slopeZ: slope * Math.cos(turn), grass: 0, isStreet: true };
+    },
+
+    /** Height of the water in a pool, or null. @param {number} x @param {number} z local position */
+    getWater(x, z) {
+      const here = findCity(x, z);
+      if (!here) return null;
+      const pool = findNear(here.found.grounds, lotOf, here.spot, 0).find(({ item: { water }, own }) => water && isIn(water, own.x, own.z));
+      return pool?.item.water ? here.found.city.y + pool.item.water.y : null;
     },
 
     /** The door in front of somebody, or null. @param {{ x: number, y: number, z: number }} place local position @param {number} [yaw] where they look; without it, any door nearby will do */
