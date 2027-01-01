@@ -5,6 +5,7 @@ import test from 'node:test';
 import * as THREE from 'three';
 import { PATTERN } from '../script/blocks.js';
 import { buildHouse, colorGap } from '../script/buildings.js';
+import { createWedge, findHidden, isInView, lookAround, OUTSIDE } from '../script/culling.js';
 import { createCities } from '../script/cities.js';
 import { openCities, PLOT } from '../script/cityDecompresser.js';
 import { depthInCity, fromCity, layOutCity, listCityPlants, toCity } from '../script/cityLayout.js';
@@ -23,7 +24,16 @@ const layout = layOutCity(memphis);
 
 const origin = createWorldOrigin();
 const cities = createCities(new THREE.Scene(), origin, file);
-cities.update(new THREE.Vector3(0, 30, 0));
+const camera = new THREE.PerspectiveCamera(62, 16 / 9, 0.5, 6000);
+camera.rotation.order = 'YXZ';
+/** Puts the camera somewhere, as the game does every frame. @param {number} x @param {number} y @param {number} z local position @param {number} [yaw] @param {number} [pitch] @param {number} [seconds] */
+function lookFrom(x, y, z, yaw = 0, pitch = 0, seconds = 0) {
+  camera.position.set(x, y, z);
+  camera.rotation.set(pitch, yaw, 0);
+  camera.updateMatrixWorld();
+  return cities.update(camera, camera.position, seconds);
+}
+lookFrom(0, 30, 0);
 /** Somebody who stands at a spot of Memphis. @param {number} x @param {number} z @param {number} height above the streets */
 function putPerson(x, z, height) {
   const physics = createPlayerPhysics((atX, atZ, feet) => cities.getGround(atX, atZ, feet) ?? { height: memphis.y, slopeX: 0, slopeZ: 0 }, cities.getSolids);
@@ -62,7 +72,7 @@ test('the city is a blob of blocks, with streets around each and none twice', ()
 
 test('planters stand at even distances, with a tree between two shrubs', () => {
   const plants = listCityPlants(memphis);
-  assert.equal(plants.length, layout.planters.length * 3);
+  assert.equal(plants.length, layout.planters.length * 3 + layout.gardens.length * 9);
   const kindOf = (/** @type {number} */ id) => id >> 12;
   for (const planter of layout.planters) {
     const [tree, ...shrubs] = planter.plants;
@@ -165,6 +175,46 @@ test('floors stand out from the walls, roofs are open, and every room has a lamp
   }
 });
 
+test('from a room, only what its openings show is drawn', () => {
+  const everywhere = [[0, 1, 0, 1e6]]; // one plane that everything lies inside of
+  let closed = 0;
+  for (const { portals, lamps, levels } of houses) {
+    for (const [room, { x, y, z }] of lamps.entries()) {
+      const eye = { x, y: y - 0.7, z };
+      const open = lookAround(portals, room, eye, everywhere, false);
+      const shut = lookAround(portals, room, eye, everywhere, true);
+      assert.ok(open.rooms.has(room) && open.rooms.has(room ^ 1), 'the other room shows through the opening between them');
+      assert.ok(shut.outside.length <= open.outside.length && shut.rooms.size <= open.rooms.size);
+      // Looking straight at the ceiling's far corner, away from every hole, nothing outside can be seen.
+      if (!lookAround(portals, room, eye, [[0, 0, 1, -z - 500]], false).outside.length) closed++;
+      // Whatever is seen outside lies behind an opening: every view holds the far side of one of them.
+      for (const view of open.outside) assert.ok(portals.some((portal) => portal.b === OUTSIDE && isInView(view, portal)));
+    }
+    assert.ok(levels[0].filter(({ part = -1 }) => part >= 0).every(({ part = -1 }) => part < lamps.length));
+  }
+  assert.ok(closed > 0);
+  // A view through a small window is narrow.
+  const pane = { x0: -0.5, x1: 0.5, y0: 1, y1: 2, z0: -0.1, z1: 0.1, a: 0, b: OUTSIDE, isDoor: false };
+  const { outside: [view] } = lookAround([pane], 0, { x: 0, y: 1.5, z: 3 }, everywhere, false);
+  const ball = (/** @type {number} */ x, /** @type {number} */ z) => ({ x0: x - 1, x1: x + 1, y0: 0, y1: 2, z0: z - 1, z1: z + 1 });
+  assert.ok(isInView(view, ball(0, -20)) && isInView(view, ball(3, -20)) && !isInView(view, ball(12, -20)) && !isInView(view, ball(0, 20)));
+});
+
+test('a house hides only what lies fully behind it, and the wedge keeps everything in the picture', () => {
+  const wall = { x0: -6, x1: 6, y0: -1, y1: 4, z0: -20, z1: -12 };
+  const thing = (/** @type {number} */ x, /** @type {number} */ z, high = 3) => ({ x0: x - 2, x1: x + 2, y0: 0, y1: high, z0: z - 2, z1: z + 2 });
+  const eye = { x: 0, y: 2, z: 0 };
+  assert.deepEqual(findHidden(eye, [wall, thing(0, -30), thing(14, -30), thing(0, -30, 9), thing(0, -8)], [wall]), [false, true, false, false, false]);
+  assert.deepEqual(findHidden({ x: 0, y: 2, z: -10 }, [wall, thing(0, -30)], [wall]), [false, false], 'from close by, somebody could look through its windows');
+  for (let yaw = 0; yaw < 6.2; yaw += 0.3) {
+    const wedge = createWedge(yaw, 0);
+    for (let off = -0.95; off <= 0.95; off += 0.1) { // the picture reaches 47 degrees to each side, and the wedge may lag 12 behind
+      assert.ok(!wedge.isOut(-Math.sin(yaw + off) * 50, -Math.cos(yaw + off) * 50, 0));
+    }
+    assert.ok(wedge.isOut(Math.sin(yaw) * 50, Math.cos(yaw) * 50, 5) && !createWedge(yaw, 1).isOut(Math.sin(yaw) * 50, Math.cos(yaw) * 50, 5));
+  }
+});
+
 test('walls and shut doors stop the player, and open doors let them in', () => {
   let entered = 0;
   for (const { lot, levels, body } of houses.slice(0, 30)) {
@@ -184,7 +234,7 @@ test('walls and shut doors stop the player, and open doors let them in', () => {
     const found = cities.findDoor(eyes, memphis.turn + (lot.faces > 0 ? 0 : Math.PI));
     assert.ok(found && !cities.findDoor(eyes, memphis.turn + (lot.faces > 0 ? Math.PI : 0)), 'only a door in front of somebody can be used');
     cities.useDoor(found);
-    for (let i = 0; i < 40; i++) cities.update(eyes, eyes, 1 / 60);
+    for (let i = 0; i < 40; i++) lookFrom(eyes.x, eyes.y, eyes.z, 0, 0, 1 / 60);
     guest.walk(0, -lot.faces * 2.5, 1);
     if (inside(guest.where()) && Math.abs(guest.where().y - CITY.kerb - 0.15) < 0.01) entered++;
   }
@@ -216,7 +266,7 @@ test('stairs lead to every floor and up to the terrace, and nobody falls back do
 test('the land is level under the city, and trees grow in its planters', async () => {
   const terrain = await loadTerrain(new Uint8Array(await readFile(new URL('../assets/terrain/terrain.bin', import.meta.url))));
   const { tiles, plants } = await buildChunkShape(terrain, 0, 0, true, null, source);
-  assert.ok(plants && plants.list.length / PLANT_NUMBERS === layout.planters.length * 3, 'every planter is planted once');
+  assert.ok(plants && plants.list.length / PLANT_NUMBERS === listCityPlants(memphis).length, 'everything is planted once');
   assert.ok(plants.list.filter((_, i) => i % PLANT_NUMBERS === 3).every((kind) => PLANTS[kind]));
   const heightAt = (/** @type {number} */ x, /** @type {number} */ z) => {
     const [cornerX, cornerZ] = [x + CHUNK.size / 2, z + CHUNK.size / 2];

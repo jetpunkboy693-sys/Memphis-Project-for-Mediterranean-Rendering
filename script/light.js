@@ -107,6 +107,8 @@ export const lampUniforms = {
   lampPower: lightUniforms.lampPower, blockFrame: { value: new THREE.Vector4() }, blockTurn: { value: new THREE.Vector2(1, 0) }, lampCount: { value: 0 },
   lampSpots: { value: Array.from({ length: INTERIOR.light.most }, () => new THREE.Vector4()) }, lampRooms: { value: Array.from({ length: INTERIOR.light.most }, () => new THREE.Vector4()) },
 };
+/** Furniture that throws shadows: one row for every lamp, and two places for every thing: its lowest and its highest corner. */
+const roomThings = new THREE.DataTexture(new Float32Array(INTERIOR.shadow.most * 2 * INTERIOR.light.most * 4), INTERIOR.shadow.most * 2, INTERIOR.light.most, THREE.RGBAFormat, THREE.FloatType);
 /** All materials share these. Nothing is ever drawn into a shadow picture: every shadow is worked out from these few numbers. */
 export const casterUniforms = {
   ...lightUniforms, ...lampUniforms,
@@ -114,6 +116,7 @@ export const casterUniforms = {
   casterAreas: { value: areas }, casterEnds: { value: ends },
   blockCount: { value: 0 },
   shadowBlocks: { value: Array.from({ length: SHADOWS.blocks }, () => new THREE.Vector4()) }, blockTops: { value: new Float32Array(SHADOWS.blocks) },
+  roomThings: { value: roomThings },
   plantShapes: { value: /** @type {THREE.DataTexture | null} */ (null) }, plantSpots: { value: plantSpots }, plantCount: { value: 0 },
 };
 
@@ -223,7 +226,12 @@ export function setShadowBlocks(frame, blocks, lamps = []) {
   const count = frame ? Math.min(blocks.length, SHADOWS.blocks) : 0;
   casterUniforms.blockCount.value = count;
   lampUniforms.lampCount.value = frame ? Math.min(lamps.length, INTERIOR.light.most) : 0;
-  lamps.slice(0, lampUniforms.lampCount.value).forEach(({ x, y, z, floor, room }, i) => {
+  const things = /** @type {Float32Array} */ (roomThings.image.data);
+  const row = INTERIOR.shadow.most * 8;
+  roomThings.needsUpdate = lampUniforms.lampCount.value > 0;
+  lamps.slice(0, lampUniforms.lampCount.value).forEach(({ x, y, z, floor, room, casters }, i) => {
+    things.fill(0, i * row, (i + 1) * row);
+    for (let n = 0; n < casters.length / 6; n++) things.set([...casters.subarray(n * 6, n * 6 + 3), 1, ...casters.subarray(n * 6 + 3, n * 6 + 6), 0], i * row + n * 8);
     lampUniforms.lampSpots.value[i].set(x, y, z, floor);
     lampUniforms.lampRooms.value[i].set(room.x0, room.z0, room.x1, room.z1);
   });
@@ -362,26 +370,51 @@ float shadowAt(vec3 spot) {
   return 1.0;
 }`;
 
-/** lampLight: the light of the lamp in the room that a spot lies in. Walls keep it inside. spot: local metres; normal: its direction in the world. Needs blockFrame and blockTurn. */
+/** findLamp: the lamp of the room that a spot lies in, or -1. lampLight: its light. Walls keep it inside. toTown turns a spot from local metres to the city's own.
+ * normal: a direction in the world. Needs blockFrame and blockTurn. */
 export const LAMP_CODE = `uniform float lampPower;
 uniform int lampCount;
 uniform vec4 lampSpots[${INTERIOR.light.most}];
 uniform vec4 lampRooms[${INTERIOR.light.most}];
-vec3 lampLight(vec3 spot, vec3 normal) {
-  if (lampPower < 0.01) return vec3(0.0);
-  vec3 off = spot - blockFrame.xyz;
-  vec3 place = vec3(blockTurn.x * off.x - blockTurn.y * off.z, off.y, blockTurn.y * off.x + blockTurn.x * off.z);
-  vec3 side = vec3(blockTurn.x * normal.x - blockTurn.y * normal.z, normal.y, blockTurn.y * normal.x + blockTurn.x * normal.z);
+vec3 turnToTown(vec3 way) { return vec3(blockTurn.x * way.x - blockTurn.y * way.z, way.y, blockTurn.y * way.x + blockTurn.x * way.z); }
+vec3 toTown(vec3 spot) { return turnToTown(spot - blockFrame.xyz); }
+int findLamp(vec3 place) {
   for (int i = 0; i < lampCount; i++) {
     vec4 room = lampRooms[i];
-    vec4 lamp = lampSpots[i];
     // Half a wall further than the room, so that the opening between two rooms is lit, but never the outside of the house.
-    if (any(lessThan(place.xz, room.xy - 0.15)) || any(greaterThan(place.xz, room.zw + 0.15)) || place.y < lamp.w - 0.05 || place.y > lamp.y + 0.7) continue;
-    vec3 way = lamp.xyz - place;
-    float facing = 0.4 + 0.6 * max(0.0, dot(side, normalize(way)));
-    return ${vec3(toLinear(INTERIOR.lamp))} * lampPower * ${glsl(INTERIOR.light.power)} * facing / (1.0 + dot(way, way) * ${glsl(INTERIOR.light.fade)});
+    if (all(greaterThan(place.xz, room.xy - 0.15)) && all(lessThan(place.xz, room.zw + 0.15)) && place.y > lampSpots[i].w - 0.05 && place.y < lampSpots[i].y + 0.7) return i;
   }
-  return vec3(0.0);
+  return -1;
+}
+vec3 lampLight(int lamp, vec3 place, vec3 side) {
+  if (lamp < 0 || lampPower < 0.01) return vec3(0.0);
+  vec3 way = lampSpots[lamp].xyz - place;
+  float facing = 0.4 + 0.6 * max(0.0, dot(side, normalize(way)));
+  return ${vec3(toLinear(INTERIOR.lamp))} * lampPower * ${glsl(INTERIOR.light.power)} * facing / (1.0 + dot(way, way) * ${glsl(INTERIOR.light.fade)});
+}`;
+
+/** isShaded: does furniture or a person stand between a spot in a room and its lamp? A ray goes there and back, as for shadows outside. Needs LAMP_CODE and RAY_CODE. */
+export const ROOM_SHADOW_CODE = `uniform highp sampler2D roomThings;
+bool isShaded(int lamp, vec3 place, vec3 side) {
+  // In small squares along the surface, and a little off it.
+  vec3 blocky = (floor(place / ${glsl(INTERIOR.shadow.block)}) + 0.5) * ${glsl(INTERIOR.shadow.block)};
+  vec3 from = mix(blocky, place, step(0.5, abs(side))) + side * 0.02;
+  vec3 way = lampSpots[lamp].xyz - from;
+  if (dot(way, side) <= 0.0) return false; // turned away from it: dark enough already
+  vec3 inverse = 1.0 / (way + vec3(0.00001));
+  for (int i = 0; i < ${INTERIOR.shadow.most}; i++) {
+    vec4 low = texelFetch(roomThings, ivec2(i * 2, lamp), 0);
+    if (low.w < 0.5) break;
+    vec3 a = (low.xyz - from) * inverse;
+    vec3 b = (texelFetch(roomThings, ivec2(i * 2 + 1, lamp), 0).xyz - from) * inverse;
+    vec3 enter = min(a, b);
+    vec3 leave = max(a, b);
+    if (max(max(enter.x, enter.y), max(enter.z, 0.0)) < min(min(leave.x, leave.y), min(leave.z, 0.98))) return true;
+  }
+  // People: the same limbs as in the sun.
+  vec3 ray = normalize(vec3(blockTurn.x * way.x + blockTurn.y * way.z, way.y, -blockTurn.y * way.x + blockTurn.x * way.z));
+  vec3 spot = vec3(blockTurn.x * from.x + blockTurn.y * from.z, from.y, -blockTurn.y * from.x + blockTurn.x * from.z) + blockFrame.xyz;
+  return casterEnds[0] > 0 && hitCaster(spot, ray, 0, casterEnds[0]) >= 0;
 }`;
 
 /** What a ray sees when it hits each kind, for reflections. */

@@ -308,10 +308,14 @@ export const CITY = {
   depthPull: 0.003, // the same as for shapes: keeps distant ground from poking through
   // reach: metres from which a door can be opened. seconds: that it takes. most: doors that can be open at the same time. shutsAt: metres from the player at which it falls shut.
   doors: { reach: 2.1, seconds: 0.45, most: 8, shutsAt: 30 },
+  insideUntil: 20, // furniture is only drawn in houses this near, and only in rooms that show through a window or door
+  nearWall: 1.3, // metres from a house at which the camera starts to see things right in front of it (VIEW.close)
   roomsUntil: 34, // houses this near have rooms; up to detailUntil they have windows; further off they are plain shapes
   detailUntil: 260,
   asphalt: [50, 48, 50], sandstone: [232, 200, 132], kerbColor: [206, 142, 78], lineColor: [214, 178, 96], planterColor: [218, 150, 80], soil: [122, 92, 62],
   teeth: { every: 0.75, gap: 0.62, long: 0.32 }, // of the coloured band around a roof
+  // Empty plots are small gardens: a big tree in the middle with a seat around it, smaller trees and shrubs in the corners. Metres from the middle.
+  garden: { half: 6.2, path: 1.7, treeSize: 1, treeAt: 4.3, shrubAt: [[3.4, 4.9], [5, 3.3], [4.9, 5]] },
   // Room for a tree in the middle and a shrub on each side.
   planter: { long: 3, wide: 1.15, high: 0.32, rim: 0.14, fromKerb: 0.45, fromCorner: 4.5, shrubAt: 1, treeSize: 0.62, shrubSize: 0.62 },
 };
@@ -339,7 +343,7 @@ export const HOUSE = {
 };
 // What makes a house look lived in from outside; see yards.js. Metres, and shares of the houses that have something.
 export const YARD = {
-  earth: [202, 166, 116], soil: [112, 82, 56], greens: [[116, 156, 74], [84, 124, 58], [132, 164, 96]], tomato: [206, 70, 48],
+  earth: [202, 166, 116], lawn: [134, 154, 88], soil: [112, 82, 56], greens: [[116, 156, 74], [84, 124, 58], [132, 164, 96]], tomato: [206, 70, 48],
   bed: { deep: 1.15, long: [3.2, 6], high: 0.4, spacing: 0.42 }, // raised garden beds
   awning: { chance: 0.55, deep: 0.95, drop: 0.1 }, // cloth over doors; shops always have one over their window
   beams: 0.95, // metres between two beam ends
@@ -383,6 +387,9 @@ export const INTERIOR = {
   lamp: [255, 206, 122],
   // Lamps are off by day. power: how bright they make a room. fade: how quickly that gets less with distance. most: lamps that can shine at the same time, the nearest first.
   light: { power: 1.5, fade: 0.07, most: 32 },
+  // Shadows of furniture and people, away from the lamp. most: things in one room that throw one. day: brightness that is left in one by day, when light comes from everywhere.
+  // night: share of the lamp's light that still gets there. block: they are drawn in squares of this size, in metres.
+  shadow: { most: 32, day: 0.56, night: 0.22, block: 0.0625 },
 };
 
 // Day and night. The sun rises in the east at 6 and sets in the west at 18; the moon stands opposite it.
@@ -520,6 +527,7 @@ export const CRT = { scanline: 0.13, vignette: { dark: 0.3, from: 0.6, to: 1.5 }
 export const VIEW = {
   fov: 62,
   near: 0.5,
+  close: 0.08, // instead of near, right beside a wall: or the camera would look through it. Not used everywhere, because distant things flicker with it
   far: 6000, // must stay below chunk size x loadRadius minus swapMargin, or the edge shows
 };
 

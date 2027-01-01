@@ -9,7 +9,7 @@ import { clamp, createRandom, lerp, smooth } from './shorthands.js';
 /** plot: its PLOT number. faces: 1 = its front looks south, -1 = north. seed: for everything about its house. @typedef {{ x: number, z: number, width: number, depth: number, plot: number, faces: number, seed: number }} Lot */
 /** along: 0 = a crossing, 1 = the street runs along x, 2 = along z. @typedef {Rect & { along: number }} Road */
 /** isLong: it lies along x. plants: 16-bit numbers of its tree and its two shrubs. @typedef {{ x: number, z: number, isLong: boolean, plants: number[], random: number }} Planter */
-/** @typedef {{ blocks: Rect[], roads: Road[], lots: Lot[], planters: Planter[], radius: number, blockAt: (x: number, z: number) => Rect | null }} Layout */
+/** @typedef {{ blocks: Rect[], roads: Road[], lots: Lot[], gardens: Lot[], planters: Planter[], radius: number, blockAt: (x: number, z: number) => Rect | null }} Layout */
 
 /** @type {WeakMap<City, Layout>} */
 const known = new WeakMap();
@@ -52,12 +52,14 @@ function createLayout({ lot, block, road, sidewalk, planters: interval, seed, tr
 
   /** @type {Lot[]} */
   const lots = [];
+  /** Empty plots between houses: small public gardens. @type {Lot[]} */
+  const gardens = [];
   plots.forEach((plot, i) => {
-    if (plot === PLOT.empty) return;
     const [column, row] = [i % columns, Math.floor(i / columns)];
-    const place = /** @type {Rect} */ (blockOf(Math.floor(column / block[0]), Math.floor(row / block[1])));
+    const place = blockOf(Math.floor(column / block[0]), Math.floor(row / block[1]));
+    if (!place) return;
     const inRow = row % block[1];
-    lots.push({
+    (plot === PLOT.empty ? gardens : lots).push({
       plot,
       x: place.x0 + sidewalk + ((column % block[0]) + 0.5) * lot[0],
       z: place.z0 + sidewalk + (inRow + 0.5) * lot[1],
@@ -93,7 +95,7 @@ function createLayout({ lot, block, road, sidewalk, planters: interval, seed, tr
   const blocks = grid.flatMap((place) => (place ? [place] : []));
   const radius = Math.max(0, ...blocks.map(({ x0, x1, z0, z1 }) => Math.hypot(Math.max(-x0, x1), Math.max(-z0, z1)))) + road * 2;
   return {
-    blocks, roads, lots, planters, radius,
+    blocks, roads, lots, gardens, planters, radius,
     blockAt(x, z) {
       const [column, row] = [Math.floor((x - start[0]) / step[0]), Math.floor((z - start[1]) / step[1])];
       const place = blockOf(column, row);
@@ -141,8 +143,24 @@ export function levelGround(cities, heights, { side, spacing, startX, startZ, sh
   }
 }
 
-/** Where the plants of all planters stand, in the world. @param {City} city @returns {{ x: number, y: number, z: number, id: number, size: number, random: number }[]} */
-export const listCityPlants = (city) => layOutCity(city).planters.flatMap(({ x, z, isLong, plants, random }) => plants.map((id, i) => {
+/** Where the plants of all planters and gardens stand, in the world. @param {City} city @returns {{ x: number, y: number, z: number, id: number, size: number, random: number }[]} */
+export const listCityPlants = (city) => [...listPlanterPlants(city), ...listGardenPlants(city)];
+
+/** Trees and shrubs of the public gardens; buildGarden in yards.js leaves room for them. @param {City} city */
+const listGardenPlants = (city) => layOutCity(city).gardens.flatMap(({ x, z, seed }) => {
+  const random = createRandom(seed ^ 0x13579);
+  const pick = (/** @type {number[]} */ list) => list[Math.floor(random() * list.length)];
+  if (!city.trees.length || !city.shrubs.length) return [];
+  const { treeAt, shrubAt } = CITY.garden;
+  return [
+    { at: [0, 0], id: pick(city.trees), size: CITY.garden.treeSize },
+    ...[[1, 1], [-1, -1]].map(([sideX, sideZ]) => ({ at: [sideX * treeAt, sideZ * treeAt], id: pick(city.trees), size: CITY.planter.treeSize })),
+    ...[[1, -1], [-1, 1]].flatMap(([sideX, sideZ]) => [0, 1, 2].map((i) => ({ at: [sideX * shrubAt[i][0], sideZ * shrubAt[i][1]], id: pick(city.shrubs), size: CITY.planter.shrubSize * 1.2 }))),
+  ].map(({ at: [offX, offZ], id, size }) => ({ ...fromCity(city, x + offX, z + offZ), y: city.y + CITY.kerb + 0.02, id, size, random: random() }));
+});
+
+/** @param {City} city */
+const listPlanterPlants = (city) => layOutCity(city).planters.flatMap(({ x, z, isLong, plants, random }) => plants.map((id, i) => {
   const off = [0, -1, 1][i] * CITY.planter.shrubAt;
   return { ...fromCity(city, x + (isLong ? off : 0), z + (isLong ? 0 : off)), y: city.y + CITY.kerb + CITY.planter.high - 0.05, id, size: i ? CITY.planter.shrubSize : CITY.planter.treeSize, random: (random + i * 0.31) % 1 };
 }));

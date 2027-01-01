@@ -5,9 +5,11 @@ import { HOUSE } from './config.js';
 /** What the graphics card draws on a block. */
 export const PATTERN = { plain: 0, scallops: 1, stripe: 2, asphalt: 3, tiles: 4, wood: 5, window: 6, glow: 7, glass: 8, door: 9, cloth: 10, bricks: 11 };
 
-/** From x0 to x1, y0 to y1 and z0 to z1. solid: nobody can walk through it. extra: one more number for the pattern. @typedef {{ x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, color: number[], pattern: number, solid: boolean, extra?: number }} Block */
+/** From x0 to x1, y0 to y1 and z0 to z1. solid: nobody can walk through it. extra: one more number for the pattern. part: a PART, or the number of the room it stands in. @typedef {{ x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, color: number[], pattern: number, solid: boolean, extra?: number, part?: number }} Block */
 /** A hole in a wall, in metres along it and up from its foot. @typedef {{ from: number, to: number, low: number, high: number, kind: 'door' | 'window' | 'shop' | 'passage' }} Opening */
 
+/** Blocks that stand in no room: walls and floors, and what is outside. Both are drawn apart from the rooms; see culling.js. */
+export const PART = { shell: -1, outside: -2 };
 /** Seen from above. @typedef {{ x0: number, x1: number, z0: number, z1: number }} Rect */
 
 export const shade = (/** @type {number[]} */ color, /** @type {number} */ by) => color.map((channel) => Math.min(255, channel * by));
@@ -21,6 +23,7 @@ export function createPile(x, z, faces) {
   return {
     blocks,
     faces,
+    part: PART.shell, // of the blocks that are added next
     span: (/** @type {number} */ x0, /** @type {number} */ x1, /** @type {number} */ z0, /** @type {number} */ z1) => {
       const [[a, b], [c, d]] = [span(x0, x1, x), span(z0, z1, z)];
       return { x0: a, x1: b, z0: c, z1: d };
@@ -28,7 +31,7 @@ export function createPile(x, z, faces) {
     /** @param {number[]} box x0, x1, y0, y1, z0, z1 @param {number[]} color 0-255 @param {number} [pattern] @param {boolean} [solid] @param {number} [extra] */
     add([x0, x1, y0, y1, z0, z1], color, pattern = PATTERN.plain, solid = false, extra = 0) {
       if (x1 - x0 < 0.005 || y1 - y0 < 0.005 || z1 - z0 < 0.005) return;
-      blocks.push({ ...this.span(x0, x1, z0, z1), y0, y1, color, pattern, solid, extra });
+      blocks.push({ ...this.span(x0, x1, z0, z1), y0, y1, color, pattern, solid, extra, part: this.part });
     },
   };
 }
