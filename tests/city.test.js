@@ -1,0 +1,135 @@
+// City tests: the city file, streets, houses, and walking through them. Run with: npm test
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+import * as THREE from 'three';
+import { buildHouse, PATTERN } from '../script/buildings.js';
+import { createCities } from '../script/cities.js';
+import { openCities, PLOT } from '../script/cityDecompresser.js';
+import { depthInCity, fromCity, layOutCity, listCityPlants, toCity } from '../script/cityLayout.js';
+import { BUILDINGS, CHUNK, CITY, HOUSE, PHYSICS, PLANTS } from '../script/config.js';
+import { PLANT_NUMBERS } from '../script/flora.js';
+import { createPlayerPhysics } from '../script/playerPhysics.js';
+import { buildChunkShape, loadTerrain, readTileGround, TILE_SIZE } from '../script/proceduralGenerator.js';
+import { createWorldOrigin } from '../script/worldOrigin.js';
+import { cityDir, packCities, readCitySources } from '../tools/compileCities.js';
+
+const file = new Uint8Array(await readFile(new URL('cities.bin', cityDir)));
+const source = openCities(file);
+const [memphis] = source.findCities(0, 0, 100);
+const layout = layOutCity(memphis);
+
+const origin = createWorldOrigin();
+const cities = createCities(new THREE.Scene(), origin, file);
+cities.update(new THREE.Vector3(0, 30, 0));
+/** Somebody who stands at a spot of Memphis. @param {number} x @param {number} z @param {number} height above the streets */
+function putPerson(x, z, height) {
+  const physics = createPlayerPhysics((atX, atZ, feet) => cities.getGround(atX, atZ, feet) ?? { height: memphis.y, slopeX: 0, slopeZ: 0 }, cities.getSolids);
+  const feet = { ...fromCity(memphis, x, z), y: memphis.y + height };
+  return {
+    /** @param {number} speedX @param {number} speedZ in the city's own directions @param {number} seconds @param {() => void} [each] */
+    walk(speedX, speedZ, seconds, each) {
+      const [from, to] = [fromCity(memphis, 0, 0), fromCity(memphis, speedX, speedZ)];
+      for (let time = 0; time < seconds; time += 1 / 60) {
+        physics.update(feet, { x: to.x - from.x, z: to.z - from.z }, false, 1 / 60);
+        each?.();
+      }
+    },
+    where: () => ({ ...toCity(memphis, feet.x, feet.z), y: feet.y - memphis.y }),
+  };
+}
+const houses = layout.lots.map((lot) => ({ lot, ...buildHouse(lot) }));
+
+test('cities.bin is up to date with its plan, and tiny', async () => {
+  assert.deepEqual(packCities(await readCitySources()), file, 'run: npm run cities');
+  assert.ok(file.length < layout.lots.length * 2, `${file.length} bytes for ${layout.lots.length} houses`);
+  assert.throws(() => openCities(new Uint8Array([1, 2, 3, 4, 5])), /Not a city/);
+  assert.equal(source.findCities(90000, 0, 5000).length, 0);
+});
+
+test('the city is a blob of blocks, with streets around each and none twice', () => {
+  assert.ok(layout.blocks.length > 12 && layout.lots.length > 60);
+  assert.equal(new Set(layout.roads.map(({ x0, z0 }) => `${x0},${z0}`)).size, layout.roads.length);
+  for (const { x0, x1, z0, z1 } of layout.blocks) assert.ok(layout.blocks.every((other) => (other.x0 === x0 && other.z0 === z0) || other.x0 >= x1 || other.x1 <= x0 || other.z0 >= z1 || other.z1 <= z0));
+  const used = memphis.plots.filter((plot) => plot !== PLOT.empty).length;
+  assert.equal(layout.lots.length, used);
+  const there = fromCity(memphis, 30, -80);
+  const back = toCity(memphis, there.x, there.z);
+  assert.ok(Math.hypot(back.x - 30, back.z + 80) < 1e-9);
+});
+
+test('planters stand at even distances, with a tree between two shrubs', () => {
+  const plants = listCityPlants(memphis);
+  assert.equal(plants.length, layout.planters.length * 3);
+  const kindOf = (/** @type {number} */ id) => id >> 12;
+  for (const planter of layout.planters) {
+    const [tree, ...shrubs] = planter.plants;
+    assert.ok(kindOf(tree) <= 2 && shrubs.length === 2 && shrubs.every((id) => kindOf(id) === 3));
+    assert.ok(houses.every(({ body }) => planter.x < body.x0 || planter.x > body.x1 || planter.z < body.z0 || planter.z > body.z1), 'a planter in a house');
+  }
+  const row = layout.planters.filter(({ isLong, z }) => isLong && z === layout.planters[0].z).map(({ x }) => x).sort((a, b) => a - b);
+  assert.ok(Math.abs(row[1] - row[0] - memphis.planters) < 1e-9);
+});
+
+test('houses stay on their plots, whatever the number, and look the same every time', () => {
+  for (const { lot, levels, body } of houses) {
+    assert.deepEqual(buildHouse(lot).levels, levels);
+    assert.ok(body.x0 >= lot.x - lot.width / 2 && body.x1 <= lot.x + lot.width / 2 && body.z0 >= lot.z - lot.depth / 2 && body.z1 <= lot.z + lot.depth / 2);
+    assert.ok(levels[0].length > levels[1].length && levels[1].length > levels[2].length && levels[2].length <= 3);
+    for (const block of levels.flat()) assert.ok(block.x1 > block.x0 && block.y1 > block.y0 && block.z1 > block.z0 && block.color.every((channel) => channel >= 0 && channel <= 255));
+  }
+  assert.ok(new Set(houses.map(({ levels }) => levels[2][0].color.map(Math.round).join())).size >= BUILDINGS.length);
+  const wood = houses.map(({ levels }) => levels[0].filter(({ pattern }) => pattern === PATTERN.wood).length);
+  assert.ok(wood.filter((count) => count > 5).length > houses.length * 0.9, 'nearly every house has furniture');
+});
+
+test('walls stop the player, and doors let them in', () => {
+  let entered = 0;
+  for (const { lot, levels, body } of houses.slice(0, 30)) {
+    const middle = (body.x0 + body.x1) / 2;
+    const front = lot.faces > 0 ? body.z1 : body.z0;
+    const inside = (/** @type {{ x: number, z: number }} */ { x, z }) => x > body.x0 && x < body.x1 && z > body.z0 && z < body.z1;
+    // The back wall has no door.
+    const rear = putPerson(middle, lot.faces > 0 ? body.z0 - 0.5 : body.z1 + 0.5, CITY.kerb);
+    rear.walk(0, lot.faces * PHYSICS.jumpSpeed, 1.5, () => assert.ok(!inside(rear.where()), 'walked through a wall'));
+    // The door is where the floor reaches through the front wall.
+    const sill = /** @type {import('../script/buildings.js').Block} */ (levels[0].find((block) => Math.abs(block.x1 - block.x0 - HOUSE.door[0]) < 1e-6 && Math.abs((lot.faces > 0 ? block.z1 : block.z0) - front) < 1e-6));
+    const guest = putPerson((sill.x0 + sill.x1) / 2, front + lot.faces * 0.8, CITY.kerb);
+    guest.walk(0, -lot.faces * 2.5, 1);
+    if (inside(guest.where()) && Math.abs(guest.where().y - CITY.kerb - 0.15) < 0.01) entered++;
+  }
+  assert.equal(entered, 30);
+});
+
+test('stairs lead to the second floor, and nobody falls through it', () => {
+  const tall = houses.filter(({ surfaces }) => surfaces.length > 2);
+  assert.ok(tall.length > 15 && tall.length < houses.length * 0.7, `${tall.length} tall houses`);
+  for (const { surfaces: [ground, , steps, upper] } of tall) {
+    const slope = steps.slope ?? 0;
+    assert.ok(Math.abs(slope) < 1, 'too steep to climb');
+    const way = Math.sign(slope);
+    const person = putPerson(way > 0 ? steps.x0 + 0.3 : steps.x1 - 0.3, (steps.z0 + steps.z1) / 2, ground.y);
+    person.walk(way * 2.5, 0, 2.6);
+    assert.ok(Math.abs(person.where().y - upper.y) < 0.02, `got to ${person.where().y.toFixed(2)} m instead of ${upper.y.toFixed(2)} m`);
+    person.walk(0, 0, 1);
+    assert.ok(Math.abs(person.where().y - upper.y) < 0.02, 'fell back down');
+  }
+});
+
+test('the land is level under the city, and trees grow in its planters', async () => {
+  const terrain = await loadTerrain(new Uint8Array(await readFile(new URL('../assets/terrain/terrain.bin', import.meta.url))));
+  const { tiles, plants } = await buildChunkShape(terrain, 0, 0, true, null, source);
+  assert.ok(plants && plants.list.length / PLANT_NUMBERS === layout.planters.length * 3, 'every planter is planted once');
+  assert.ok(plants.list.filter((_, i) => i % PLANT_NUMBERS === 3).every((kind) => PLANTS[kind]));
+  const heightAt = (/** @type {number} */ x, /** @type {number} */ z) => {
+    const [cornerX, cornerZ] = [x + CHUNK.size / 2, z + CHUNK.size / 2];
+    const [column, row] = [cornerX, cornerZ].map((value) => Math.floor(value / TILE_SIZE));
+    const { positions, finest } = tiles[row * CHUNK.tilesPerSide + column];
+    return readTileGround(positions, finest, cornerX - column * TILE_SIZE, cornerZ - row * TILE_SIZE).height;
+  };
+  for (const { x0, x1, z0, z1 } of layout.roads) {
+    const { x, z } = fromCity(memphis, (x0 + x1) / 2, (z0 + z1) / 2);
+    assert.ok(depthInCity(memphis, (x0 + x1) / 2, (z0 + z1) / 2) > 0);
+    assert.ok(Math.abs(heightAt(x, z) - memphis.y + CITY.sink) < 0.05, `the land is ${heightAt(x, z) - memphis.y} m off under a street`);
+  }
+});

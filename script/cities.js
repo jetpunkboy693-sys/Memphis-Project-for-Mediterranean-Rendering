@@ -292,13 +292,18 @@ export function createCities(scene, origin, file) {
       const { city, layout } = found;
       const block = layout.blockAt(spot.x, spot.z);
       let height = block ? CITY.kerb : 0;
+      let slope = 0;
       if (!block && !layout.roads.some((road) => isIn(road, spot.x, spot.z))) return null;
       if (block) {
         for (const { surfaces } of findHouses(found, spot, 0)) {
-          for (const surface of surfaces) if (surface.y > height && city.y + surface.y <= feet + STEP_UP && isIn(surface, spot.x, spot.z)) height = surface.y;
+          for (const surface of surfaces) {
+            if (!isIn(surface, spot.x, spot.z) || (surface.hole && isIn(surface.hole, spot.x, spot.z))) continue;
+            const here = surface.y + (surface.slope ?? 0) * (spot.x - surface.x0);
+            if (here > height && city.y + here <= feet + STEP_UP) [height, slope] = [here, surface.slope ?? 0];
+          }
         }
       }
-      return { height: city.y + height, slopeX: 0, slopeZ: 0, grass: 0, isStreet: true };
+      return { height: city.y + height, slopeX: slope * Math.cos(city.turn), slopeZ: -slope * Math.sin(city.turn), grass: 0, isStreet: true };
     },
 
     /** Walls and furniture near a spot. @param {number} x @param {number} z local position @returns {import('./playerPhysics.js').Solid[]} */

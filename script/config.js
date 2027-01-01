@@ -316,20 +316,21 @@ export const CITY = {
 
 // Houses. Every kind is a list of attributes; buildings.js makes the walls, windows and rooms from them. The number in cities.bin follows from the order: only ever add to the end.
 // wide, deep: share of the plot. wall, band, trim: colours 0-255. bandHeight: of the toothed band around the top. parapet: how far it reaches over the roof. stripe: a dashed line under it.
-// plinth: a dark foot and corners. shop: a wide window with goods. window: width, sill and top. spacing: metres between windows.
-/** @typedef {{ name: string, wide: number[], deep: number[], wall: number[], band: number[], trim: number[], bandHeight: number, parapet: number, stripe?: number[], plinth?: boolean, shop?: boolean,
+// tall: share of these houses that have a second story. plinth: a dark foot and corners. shop: a wide window with goods. window: width, sill and top. spacing: metres between windows.
+/** @typedef {{ name: string, wide: number[], deep: number[], wall: number[], band: number[], trim: number[], bandHeight: number, parapet: number, tall: number, stripe?: number[], plinth?: boolean, shop?: boolean,
  *   window: number[], spacing: number }} Building */
 /** @type {Building[]} */
 export const BUILDINGS = [
   // The two houses in cairostreets.png come first.
-  { name: 'shop', wide: [0.8, 0.9], deep: [0.72, 0.8], wall: [226, 178, 104], band: [222, 150, 88], trim: [158, 84, 40], bandHeight: 1.5, parapet: 0.8, plinth: true, shop: true, window: [1, 1, 2.2], spacing: 3 },
-  { name: 'white house', wide: [0.74, 0.88], deep: [0.68, 0.78], wall: [236, 218, 194], band: [230, 200, 112], trim: [200, 178, 152], bandHeight: 1.4, parapet: 0.8, stripe: [104, 104, 156], window: [0.9, 0.9, 2.2], spacing: 2.6 },
-  { name: 'mud house', wide: [0.6, 0.76], deep: [0.6, 0.72], wall: [202, 160, 112], band: [184, 138, 92], trim: [134, 96, 62], bandHeight: 0.8, parapet: 0.45, window: [0.7, 1.2, 2.1], spacing: 3.4 },
-  { name: 'rose house', wide: [0.7, 0.84], deep: [0.66, 0.76], wall: [222, 172, 136], band: [240, 214, 170], trim: [168, 104, 78], bandHeight: 1.2, parapet: 0.7, stripe: [176, 92, 62], window: [0.85, 0.9, 2.3], spacing: 2.4 },
-  { name: 'sand store', wide: [0.82, 0.92], deep: [0.7, 0.8], wall: [218, 194, 148], band: [196, 122, 74], trim: [120, 86, 58], bandHeight: 1.3, parapet: 0.6, plinth: true, shop: true, window: [1.1, 1, 2.2], spacing: 3.2 },
+  { name: 'shop', wide: [0.8, 0.9], deep: [0.72, 0.8], wall: [226, 178, 104], band: [222, 150, 88], trim: [158, 84, 40], bandHeight: 1.5, parapet: 0.8, tall: 0.35, plinth: true, shop: true, window: [1, 1, 2.2], spacing: 3 },
+  { name: 'white house', wide: [0.74, 0.88], deep: [0.68, 0.78], wall: [236, 218, 194], band: [230, 200, 112], trim: [200, 178, 152], bandHeight: 1.4, parapet: 0.8, tall: 0.55, stripe: [104, 104, 156], window: [0.9, 0.9, 2.2], spacing: 2.6 },
+  { name: 'mud house', wide: [0.6, 0.76], deep: [0.6, 0.72], wall: [202, 160, 112], band: [184, 138, 92], trim: [134, 96, 62], bandHeight: 0.8, parapet: 0.45, tall: 0.15, window: [0.7, 1.2, 2.1], spacing: 3.4 },
+  { name: 'rose house', wide: [0.7, 0.84], deep: [0.66, 0.76], wall: [222, 172, 136], band: [240, 214, 170], trim: [168, 104, 78], bandHeight: 1.2, parapet: 0.7, tall: 0.6, stripe: [176, 92, 62], window: [0.85, 0.9, 2.3], spacing: 2.4 },
+  { name: 'sand store', wide: [0.82, 0.92], deep: [0.7, 0.8], wall: [218, 194, 148], band: [196, 122, 74], trim: [120, 86, 58], bandHeight: 1.3, parapet: 0.6, tall: 0.25, plinth: true, shop: true, window: [1.1, 1, 2.2], spacing: 3.2 },
 ];
 export const HOUSE = {
   wall: 0.28, storey: 3.2, roof: 0.22, yard: 0.9, kerb: CITY.kerb, door: [1.25, 2.35], frame: 0.11, // metres
+  stairs: { long: 4.7, wide: 1.2, steps: 15, headroom: 2.05, rail: 0.9 },
   floorColor: [206, 172, 122], dark: [44, 34, 28], wood: [150, 104, 62],
   goods: [[232, 170, 60], [196, 72, 48], [128, 148, 74], [236, 206, 120], [150, 60, 66]],
 };
