@@ -58,9 +58,11 @@ function addPergola(pile, { x0, x1, z0, z1 }, random) {
 
 /** The ground around a house: its yard at the back, and a court wherever a corner of the house is left out.
  * @param {Pile} pile @param {import('./cityLayout.js').Lot} lot @param {Plan} plan @param {number} detail @param {Random} random */
-export function addYard(pile, { width, depth }, { back, front, half, xs, zs, columns, rows, heights }, detail, random) {
+export function addYard(pile, { width, depth, reach = 0 }, { back, front, half, xs, zs, columns, rows, heights }, detail, random) {
   pile.add([-width / 2, width / 2, 0, BASE, -depth / 2, front], YARD.earth, PATTERN.earth);
   pile.add([-width / 2, width / 2, 0, BASE, front, depth / 2], CITY.sandstone, PATTERN.paving);
+  // Just below the sidewalk, which covers its end wherever the street comes nearer.
+  if (reach) pile.add([-width / 2, width / 2, 0, HOUSE.kerb - 0.005, depth / 2, depth / 2 + reach + 0.2], CITY.sandstone, PATTERN.paving);
 
   // --- Behind the house: a bed along the far edge, and always a way past it ---
   const room = back + depth / 2;

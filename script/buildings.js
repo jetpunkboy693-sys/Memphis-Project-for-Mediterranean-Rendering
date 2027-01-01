@@ -206,7 +206,7 @@ function findPortals({ walls, stairs, rooms, stories }) {
   /** @type {import('./culling.js').Portal[]} */
   const portals = walls.flatMap((wall) => wall.openings.map(({ from, to, low, high, kind }) => {
     const [x0, x1, y0, y1, z0, z1] = onFace(wall, from, to, wall.low + low, wall.low + high, -wall.thick, 0);
-    return { x0, x1, y0, y1, z0, z1, a: wall.inner, b: wall.outer, isDoor: kind === 'door' };
+    return { x0, x1, y0, y1, z0, z1, a: wall.inner, b: wall.outer, isDoor: kind === 'door', isPane: kind === 'window' || kind === 'shop' };
   }));
   const halls = rooms.filter(({ type }) => type === 'hall' || type === 'landing');
   halls.forEach(({ number, top }, floor) => portals.push({ ...stairs.zone, y0: top, y1: top + HOUSE.slab, a: number, b: floor < stories - 1 ? halls[floor + 1].number : OUTSIDE, isDoor: false }));

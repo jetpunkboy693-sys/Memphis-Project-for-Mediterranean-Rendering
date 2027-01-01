@@ -1,7 +1,7 @@
 // Renderer: the 320 x 240 screen, and what the land looks like.
 import * as THREE from 'three';
-import { BLOOM, BLOT_SEED, BLOTS, CHUNK, FOG, GRASS, GREEN, GROOVES, HEAT, SCREEN, SHAPE, SHORE, STRATA, SURFACES, VIEW, WATER, WIND } from './config.js';
-import { casterUniforms, haze, RAY_CODE, REFLECTED_COLORS, SKY_CODE } from './light.js';
+import { BLOOM, BLOT_SEED, BLOTS, CHUNK, FOG, GRASS, GREEN, GROOVES, HEAT, LOOK, SCREEN, SHAPE, SHORE, STRATA, SURFACES, VIEW, WATER, WIND } from './config.js';
+import { casterUniforms, haze, LAMP_CODE, RAY_CODE, REFLECTED_COLORS, SKY_CODE } from './light.js';
 import { toLinear } from './shorthands.js';
 import { WATERLINE_CODE } from './waterline.js';
 
@@ -113,7 +113,8 @@ ${weights.map((weight, i) => (i ? [1, -1] : [1]).map((side) => `  sum += texelFe
   const screen = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
     uniforms,
     vertexShader: 'void main() {\n  gl_Position = vec4(position.xy, 0.0, 1.0);\n}',
-    fragmentShader: `uniform sampler2D picture;
+    fragmentShader: `${DITHER_CODE}
+uniform sampler2D picture;
 uniform sampler2D depths;
 uniform float windTime;
 uniform float heat;
@@ -137,7 +138,15 @@ void main() {
     if (distanceAt(other) > ${toGlsl(HEAT.from)}) spot = other; // nothing near may smear
   }
   gl_FragColor = vec4(texelFetch(picture, spot, 0).rgb + texelFetch(glow, spot / ${BLOOM.block}, 0).rgb * ${toGlsl(BLOOM.strength)}, 1.0);
+  // What is too bright for the screen keeps its colour, and only turns a little paler. Cut off, warm light would turn yellow and then green.
+  float most = max(gl_FragColor.r, max(gl_FragColor.g, gl_FragColor.b));
+  if (most > 1.0) gl_FragColor.rgb = mix(gl_FragColor.rgb / most, vec3(1.0), 0.5 - 0.5 / most);
   #include <colorspace_fragment>
+  // A bit of contrast, warm light and cool shade, and then as few shades as the PS1 had, mixed in a fixed pattern.
+  vec3 shown = clamp(gl_FragColor.rgb, 0.0, 1.0);
+  shown = mix(shown, shown * shown * (3.0 - 2.0 * shown), ${toGlsl(LOOK.contrast)});
+  shown += (dot(shown, vec3(0.3, 0.6, 0.1)) - 0.45) * vec3(1.0, 0.1, -1.0) * ${toGlsl(LOOK.warm)};
+  gl_FragColor.rgb = floor(clamp(shown, 0.0, 1.0) * ${toGlsl(LOOK.shades - 1)} + ditherAt()) / ${toGlsl(LOOK.shades - 1)};
 }`,
     depthTest: false,
     depthWrite: false,
@@ -534,8 +543,8 @@ export const createGroundMaterial = (role) =>
       begin_vertex: `${BLOTS_VERTEX.begin_vertex}\nvInside = inside;\nvWet = wet;\nvDry = dry;\nvDryCorner = dry;\nvMarks = marks;`,
     },
     fragment: {
-      common: `${FADE_COMMON}\n${BLOTS_FRAGMENT}\n${ROCK_FRAGMENT}\n${BORDER_FRAGMENT}\n${GRASS_FRAGMENT}\n${WET_FRAGMENT}\n${SHADOW_FRAGMENT}\nvarying float vInside;`,
-      opaque_fragment: ADD_SHADOW,
+      common: `${FADE_COMMON}\n${BLOTS_FRAGMENT}\n${ROCK_FRAGMENT}\n${BORDER_FRAGMENT}\n${GRASS_FRAGMENT}\n${WET_FRAGMENT}\n${SHADOW_FRAGMENT}\n${LAMP_CODE}\nvarying float vInside;`,
+      opaque_fragment: `${ADD_SHADOW}\ngl_FragColor.rgb += diffuseColor.rgb * streetLight(vAway + cameraPosition, vec3(0.0, 1.0, 0.0));`,
       color_fragment: 'diffuseColor.rgb = addWet(addGrass(addAllBlots(addRock(addBorder(diffuseColor.rgb)), 1.0)));',
       clipping_planes_fragment: `${FADE_FRAGMENT}\ngl_FragDepth = vInside > ${SHAPE.rimOverlap.toFixed(2)} ? 0.999999 : gl_FragCoord.z;`,
     },

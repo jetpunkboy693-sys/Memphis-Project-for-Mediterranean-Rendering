@@ -306,12 +306,17 @@ if (lamp >= 0) {
   vec3 place = toFrame(lampFrames[lamp], spotNow);
   vec3 side = turnTo(lampFrames[lamp], sideNow);
   bool isDark = isShaded(lamp, place, side);
-  // Two walls of a corner differ a little, so that the corner shows.
-  gl_FragColor.rgb = reflectedLight.indirectDiffuse * (0.95 + 0.1 * abs(side.x)) * (isDark ? ${toGlsl(INTERIOR.shadow.day * INTERIOR.shadow.room)} : ${toGlsl(INTERIOR.shadow.room)});
+  // Daylight comes in through the openings. Two walls of a corner differ a little, so that the corner shows.
+  float sky = mix(skyInside(lamp, snapInside(place, side), side), 1.0, 0.5 * lampPower);
+  gl_FragColor.rgb = reflectedLight.indirectDiffuse * (0.95 + 0.1 * abs(side.x)) * sky * (isDark ? ${toGlsl(INTERIOR.shadow.day * INTERIOR.shadow.room)} : ${toGlsl(INTERIOR.shadow.room)});
+  gl_FragColor.rgb += reflectedLight.directDiffuse * sunInside(lamp, place, side) * ${toGlsl(INTERIOR.sky.sun)};
   gl_FragColor.rgb += diffuseColor.rgb * lampLight(lamp, place, side) * (isDark ? ${toGlsl(INTERIOR.shadow.night)} : 1.0);
 } else {
   if (dot(sideNow, SUN) > 0.0) gl_FragColor.rgb *= shadowAt(spotNow);
-  gl_FragColor.rgb += diffuseColor.rgb * streetLight(spotNow, sideNow);
+  // Less sky shines on the foot of a wall, and on the ground beside it.
+  float up = spotNow.y - townHeight - ${toGlsl(CITY.kerb)};
+  if (up < 1.2) gl_FragColor.rgb *= sideNow.y > 0.7 ? (up < 0.3 && dot(vAway, vAway) < 900.0 ? skyBeside(spotNow) : 1.0) : 0.8 + 0.2 * smoothstep(0.0, 1.1, floor(up * 8.0) / 8.0);
+  gl_FragColor.rgb += diffuseColor.rgb * (streetLight(spotNow, sideNow) + (dot(vAway, vAway) < 625.0 ? windowLight(spotNow, sideNow) : vec3(0.0)));
 }`;
 
 const BLOCK_FRAGMENT = {
@@ -407,17 +412,37 @@ vec3 drawStreet() {
   float blur = max(fwidth(spot.x), fwidth(spot.y));
   if (kind == ${PAVING.asphalt}) {
     vec3 color = addAsphalt(addAllBlots(${colorOf(CITY.asphalt)}, 1.0), spot, blur);
-    // A broken line down the middle, and a line across where cars wait at a crossing. Both are a bit worn.
+    // A broken line down the middle. At a crossing, stripes for people, and a line across where cars wait. All of it is a bit worn.
     float free = min(vRoad.z, vRoad.w);
-    bool isMiddle = beside < 0.075 && fract(vRoad.x / 3.0) < 0.5 && free > 0.6;
-    bool isStop = (vRoad.w > -0.05 && vRoad.w < 0.3 && vRoad.y > 0.25) || (vRoad.z > -0.05 && vRoad.z < 0.3 && vRoad.y < -0.25);
-    if ((isMiddle || isStop) && speck(spot * 8.0, 503u) > 0.14) color = mix(color, ${colorOf(CITY.lineColor)} * (isMiddle ? 1.0 : 1.1), fadeOut(blur, 0.5));
+    bool isMiddle = beside < 0.075 && fract(vRoad.x / 3.0) < 0.5 && free > ${toGlsl(CITY.crosswalk.stop + 0.9)};
+    bool isStop = (abs(vRoad.w - ${toGlsl(CITY.crosswalk.stop + 0.16)}) < 0.16 && vRoad.y > 0.25) || (abs(vRoad.z - ${toGlsl(CITY.crosswalk.stop + 0.16)}) < 0.16 && vRoad.y < -0.25);
+    bool isStripe = free > ${toGlsl(CITY.crosswalk.from)} && free < ${toGlsl(CITY.crosswalk.to)} && fract(vRoad.y / 0.95 + 0.25) < 0.5;
+    bool isWhole = speck(spot * 8.0, 503u) > 0.14;
+    if (isMiddle && isWhole) color = mix(color, ${colorOf(CITY.lineColor)}, fadeOut(blur, 0.5));
+    if ((isStop || isStripe) && isWhole) color = mix(color, ${colorOf(CITY.crosswalk.color)}, fadeOut(blur, 1.1));
+    return color;
+  }
+  if (kind == ${PAVING.parking}) {
+    // Lighter asphalt, a line around each space, and a P that can be read from the street.
+    vec3 color = addAsphalt(addAllBlots(${colorOf(CITY.parking.color)}, 1.0), spot, blur);
+    float along = mod(vRoad.z, ${toGlsl(CITY.parking.long)}) - ${toGlsl(CITY.parking.long / 2)};
+    bool isLine = abs(along) > ${toGlsl(CITY.parking.long / 2 - 0.06)} || min(vRoad.z, vRoad.w) < 0.12 || beside > ${toGlsl(CITY.parking.deep - 0.12)};
+    ivec2 dots = ivec2(floor(vec2(-sign(vRoad.y) * along / 0.2 + 2.5, 3.5 - (beside - ${toGlsl(CITY.parking.deep / 2)}) / 0.2)));
+    const int LETTER[7] = int[](30, 17, 17, 30, 16, 16, 16);
+    bool isLetter = dots.x >= 0 && dots.x < 5 && dots.y >= 0 && dots.y < 7 && (LETTER[clamp(dots.y, 0, 6)] >> (4 - dots.x) & 1) == 1;
+    if (isLetter || (isLine && speck(spot * 8.0, 503u) > 0.1)) color = mix(color, ${colorOf(CITY.crosswalk.color)}, fadeOut(blur, 0.4));
     return color;
   }
   if (kind == ${PAVING.sidewalk}) {
     // Slabs that follow the street, and a rim of darker stone along the kerb.
     vec3 color = addAllBlots(${colorOf(CITY.sandstone)}, 1.0);
     if (beside < ${toGlsl(CITY.kerbWide)}) return addGrain(${colorOf(CITY.kerbColor)} * (fract(vRoad.x / 1.2) < 0.05 ? 0.8 : 1.0), spot, blur);
+    // Studs in front of a crosswalk, that can be felt with the feet.
+    float free = min(vRoad.z, vRoad.w);
+    if (beside < 0.95 && free > ${toGlsl(CITY.crosswalk.from)} && free < ${toGlsl(CITY.crosswalk.to)}) {
+      vec2 stud = abs(fract(vec2(vRoad.x, beside) / 0.18) - 0.5);
+      return addGrain(${colorOf(CITY.crosswalk.studs)} * mix(0.97, max(stud.x, stud.y) < 0.27 ? 1.12 : 0.88, fadeOut(blur, 0.09)), spot, blur);
+    }
     return addGrain(addSlabs(color, vec2(vRoad.x, beside - ${toGlsl(CITY.kerbWide)}), blur, 1.09), spot, blur);
   }
   if (kind == ${PAVING.kerb}) return addGrain(${colorOf(CITY.kerbColor)} * 0.86, vec2(vRoad.x, vPlace.y), blur);

@@ -313,8 +313,12 @@ export const CITY = {
   // Winding streets: widths and depths of the plots along them, in cells. gap: metres between two plots, which become small alleys with flowers. ground: metres of green beyond the sidewalk.
   winding: { houses: [3, 3, 4], depths: [3, 3, 4], gap: [2.4, 5], ground: 20, step: 2.5 },
   roundabout: { radius: 6, chance: 0.14 }, // radius: of the middle of its road
-  lights: { every: 24, high: 4.6, arm: 1.25, reach: 11, power: 1.5, most: 12, color: [255, 212, 140] }, // streetlights. most: that can shine at the same time, the nearest first
-  signals: { seconds: 14, yellow: 0.14, back: 1.2 }, // traffic lights: a whole round, the share of it that is yellow, and metres they stand from the corner
+  lights: { every: 24, high: 4.6, arm: 1.25, reach: 14, power: 2.7, fade: 0.085, block: 0.125, most: 12, color: [255, 206, 132] }, // streetlights. fade: how quickly their light gets less with distance. block: metres; it is drawn in squares of this size. most: that can shine at the same time, the nearest first
+  signals: { seconds: 14, yellow: 0.14, back: 1.2 }, // traffic lights: a whole round, the share of it that is yellow, and metres between the next street and where a crossing ends
+  // Where people cross, in metres past the end of the crossing: the stripes, and then the line where cars wait. Signals and lights stand at that line.
+  crosswalk: { from: 0.5, to: 3.1, stop: 3.7, color: [226, 220, 202], studs: [214, 168, 84] },
+  // Parking bays, cut into the sidewalk wherever there is room between planters, lights, crossings and alleys. long, deep: of one space. chance: share of the places that get one.
+  parking: { long: 5.4, deep: 2.1, most: 3, apart: 0.35, chance: 0.85, color: [92, 88, 88] },
   dumpsters: 13, // metres between two in an alley, about
   // reach: metres from which a door can be opened. seconds: that it takes. most: doors that can be open at the same time. shutsAt: metres from the player at which it falls shut.
   doors: { reach: 2.1, seconds: 0.45, most: 8, shutsAt: 30 },
@@ -326,7 +330,7 @@ export const CITY = {
   asphalt: [56, 54, 56], sandstone: [232, 200, 140], kerbColor: [206, 142, 78], lineColor: [222, 190, 112], planterColor: [222, 150, 76], soil: [122, 92, 62], iron: [52, 60, 62], dumpster: [[62, 104, 92], [70, 92, 128], [126, 86, 58]],
   garden: { path: 2.2, edge: 1.6, treeSize: 1 },
   // Flush with the sidewalk. Room for a tree in the middle and a bush on each side.
-  planter: { every: 12, long: 3, wide: 1.15, high: 0.025, rim: 0.13, fromKerb: 0.4, fromCorner: 9, bushAt: 1, treeSize: 0.62, bushSize: 0.6 },
+  planter: { every: 12, long: 3, wide: 1.15, high: 0.025, rim: 0.13, fromKerb: 0.4, fromCorner: 7, bushAt: 1, treeSize: 0.62, bushSize: 0.6 },
 };
 
 // The core of the building engine: sizes that all styles share, in metres. See housePlan.js.
@@ -372,10 +376,12 @@ export const INTERIOR = {
   lamp: [255, 206, 122],
   lit: 0.7, // share of the windows that have light behind them at night
   // Lamps are off by day. power: how bright they make a room. fade: how quickly that gets less with distance. most: lamps that can shine at the same time, the nearest first.
-  light: { power: 1.5, fade: 0.07, most: 24 },
+  light: { power: 1.5, fade: 0.07, most: 24, outside: 1.6 }, // outside: of the light that falls out of windows
   // Shadows of furniture and people, away from the lamp. most: things in one room that throw one. room: brightness of a room by day, as a share of the light from all around; the sun itself never reaches in. day: what is left of that in a shadow.
   // night: share of the lamp's light that still gets there. block: they are drawn in squares of this size, in metres.
-  shadow: { most: 24, room: 1.3, day: 0.66, night: 0.22, block: 0.0625 },
+  shadow: { most: 24, holes: 6, room: 1.3, day: 0.66, night: 0.22, block: 0.0625 }, // holes: windows and doors of a room that light can pass
+  // Daylight in rooms: least: in a room without a window. power: what windows add, most of it right beside them. sun: share of the sun that gets through the glass.
+  sky: { least: 0.8, power: 1, sun: 0.85 },
 };
 
 // Day and night. The sun rises in the east at 6 and sets in the west at 18; the moon stands opposite it.
@@ -398,7 +404,7 @@ export const HEAT = { strongest: 1.5, from: 60, full: 900, inWater: 0.2 };
 export const LIGHT = {
   sun: { color: [255, 241, 214], strength: 2.9, direction: [-0.7, 0.85, 0.3] }, // direction: only for the shade painted on dunes; the real one follows DAY
   // Light from all around: from the sky, and thrown back by the bright ground.
-  sky: { color: [228, 244, 255], ground: [240, 220, 192], strength: 1.5 },
+  sky: { color: [212, 234, 255], ground: [246, 216, 176], strength: 1.5 },
 };
 
 // The second player mode (P). Metres, seconds and degrees.
@@ -463,7 +469,7 @@ export const SHADOWS = {
   plants: 64, // that can cast one at the same time, the nearest first. Their rays are tested against the plants' own triangles
   leaves: 0.45, // size of the leaves in a shadow: below 1 is bigger than the real ones, so they still show in the squares
   block: 0.0625, // they are drawn in squares of this size
-  light: 0.66, // how bright the ground in a shadow still is
+  light: [0.58, 0.64, 0.74], // what is left of red, green and blue in a shadow: a bit cooler, because the blue sky still shines there
   buildings: 24, // groups of boxes that can cast one at the same time, the nearest first: a house, or something on a street
   boxes: 192, // that they are all made of: parts of houses, washing, awnings, lights, dumpsters
 };
@@ -509,6 +515,10 @@ export const PARTICLES = {
 
 // Bloom: what is brighter than `from` shines over its edges, in full from `full` on. In squares of `block` game pixels, `reach` squares far.
 export const BLOOM = { from: 0.92, full: 1.35, strength: 0.34, block: 2, reach: 5 };
+
+// The last touch on the picture. contrast: 0 = none. warm: bright parts turn a little warmer and dark ones a little cooler.
+// shades: of red, green and blue each. The PS1 had 32 and mixed pixels in a dither pattern between them; with 64 the pattern is the same, but too faint to show as a grid in the sky.
+export const LOOK = { contrast: 0.14, warm: 0.035, shades: 64 };
 
 // Old TV look (V), drawn in game pixels. scanline: how dark every second row of game pixels is. 0 = not at all, 1 = black.
 // vignette: how dark the corners get. from, to: where that starts and is complete; 0 = the middle of the picture, 1 = the middle of a side.

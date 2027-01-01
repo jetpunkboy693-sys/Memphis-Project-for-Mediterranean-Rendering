@@ -120,6 +120,9 @@ const isIn = (/** @type {Rect} */ { x0, x1, z0, z1 }, /** @type {number} */ x, /
 const HIGHEST = 2.4; // metres that washing and dovecotes reach above a terrace, at most
 const BUDGET = 3; // milliseconds per frame for houses that were not seen from this near before, so that the game never stutters. Until their turn they stay simpler
 
+/** The door that hangs in an opening. @param {Box} opening @param {Block[]} doors */
+const findDoorIn = (opening, doors) => doors.find((door) => Math.abs(door.y0 - opening.y0) < 0.2 && isIn(opening, (door.x0 + door.x1) / 2, (door.z0 + door.z1) / 2, 0.05));
+
 /** A box around a turned one. @param {Stand} stand @param {number} halfX @param {number} halfZ @param {number} high @returns {Box} */
 function boxAround({ x, z, turn }, halfX, halfZ, high) {
   const [c, s] = [Math.abs(Math.cos(turn)), Math.abs(Math.sin(turn))];
@@ -128,7 +131,7 @@ function boxAround({ x, z, turn }, halfX, halfZ, high) {
 }
 
 /** Something on a street. until: metres from which it is no longer drawn. @typedef {{ stand: Stand, whole: Box, until: number, has: (detail: number) => boolean, get: (detail: number) => Numbers, solids: () => Block[], boxes: () => number[][] }} Thing */
-/** What a house has once its rooms are worked out. @typedef {{ shell: Numbers, yard: Numbers, rooms: Numbers[], solids: Block[], blocks: Block[], doors: Block[], lamps: import('./buildings.js').Lamp[], boxes: number[][] }} Inside */
+/** What a house has once its rooms are worked out. @typedef {{ shell: Numbers, yard: Numbers, rooms: Numbers[], solids: Block[], blocks: Block[], doors: Block[], lamps: import('./buildings.js').Lamp[], holes: { box: Box, isPane: boolean, door: Block | undefined }[][], boxes: number[][] }} Inside */
 
 /** @param {City} city @param {import('./buildingDecompresser.js').Catalog} catalog */
 function createCity(city, { kinds, specials }) {
@@ -146,7 +149,7 @@ function createCity(city, { kinds, specials }) {
     const sort = (/** @type {Block[]} */ blocks, /** @type {(part: number) => boolean} */ fits) => toNumbers(blocks.filter(({ part }) => fits(part)), lot);
     return {
       lot, ...house,
-      whole: boxAround(lot, lot.width / 2 + 0.3, lot.depth / 2 + 0.3, house.top + HIGHEST),
+      whole: boxAround(lot, lot.width / 2 + 0.3, lot.depth / 2 + 0.3 + lot.reach, house.top + HIGHEST),
       /** From further away. @param {number} level 1 or 2 */
       getFlat: (level) => (flat[level] ??= toNumbers(house.build(level), lot)),
       hasFlat: (/** @type {number} */ level) => flat[level] !== undefined,
@@ -162,10 +165,13 @@ function createCity(city, { kinds, specials }) {
         const size = (/** @type {Block} */ { x0, x1, y0, y1, z0, z1 }) => Math.max((x1 - x0) * (z1 - z0), (y1 - y0) * Math.max(x1 - x0, z1 - z0));
         const extras = blocks.filter((block) => block.y1 > 0.5 && ((block.part === PART.outside && block.y1 - block.y0 + size(block) > 0.3) || (block.part === PART.shell && block.y0 >= HOUSE.ground + HOUSE.storey && block.solid && Math.min(block.x1 - block.x0, block.z1 - block.z0) < 0.21)))
           .sort((a, b) => size(b) - size(a)).slice(0, 16);
+        const doors = blocks.filter(({ pattern }) => pattern === PATTERN.door);
+        // The holes of each room that lead outside.
+        const holes = house.plan.rooms.map(({ number }) => house.portals.filter(({ a, b }) => a === number && b === OUTSIDE).map((portal) => ({ box: portal, isPane: portal.isPane ?? false, door: portal.isDoor ? findDoorIn(portal, doors) : undefined })));
         return (inside = {
-          blocks: blocks.filter(({ pattern }) => pattern !== PATTERN.door && pattern !== PATTERN.glow), lamps,
+          holes, blocks: blocks.filter(({ pattern }) => pattern !== PATTERN.door && pattern !== PATTERN.glow), lamps,
           shell: sort(blocks, (part) => part === PART.shell), yard: sort(blocks, (part) => part === PART.outside), rooms: house.plan.rooms.map(({ number }) => sort(blocks, (part) => part === number)),
-          solids: blocks.filter(({ solid }) => solid), doors: blocks.filter(({ pattern }) => pattern === PATTERN.door),
+          solids: blocks.filter(({ solid }) => solid), doors,
           boxes: extras.map(({ x0, x1, y0, y1, z0, z1 }) => [x0, x1, y0, y1, z0, z1]),
         });
       },
@@ -235,8 +241,8 @@ function createCity(city, { kinds, specials }) {
       const look = (house, start, view) => {
         const { doors } = house.getInside();
         const own = { ...placeFrom(house.lot, eye.x, eye.z), y: eye.y };
-        const found = lookAround(house.portals, start, own, turnView(view, house.lot), ({ x0, x1, y0, z0, z1 }) => {
-          const door = doors.find((other) => Math.abs(other.y0 - y0) < 0.2 && isIn({ x0, x1, z0, z1 }, (other.x0 + other.x1) / 2, (other.z0 + other.z1) / 2, 0.05));
+        const found = lookAround(house.portals, start, own, turnView(view, house.lot), (portal) => {
+          const door = findDoorIn(portal, doors);
           return door !== undefined && isShut(door);
         });
         return { rooms: found.rooms, outside: found.outside.map((own) => turnView(own, house.lot, true)) };
@@ -380,15 +386,16 @@ export function createCities(scene, origin, files) {
     const sortNear = (list, reach) => list.map((item) => ({ item, away: Math.hypot(Math.max(item.whole.x0 - spot.x, 0, spot.x - item.whole.x1), Math.max(item.whole.z0 - spot.z, 0, spot.z - item.whole.z1)) })).filter(({ away }) => away < reach).sort((a, b) => a.away - b.away);
     const near = sortNear(found.houses, 70);
     const groups = [
-      ...near.slice(0, SHADOWS.buildings).map(({ item, away }) => ({ away, frame: toLocal(found, item.lot), boxes: [...item.getBodies(), ...(item.hasInside() && away < 16 ? item.getInside().boxes : [])] })),
-      ...sortNear(found.things, 26).slice(0, 10).map(({ item, away }) => ({ away: away + 6, frame: toLocal(found, item.stand), boxes: item.boxes() })),
+      ...near.slice(0, SHADOWS.buildings).map(({ item, away }) => ({ away, frame: toLocal(found, item.lot), bodies: item.bodies.length, boxes: [...item.getBodies(), ...(item.hasInside() && away < 16 ? item.getInside().boxes : [])] })),
+      ...sortNear(found.things, 26).slice(0, 10).map(({ item, away }) => ({ away: away + 6, frame: toLocal(found, item.stand), bodies: 0, boxes: item.boxes() })),
     ].filter(({ boxes }) => boxes.length).sort((a, b) => a.away - b.away);
     setShadowBuildings(found.mesh.position.y, groups);
     setLamps(near.filter(({ item, away }) => away < CITY.insideUntil && item.hasInside()).slice(0, 5).flatMap(({ item }) => {
       const [frame, own] = [toLocal(found, item.lot), placeFrom(item.lot, spot.x, spot.z)];
-      return item.getInside().lamps.map((lamp) => ({ frame, lamp, away: Math.hypot(lamp.x - own.x, lamp.y + found.city.y - eye.y, lamp.z - own.z) }));
+      const { lamps, holes } = item.getInside();
+      return lamps.map((lamp, room) => ({ frame, lamp, holes: holes[room].filter(({ door }) => !door || isOpen(door)), away: Math.hypot(lamp.x - own.x, lamp.y + found.city.y - eye.y, lamp.z - own.z) }));
     }).sort((a, b) => a.away - b.away));
-    const height = found.mesh.position.y + CITY.kerb + CITY.lights.high - 0.2;
+    const height = found.mesh.position.y + CITY.kerb + CITY.lights.high - 0.32; // right below the shade, which would be in its own way
     setStreetLamps(found.layout.lights.map((light) => ({ light, away: Math.hypot(light.x - spot.x, light.z - spot.z) })).sort((a, b) => a.away - b.away).slice(0, CITY.lights.most).map(({ light }) => ({ ...toLocal(found, light), y: height })));
   }
 
