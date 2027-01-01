@@ -435,7 +435,7 @@ export const PHYSICS = {
 
 // Sounds. Loudness of each from 0 to 1; sounds.js makes them.
 export const SOUNDS = {
-  volume: 0.9, wind: 0.2, leaves: 0.2, river: 0.55, sand: 0.22, steps: 0.24,
+  volume: 0.9, wind: 0.085, leaves: 0.2, river: 0.55, sand: 0.22, steps: 0.24,
   loop: 9, // seconds until a sound starts over, about. Each has its own length, so they never repeat together
   versions: 3, // of every footstep. Each one played also gets its own pitch, brightness and loudness, which costs nothing
   pitch: 0.13, // how much higher or lower a footstep can sound, as a share
