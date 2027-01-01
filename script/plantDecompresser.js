@@ -12,10 +12,10 @@ export const PER_HECTARE = 1e-4; // plants are counted per 100 x 100 m
  * plants: the 16-bit number of a plant (see PLANTS in config.js), and how many of it there are per hectare. @typedef {{ order: number, clumps: number, plants: [number, number][] }} Planting */
 /** isArea: the plants fill it; otherwise they follow the line, over `width` metres. rings: lists of handles, as for biomes.
  * @typedef {{ planting: number, isArea: boolean, width: number, rings: { x: number, z: number }[][] }} PlantLine */
-/** @typedef {{ planting: number, isArea: boolean, width: number, rings: { xs: number[], zs: number[] }[] }} PlantEntry as stored: in steps of BIOME_GRID / 2 */
+/** @typedef {{ planting: number, isArea: boolean, width: number, rings: { xs: number[], zs: number[] }[] }} PlantEntry as stored: in steps of PLANT_GRID */
 /** @typedef {{ plantings: Planting[], places: { x: number, z: number, size: number }[] }} PlantHeader */
 
-export const PLANT_GRID = BIOME_GRID / 2; // metres
+export const PLANT_GRID = BIOME_GRID; // metres
 const SHARE = 20; // steps in which order and clumps are stored
 
 /** @typedef {import('./bitPacker.js').NumberCoder} NumberCoder */

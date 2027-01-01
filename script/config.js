@@ -268,8 +268,8 @@ export const FLOOD = { height: 0.3, seconds: 260 };
 export const PLACES = [
   { name: 'Saqqara, from the fields', x: -2300, z: -2000, y: 62, yaw: 1.1, pitch: -0.06 },
   { name: 'Saqqara plateau', x: -2650, z: -2600, y: 128, yaw: 1.06, pitch: -0.2 },
-  { name: 'Memphis', x: 250, z: 200, y: 118, yaw: 1.1, pitch: -0.3 },
-  { name: 'Streets of Memphis', x: 28, z: 74, y: 23, yaw: 0.14, pitch: 0 },
+  { name: 'Memphis', x: 190, z: 170, y: 90, yaw: 0.85, pitch: -0.3 },
+  { name: 'Streets of Memphis', x: 35, z: -6, y: 24, yaw: -1.15, pitch: 0 },
   { name: 'Nile', x: 4250, z: 750, y: 75, yaw: -0.5, pitch: -0.25 },
   { name: 'River bank, from the water', x: 4560, z: 400, y: 20, yaw: 0.6, pitch: -0.03 },
   { name: 'Island in the Nile', x: 2850, z: -6650, y: 150, yaw: 0, pitch: -0.3 },
