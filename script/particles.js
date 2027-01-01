@@ -1,7 +1,7 @@
 // Particles: small bits that fly up around the player: drops of water when wading, and dust when running over sand.
 // Each one is the shared cube. A bit only knows where it started and how fast; the graphics card works out where it is now.
 import * as THREE from 'three';
-import { PARTICLES, PLUNGE } from './config.js';
+import { PARTICLES } from './config.js';
 import { DITHER_CODE, makeSolid, toGlsl } from './renderer.js';
 import { CUBE, CUBE_CODE } from './shapes.js';
 import { lerp, toLinear } from './shorthands.js';
@@ -79,12 +79,6 @@ vShow = 1.0 - life * life;`,
 
   let walked = 0; // metres since the last bits
   return {
-    /** Water that flies up where somebody falls into it. @param {{ x: number, y: number, z: number }} spot its surface @param {number} speed metres per second */
-    plunge(spot, speed) {
-      const count = Math.min(PLUNGE.most, Math.ceil(speed * PLUNGE.each));
-      const { splash } = PARTICLES;
-      burst({ ...splash, spread: 0.5, size: [0.025, 0.085], up: [1.5, 2.2 + speed * 0.55], out: 1.9, seconds: [0.6, 1.3] }, spot, { x: 0, z: 0 }, count);
-    },
     burst,
     /** @param {ReturnType<typeof import('./player.js').createPlayer>} player @param {'water' | 'mud' | 'grass' | 'sand' | 'street' | null} ground what is underfoot
      * @param {number} seconds since the last frame */

@@ -105,9 +105,8 @@ function measureReach({ rings, isArea, width }, west, north) {
 
 /** Grows the plants of one chunk. @param {import('./proceduralGenerator.js').TileShape[]} tiles @param {import('./plantDecompresser.js').FoundPlanting[]} plantings those that touch the chunk
  * @param {ReturnType<typeof import('./cityLayout.js').listCityPlants>} cityPlants plants in planters; they stand exactly where the city says
- * @param {(x: number, z: number) => boolean} [isKept] does a city keep this spot of the world free of wild plants?
  * @param {number} chunkX @param {number} chunkZ @returns {{ list: Float32Array, starts: Uint16Array }} starts: where the plants of each cell begin */
-export function growPlants(tiles, plantings, cityPlants, chunkX, chunkZ, isKept = () => false) {
+export function growPlants(tiles, plantings, cityPlants, chunkX, chunkZ) {
   const [west, north] = [(chunkX - 0.5) * CHUNK.size, (chunkZ - 0.5) * CHUNK.size];
   /** @type {number[][][]} */
   const cells = Array.from({ length: CELLS ** 2 }, () => []);
@@ -181,7 +180,7 @@ export function growPlants(tiles, plantings, cityPlants, chunkX, chunkZ, isKept 
           if (worldX < region[0] || worldZ < region[1] || worldX >= region[2] || worldZ >= region[3]) continue; // another region's
           const [x, z] = [worldX - west, worldZ - north];
           const clump = mix.clumps ? lerp(1, smooth(clamp(valueNoise(worldX / CLUMP_SIZE + id, worldZ / CLUMP_SIZE - id) * 1.5 + 0.5, 0, 1)), mix.clumps) : 1;
-          if (random() < reach.shareAt(from, x, z) * clump && !isKept(worldX, worldZ)) plantAt(x, z, kind, random);
+          if (random() < reach.shareAt(from, x, z) * clump) plantAt(x, z, kind, random);
         }
       }
     }

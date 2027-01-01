@@ -357,7 +357,7 @@ function createShapeParts(solidLooks, waterLooks, fader) {
 /**
  * @param {THREE.Scene} scene
  * @param {ReturnType<typeof import('./worldOrigin.js').createWorldOrigin>} origin
- * @param {{ terrain: Uint8Array, plants: Uint8Array, cities: Uint8Array, artifacts: Uint8Array }} files
+ * @param {{ terrain: Uint8Array, plants: Uint8Array, cities: Uint8Array }} files
  * @param {(message: string) => void} onError called when land cannot be built
  */
 export function createChunkManager(scene, origin, files, onError) {
@@ -382,16 +382,9 @@ export function createChunkManager(scene, origin, files, onError) {
   let version = 0; // goes up whenever other land appears
   let player = { x: 0, y: 0, z: 0 }; // local position, as of the last frame
   const worker = new Worker(new URL('./chunkWorker.js', import.meta.url), { type: 'module' });
-  worker.postMessage({ type: 'load', file: files.terrain, plantFile: files.plants, cityFile: files.cities, artifactFile: files.artifacts });
-  /** Who waits for a sculpture. @type {((sculpture: import('./sculptor.js').Sculpture) => void) | null} */
-  let waiting = null;
+  worker.postMessage({ type: 'load', file: files.terrain, plantFile: files.plants, cityFile: files.cities });
   worker.onerror = (event) => onError(`The chunk worker stopped: ${event.message}`);
   worker.onmessage = ({ data }) => {
-    if (data.type === 'sculpture') {
-      const done = waiting;
-      waiting = null;
-      return done?.(data.sculpture);
-    }
     const chunk = job;
     job = null;
     if (chunk && data.error) {
@@ -515,12 +508,6 @@ export function createChunkManager(scene, origin, files, onError) {
     getBuildTime: () => buildTime,
 
     getVersion: () => version,
-
-    /** Lets the worker make the triangles of a sculpture, one at a time; see artifacts.js. @param {number} number @param {number} level @param {(sculpture: import('./sculptor.js').Sculpture) => void} done */
-    sculpt(number, level, done) {
-      waiting = done;
-      worker.postMessage({ type: 'sculpt', number, level });
-    },
 
     /** Goes through the ground triangles around a spot. @param {{ x: number, z: number }} spot local position @param {number} reach @param {(facet: Facet) => void} visit */
     visitFacets: (spot, reach, visit) => groundTiles.visitFacets(origin.toWorld(spot), reach, visit),

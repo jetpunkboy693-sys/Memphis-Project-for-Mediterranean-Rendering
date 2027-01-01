@@ -80,12 +80,6 @@ export function codeList(coder, list, codeItem) {
   return Array.from({ length: count }, (_, i) => codeItem(list?.[i], i));
 }
 
-/** A short text. field: what kind of number its letters are. @param {import('./bitPacker.js').NumberCoder} coder @param {string | undefined} text @param {number} field */
-export function codeText(coder, text, field) {
-  let last = 0;
-  return String.fromCharCode(...codeList(coder, text === undefined ? undefined : Array.from(text, (letter) => letter.charCodeAt(0)), (letter) => (last = coder.codeNumber(letter ?? 0, field, last))));
-}
-
 const toSteps = (/** @type {number} */ value, /** @type {number} */ step) => Math.round(value / step);
 const limit = (/** @type {number} */ value, /** @type {number} */ most) => Math.max(-most, Math.min(most, value));
 

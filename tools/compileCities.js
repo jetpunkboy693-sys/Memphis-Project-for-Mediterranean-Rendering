@@ -8,7 +8,6 @@ import { layOutCity } from '../script/cityLayout.js';
 import { PLANTS } from '../script/config.js';
 import { loadTerrain } from '../script/proceduralGenerator.js';
 import { readBuildingSources } from './compileBuildings.js';
-import { LANDMARKS } from './compileLandmarks.js';
 import { readDrawing } from './drawing.js';
 
 /** @typedef {import('../script/cityDecompresser.js').City} City */
@@ -22,54 +21,27 @@ const findPlants = (/** @type {string[]} */ names = []) => names.map((name) => {
   return plant.id;
 });
 
-/** @param {string} letter @param {Record<string, string>} specials letters, and the names of their buildings @param {string[]} names of all special buildings @param {string[]} towers and of all towers */
-function readBlock(letter, specials, names, towers) {
+/** @param {string} letter @param {Record<string, string>} specials letters, and the names of their buildings @param {string[]} names of all special buildings */
+function readBlock(letter, specials, names) {
   if (letter === '.') return BLOCK.empty;
   if (letter === '*') return BLOCK.procedural;
   if (letter === 'g') return BLOCK.garden;
-  const tower = towers.indexOf(specials?.[letter]);
-  if (tower >= 0) return BLOCK.tower + tower;
   const number = names.indexOf(specials?.[letter]);
-  if (number < 0) throw new Error(`cities.json: "${letter}" is no kind of block. List it under "specials", with the name of a special building or a tower`);
+  if (number < 0) throw new Error(`cities.json: "${letter}" is no kind of block. List it under "specials", with the name of a special building`);
   return BLOCK.special + number;
 }
 
-/** @param {string} name @param {string[]} names of all kinds */
-function readHouse(name, names) {
-  const number = names.indexOf(name);
-  if (number < 0) throw new Error(`cities.json: there is no kind of house called ${name}`);
-  return number + 1;
-}
-
-/** A landmark that stands somewhere, with everything about it that shapes the land. @param {{ landmark: string, x?: number, z?: number, turn?: number }} site @returns {import('../script/cityDecompresser.js').Site} */
-function readSite({ landmark, x = 0, z = 0, turn = 0 }) {
-  const number = LANDMARKS.findIndex(({ name }) => name === landmark);
-  if (number < 0) throw new Error(`cities.json: there is no landmark called ${landmark}`);
-  const { area, ground, ponds = [], groves = [], clear = [], trees = [] } = LANDMARKS[number];
-  return {
-    number, x, z, turn: (turn / 180) * Math.PI, area, isPaved: ground === 'paved', clear: clear.map((rect) => rect.map(Math.round)),
-    trees: trees.flatMap(({ at: [treeX, treeZ, up = 0.15], plant, size, rows = [], mirror = false }) => {
-      // Every row but the first becomes a list of its own.
-      const [[count, stepX = 0, , stepZ = 0] = [1], [more, moreX = 0, , moreZ = 0] = [1]] = rows;
-      return Array.from({ length: more }, (_, i) => ({ x: treeX + i * moreX, z: treeZ + i * moreZ, up, id: findPlants([plant])[0], size, count, stepX, stepZ, isPair: mirror }));
-    }),
-    ponds: ponds.map(([pondX, pondZ, halfX, halfZ, deep]) => ({ x: pondX, z: pondZ, halfX, halfZ, deep })),
-    groves: groves.map(({ at: [groveX, groveZ, halfX, halfZ], every, size, where, plants }) => ({ x: groveX, z: groveZ, halfX, halfZ, every, size, where: ['land', 'shore', 'water'].indexOf(where), plants: findPlants(plants) })),
-  };
-}
-
-/** @param {{ cities: any[] }} source @param {string} streets the drawing @param {{ specialNames: string[], towerNames: string[], kindNames: string[] }} names @param {(x: number, z: number) => Promise<number>} measureLand height of the land at a place @returns {Promise<City[]>} */
-export const readCities = ({ cities }, streets, { specialNames, towerNames, kindNames }, measureLand) => {
+/** @param {{ cities: any[] }} source @param {string} streets the drawing @param {string[]} specialNames @param {(x: number, z: number) => Promise<number>} measureLand height of the land at a place @returns {Promise<City[]>} */
+export const readCities = ({ cities }, streets, specialNames, measureLand) => {
   const drawn = readDrawing(streets, HANDLES);
-  return Promise.all(cities.map(async ({ name, x, z, height, turn = 0, seed = 0, road = 7, sidewalk = 3.5, trees, shrubs, grids = [], specials, sites = [], house = '', dock = 0 }) => ({
+  return Promise.all(cities.map(async ({ name, x, z, height, turn = 0, seed = 0, road, sidewalk, trees, shrubs, grids = [], specials }) => ({
     x: Math.round(x), z: Math.round(z), y: height ?? await measureLand(x, z), turn: (turn / 180) * Math.PI, seed, road, sidewalk, trees: findPlants(trees), shrubs: findPlants(shrubs),
     grids: grids.map((/** @type {{ x: number, z: number, plan: string[] }} */ { x: gridX, z: gridZ, plan }) => {
       const columns = plan[0].length;
       if (plan.some((row) => row.length !== columns)) throw new Error(`${name}: every row of a plan must be equally long`);
-      return { x: gridX, z: gridZ, columns, rows: plan.length, plan: plan.flatMap((row) => [...row].map((letter) => readBlock(letter, specials, specialNames, towerNames))) };
+      return { x: gridX, z: gridZ, columns, rows: plan.length, plan: plan.flatMap((row) => [...row].map((letter) => readBlock(letter, specials, specialNames))) };
     }),
     bends: drawn.filter(({ layer }) => layer === name).flatMap(({ rings }) => rings.map(({ points }) => ({ handles: points.map((spot) => ({ x: Math.round(spot.x), z: Math.round(spot.z) })) }))),
-    sites: sites.map(readSite), house: house === 'none' ? -1 : house ? readHouse(house, kindNames) : 0, dock,
   })));
 };
 
@@ -88,11 +60,11 @@ export function packCities(cities) {
 
 /** Everything in assets/cities/source/. */
 export async function readCitySources() {
-  const [source, streets, names, terrainFile] = await Promise.all([
+  const [source, streets, { specialNames }, terrainFile] = await Promise.all([
     readFile(new URL('source/cities.json', cityDir), 'utf8'), readFile(new URL('source/streets.svg', cityDir), 'utf8'), readBuildingSources(), readFile(new URL('../assets/terrain/terrain.bin', import.meta.url)),
   ]);
   const terrain = await loadTerrain(new Uint8Array(terrainFile));
-  return readCities(JSON.parse(source), streets, names, async (x, z) => {
+  return readCities(JSON.parse(source), streets, specialNames, async (x, z) => {
     // The average around the middle, so that the city neither stands on a hill nor lies in a pit.
     await terrain.prepare(x, z, 200);
     const { heights } = terrain.sampler.sampleGrid({ side: 9, spacing: 40, startX: x - 160, startZ: z - 160 });

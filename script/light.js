@@ -141,7 +141,7 @@ const plantSpots = new THREE.DataTexture(new Float32Array(SHADOWS.plants * 8), S
 const vec4s = (/** @type {number} */ count) => ({ value: Array.from({ length: count }, () => new THREE.Vector4()) });
 /** Lamps in the rooms nearby, and streetlights. frames: x and z of the middle of their house, and the cosine and sine of its turn. spots: in the house's own metres; w is the floor of the room. */
 export const lampUniforms = {
-  lampPower: lightUniforms.lampPower, roomPower: lightUniforms.roomPower, townHeight: { value: 0 }, lampCount: { value: 0 }, lampSpots: vec4s(INTERIOR.light.most), lampRooms: vec4s(INTERIOR.light.most), lampFrames: vec4s(INTERIOR.light.most), lampTops: { value: Array.from({ length: INTERIOR.light.most }, () => new THREE.Vector2()) },
+  lampPower: lightUniforms.lampPower, roomPower: lightUniforms.roomPower, townHeight: { value: 0 }, lampCount: { value: 0 }, lampSpots: vec4s(INTERIOR.light.most), lampRooms: vec4s(INTERIOR.light.most), lampFrames: vec4s(INTERIOR.light.most),
   streetCount: { value: 0 }, streetLamps: vec4s(CITY.lights.most),
 };
 /** @param {number} wide @param {number} high */
@@ -286,19 +286,18 @@ export function setLamps(lamps) {
   if (!count) return;
   const things = /** @type {Float32Array} */ (roomThings.image.data);
   const row = (INTERIOR.shadow.most + INTERIOR.shadow.holes) * 8;
-  lamps.slice(0, count).forEach(({ frame, lamp: { x, y, z, floor, top, power, room, casters }, holes }, i) => {
+  lamps.slice(0, count).forEach(({ frame, lamp: { x, y, z, floor, room, casters }, holes }, i) => {
     things.fill(0, i * row, (i + 1) * row);
     for (let n = 0; n < casters.length / 6; n++) things.set([...casters.subarray(n * 6, n * 6 + 3), 1, ...casters.subarray(n * 6 + 3, n * 6 + 6), 0], i * row + n * 8);
     holes.slice(0, INTERIOR.shadow.holes).forEach(({ box, isPane }, n) => things.set([box.x0, box.y0, box.z0, isPane ? 2 : 1, box.x1, box.y1, box.z1, 0], i * row + (INTERIOR.shadow.most + n) * 8));
     lampUniforms.lampSpots.value[i].set(x, y, z, floor);
-    lampUniforms.lampTops.value[i].set(top, power);
     lampUniforms.lampRooms.value[i].set(room.x0, room.z0, room.x1, room.z1);
     lampUniforms.lampFrames.value[i].set(frame.x, frame.z, Math.cos(frame.turn), Math.sin(frame.turn));
   });
   roomThings.needsUpdate = true;
 }
 
-/** Streetlights, and fires in front of big buildings. @param {{ x: number, y: number, z: number, turn: number }[]} spots nearest first, local. Their arms point along their turn; 100 = it has no arms */
+/** Streetlights. @param {{ x: number, y: number, z: number, turn: number }[]} spots nearest first, local. Their arms point along their turn */
 export function setStreetLamps(spots) {
   lampUniforms.streetCount.value = Math.min(spots.length, CITY.lights.most);
   spots.slice(0, CITY.lights.most).forEach(({ x, y, z, turn }, i) => lampUniforms.streetLamps.value[i].set(x, y, z, turn));
@@ -453,7 +452,6 @@ uniform int lampCount;
 uniform vec4 lampSpots[${INTERIOR.light.most}];
 uniform vec4 lampRooms[${INTERIOR.light.most}];
 uniform vec4 lampFrames[${INTERIOR.light.most}];
-uniform vec2 lampTops[${INTERIOR.light.most}]; // how high each room is, and how strong its lamp
 uniform int streetCount;
 uniform vec4 streetLamps[${CITY.lights.most}];
 vec3 turnTo(vec4 frame, vec3 way) { return vec3(frame.z * way.x - frame.w * way.z, way.y, frame.w * way.x + frame.z * way.z); }
@@ -463,14 +461,14 @@ int findLamp(vec3 spot) {
     vec4 room = lampRooms[i];
     vec3 place = toFrame(lampFrames[i], spot);
     // Half a wall further than the room, so that the opening between two rooms is lit, but never the outside of the house.
-    if (all(greaterThan(place.xz, room.xy - 0.15)) && all(lessThan(place.xz, room.zw + 0.15)) && place.y > lampSpots[i].w - 0.05 && place.y < lampTops[i].x) return i; // up to the floor above
+    if (all(greaterThan(place.xz, room.xy - 0.15)) && all(lessThan(place.xz, room.zw + 0.15)) && place.y > lampSpots[i].w - 0.05 && place.y < lampSpots[i].y + 0.84) return i; // up to the floor above
   }
   return -1;
 }
 vec3 lampLight(int lamp, vec3 place, vec3 side) {
   vec3 way = lampSpots[lamp].xyz - place;
   float facing = 0.4 + 0.6 * max(0.0, dot(side, normalize(way)));
-  return ${vec3(toLinear(INTERIOR.lamp))} * roomPower * ${glsl(INTERIOR.light.power)} * lampTops[lamp].y * facing / (1.0 + dot(way, way) * ${glsl(INTERIOR.light.fade)});
+  return ${vec3(toLinear(INTERIOR.lamp))} * roomPower * ${glsl(INTERIOR.light.power)} * facing / (1.0 + dot(way, way) * ${glsl(INTERIOR.light.fade)});
 }
 // Light is drawn in squares that lie on the surface.
 vec3 snapTo(vec3 spot, vec3 side, float size) {
@@ -491,13 +489,12 @@ vec3 streetLight(vec3 spot, vec3 side) {
     vec4 lamp = streetLamps[i];
     vec2 off = spot.xz - lamp.xz;
     if (dot(off, off) > ${glsl(CITY.lights.reach ** 2)}) continue;
-    bool isFire = lamp.w > 50.0; // a fire or a lantern: one light without arms
     // The head on the nearer arm shines here.
-    vec2 arm = vec2(sin(lamp.w), cos(lamp.w)) * (isFire ? 0.0 : dot(off, vec2(sin(lamp.w), cos(lamp.w))) > 0.0 ? ${glsl(CITY.lights.arm)} : ${glsl(-CITY.lights.arm)});
+    vec2 arm = vec2(sin(lamp.w), cos(lamp.w)) * (dot(off, vec2(sin(lamp.w), cos(lamp.w))) > 0.0 ? ${glsl(CITY.lights.arm)} : ${glsl(-CITY.lights.arm)});
     vec3 way = lamp.xyz + vec3(arm.x, 0.0, arm.y) - spot;
     float away = length(way);
     // Less with the square of the distance, as real light, and nothing above the lampshade.
-    float fade = (1.0 - smoothstep(0.55, 1.0, away / ${glsl(CITY.lights.reach)})) / (1.0 + away * away * ${glsl(CITY.lights.fade)}) * (isFire ? 0.8 : smoothstep(-0.12, 0.25, way.y / away));
+    float fade = (1.0 - smoothstep(0.55, 1.0, away / ${glsl(CITY.lights.reach)})) / (1.0 + away * away * ${glsl(CITY.lights.fade)}) * smoothstep(-0.12, 0.25, way.y / away);
     float facing = isLeaf ? 0.55 : max(0.0, dot(side, way / away));
     float light = fade * facing;
     if (light < 0.03) { // too weak to see its shadow: no ray
@@ -594,7 +591,7 @@ float skyInside(int lamp, vec3 place, vec3 side) {
   }
   // Corners get less light than the middle of a wall.
   vec4 room = lampRooms[lamp];
-  vec3 edge = min(place - vec3(room.x, lampSpots[lamp].w, room.y), vec3(room.z, lampTops[lamp].x - 0.18, room.w) - place);
+  vec3 edge = min(place - vec3(room.x, lampSpots[lamp].w, room.y), vec3(room.z, lampSpots[lamp].y + 0.66, room.w) - place);
   vec3 open = mix(smoothstep(0.0, 0.7, max(edge, 0.0)), vec3(1.0), step(0.5, abs(side)));
   return (${glsl(INTERIOR.sky.least)} + ${glsl(INTERIOR.sky.power)} * min(sum, 0.7)) * (0.8 + 0.2 * open.x) * (0.8 + 0.2 * open.y) * (0.8 + 0.2 * open.z);
 }
