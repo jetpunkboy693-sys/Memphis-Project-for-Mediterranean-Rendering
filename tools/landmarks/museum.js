@@ -18,7 +18,7 @@ export const MUSEUM = {
     for (const [x, a, b] of [[-8, kings, entrance], [-23.5, scribes, kings], [8.5, entrance, treasure], [24, treasure, daily]]) wall('z', x, 1, [-8.5, 10.5, 1, 9], a, b, [['arch', 2, 3.2, 0.1, 4.2]], { pattern: 'plain' });
     wall('x', -8, 1, [-8.5, 8.5, 1, 9], ships, entrance, [['arch', -5.4, 2.8, 0.1, 4.2], ['arch', 5.4, 2.8, 0.1, 4.2]], { pattern: 'plain' });
     // --- Walls to the outside ---
-    wall('x', 10.5, 1, [-8.5, 8.5, 1, 13], entrance, -1, [['door', 0, 2, 0.1, 3.2], ['tall', 0, 4, 4.4, 7.2]]);
+    wall('x', 10.5, 1, [-8.5, 8.5, 1, 13], entrance, -1, [['door', 0, 2, 0.1, 3.2], ['tall', -2.1, 0.9, 1, 6.4], ['tall', 2.1, 0.9, 1, 6.4]]);
     for (const [side, near, far] of [[-1, kings, scribes], [1, treasure, daily]]) {
       const ends = (/** @type {number} */ a, /** @type {number} */ b) => [Math.min(side * a, side * b), Math.max(side * a, side * b), 1, 9];
       wall('x', 10.5, 1, ends(8.5, 24), near, -1, [['tall', side * 13, 2, 2.2, 5.6], ['tall', side * 19, 2, 2.2, 5.6]]);

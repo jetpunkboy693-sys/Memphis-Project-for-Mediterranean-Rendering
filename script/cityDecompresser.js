@@ -17,8 +17,8 @@ export const BLOCK = { empty: 0, procedural: 1, garden: 2, special: 8, tower: 64
 /** A pond: an ellipse. @typedef {{ x: number, z: number, halfX: number, halfZ: number, deep: number }} Pond */
 /** A building from landmarks.bin that stands by itself. number: which one. area: the level ground around it, in its own metres: x0, x1, z0, z1. isPaved: people walk on paving there; without it, the land itself shows. clear: rectangles where nothing grows.
  * @typedef {{ number: number, x: number, z: number, turn: number, area: number[], isPaved: boolean, ponds: Pond[], groves: Grove[], clear: number[][] }} Site */
-/** x, z: its middle. y: height of its streets. turn: in radians. road, sidewalk: metres wide. trees, shrubs: 16-bit numbers of plants, see PLANTS in config.js.
- * @typedef {{ x: number, z: number, y: number, turn: number, road: number, sidewalk: number, seed: number, trees: number[], shrubs: number[], grids: Grid[], bends: Bend[], sites: Site[] }} City */
+/** house: 0 = houses of all kinds, or 1 + the number of the only one. dock: where there is water on the right of winding streets: metres from their middle to where jetties end, or 0. x, z: its middle. y: height of its streets. turn: in radians. road, sidewalk: metres wide. trees, shrubs: 16-bit numbers of plants, see PLANTS in config.js.
+ * @typedef {{ x: number, z: number, y: number, turn: number, road: number, sidewalk: number, seed: number, trees: number[], shrubs: number[], grids: Grid[], bends: Bend[], sites: Site[], house: number, dock: number }} City */
 
 /** @param {import('./bitPacker.js').NumberCoder} coder @param {City} [city] @returns {City} */
 export function codeCity(coder, city) {
@@ -66,7 +66,8 @@ export function codeCity(coder, city) {
       clear: codeList(coder, site?.clear, (area) => few(area, 4)),
     };
   });
-  return { x, z, y, turn, road, sidewalk, seed, trees, shrubs, grids, bends, sites };
+  const [house, dock] = [whole(city?.house), whole(city?.dock)];
+  return { x, z, y, turn, road, sidewalk, seed, trees, shrubs, grids, bends, sites, house, dock };
 }
 
 /** x, z, radius: a circle around each city, so that only the ones nearby have to be unpacked. @typedef {{ x: number, z: number, radius: number, size: number }} CityPlace */

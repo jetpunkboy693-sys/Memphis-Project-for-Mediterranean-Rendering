@@ -287,6 +287,30 @@ export const PLACES = [
   { name: 'Muqattam cliffs', x: 5900, z: -8500, y: 328, yaw: -0.8, pitch: -0.12 },
   { name: 'Dunes', x: -10750, z: 2300, y: 173, yaw: 0.6, pitch: -0.16 },
   { name: 'Western desert', x: -10650, z: -2250, y: 238, yaw: 0.9, pitch: -0.18 },
+  // Everything from the second part of Day 7. The places in Memphis follow from its seed: work them out again when its streets change.
+  { name: 'Market on a boulevard', x: -61, z: 9, y: 22.4, yaw: 1.74, pitch: 0.08 },
+  { name: 'Bakery', x: 134, z: -47, y: 22.6, yaw: -2.67, pitch: 0.05 },
+  { name: 'Pear phone store', x: 136, z: -43, y: 22.6, yaw: 0.47, pitch: 0.05 },
+  { name: '11-7', x: 175, z: -3, y: 22.6, yaw: -2.67, pitch: 0.05 },
+  { name: 'Arcade', x: -249, z: 143, y: 22.6, yaw: 0.69, pitch: 0.05 },
+  { name: 'Apartment house', x: 24, z: 20, y: 25.3, yaw: -2.67, pitch: 0.25 },
+  { name: 'Pigeon house', x: -145, z: 81, y: 25.3, yaw: -2.88, pitch: -0.1 },
+  { name: 'Tennis court', x: 42, z: 72, y: 26.3, yaw: -2.29, pitch: -0.3 },
+  { name: 'Seker-hamat court', x: 23, z: -70, y: 24.3, yaw: 2.08, pitch: -0.2 },
+  { name: 'Swimming pool', x: 30, z: -18, y: 23.6, yaw: -1.8, pitch: -0.18 },
+  { name: 'Showground: towers', x: 330, z: 60, y: 60, yaw: -1.16, pitch: -0.03 },
+  { name: 'Showground: street between the towers', x: 470, z: -42, y: 22.4, yaw: -1.57, pitch: 0.1 },
+  { name: 'Parliament of Aegypt', x: 464, z: -78, y: 24, yaw: 0, pitch: 0.14 },
+  { name: 'National Bank of Aegypt', x: 541, z: -84, y: 24, yaw: 0, pitch: 0.14 },
+  { name: 'National Museum of Aegypt', x: 639, z: -84, y: 24, yaw: 0, pitch: 0.12 },
+  { name: 'Palace of the Pharaoh', x: 500, z: 36, y: 26, yaw: 3.14, pitch: 0.05 },
+  { name: 'Nile Botanical Reserve', x: 831, z: -310, y: 20.8, yaw: 0, pitch: 0.05 },
+  { name: 'Bridge in the reserve', x: 840, z: -352, y: 21, yaw: 0, pitch: -0.05 },
+  { name: 'Fishing landing', x: 1190, z: -630, y: 32, yaw: 0.65, pitch: -0.22 },
+  { name: 'Pyramids of Giza', x: -10870, z: -14440, y: 50, yaw: 0.86, pitch: 0 },
+  { name: 'Great Sphinx', x: -10880, z: -14505, y: 48, yaw: 1.74, pitch: 0.1 },
+  { name: 'Red Pyramid', x: -4060, z: 4260, y: 110, yaw: 0.7, pitch: 0.05 },
+  { name: 'Bent Pyramid', x: -3800, z: 6210, y: 90, yaw: 0.77, pitch: 0.08 },
   { name: '4,000 km away (test)', x: 4e6, z: -4e6, y: 330, yaw: 0, pitch: -0.12 },
 ];
 
@@ -309,6 +333,7 @@ export const CITY = {
   sink: 0.15, // the ground under a city lies this much below its streets
   shoulder: 6, // the land stays level for this far around it, and then turns back into itself over `blend` metres
   blend: 55,
+  bank: 12, // the same where houses have jetties, without a shoulder
   depthPull: 0.003, // the same as for shapes: keeps distant ground from poking through
   // Blocks between grid streets: how many cells wide they can be, and how deep each row of houses and the alley between the two rows are.
   grid: { across: [10, 14], row: 4, alley: 1, houses: [3, 3, 4, 4, 5] },
@@ -323,7 +348,7 @@ export const CITY = {
   parking: { long: 5.4, deep: 2.1, most: 3, apart: 0.35, chance: 0.85, color: [108, 103, 102] },
   gap: { depth: 12, every: [1.1, 2.2] }, // the narrow alleys between two houses of a grid: how deep they are, and metres between the bins and boxes in them
   // What stands on the plots along the streets, as shares of them: stores are much rarer than homes. corner: of the plots at a corner that have a corner store or another store.
-  mix: { store: 0.1, corner: 0.34, flats: 0.09, craft: 0.09 },
+  mix: { store: 0.1, corner: 0.34, flats: 0.09, craft: 0.14 },
   grounds: { cells: 8, chance: 0.14 }, // places to play: cells of a row that one takes, and the chance that a row has one
   market: { share: 0.3, first: 51 }, // share of the boulevards that are markets, and the number of the first avenue, until streets have names
   // Boulevards for people behind the houses of a grid. every: metres between two pairs of lantern posts. high: of their lights.

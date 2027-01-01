@@ -4,6 +4,7 @@
 import { addWall, createPile, cutHole, onFace, PART, pick, PATTERN, shade } from './blocks.js';
 import { CITY, HOUSE, INTERIOR, YARD } from './config.js';
 import { OUTSIDE } from './culling.js';
+import { listDecks } from './crafts.js';
 import { addFlowers } from './furniture.js';
 import { EGYPTIAN } from './egyptian.js';
 import { joinCells, levelOf, planHouse } from './housePlan.js';
@@ -24,20 +25,35 @@ import { addYard, furnishTerraces } from './yards.js';
 /** The styles that buildings can have. The order is the number in buildings.bin: only ever add to the end. @type {import('./egyptian.js').Style[]} */
 export const STYLES = [EGYPTIAN];
 
-/** Which kind of building stands on a plot: mostly homes, here and there a store, an apartment house, or the house of a craftsman. @param {import('./buildingDecompresser.js').Catalog} catalog @param {import('./cityLayout.js').Lot} lot */
-export function pickKind({ kinds }, lot) {
-  const random = createRandom(lot.seed ^ 0x1234);
-  const corner = STORES.indexOf('corner') + 1;
-  /** One of some kinds, by their weight. @param {(kind: import('./buildingDecompresser.js').Kind) => boolean} fits */
-  const draw = (fits) => pick(kinds.flatMap((kind) => (fits(kind) ? Array.from({ length: kind.weight }, () => kind) : [])), random);
+/** Which kind of building stands on each plot: mostly homes, here and there a store, an apartment house, or the house of a craftsman.
+ * Every sort is dealt like cards from a shuffled deck, so a city has some of everything, and hardly ever two of the same next to each other.
+ * @param {import('./buildingDecompresser.js').Catalog} catalog @param {import('./cityLayout.js').Lot[]} lots @param {number} only 0, or 1 + the number of the only kind @param {number} seed @returns {import('./buildingDecompresser.js').Kind[]} */
+export function dealKinds({ kinds, specials }, lots, only, seed) {
+  const random = createRandom(seed ^ 0x1234);
+  const cornerStore = STORES.indexOf('corner') + 1;
+  /** @param {(kind: import('./buildingDecompresser.js').Kind) => boolean} fits */
+  const createDeck = (fits) => {
+    const cards = kinds.filter(fits).flatMap((kind) => Array.from({ length: kind.weight }, () => kind));
+    /** @type {typeof kinds} */
+    let deck = [];
+    return () => {
+      if (!deck.length) deck = cards.map((kind) => ({ kind, at: random() })).sort((a, b) => a.at - b.at).map(({ kind }) => kind);
+      return /** @type {import('./buildingDecompresser.js').Kind} */ (deck.pop());
+    };
+  };
+  const [corner, store] = [createDeck((kind) => kind.store === cornerStore), createDeck((kind) => kind.store > 0 && kind.store !== cornerStore)];
+  const [flats, craft, home] = [createDeck((kind) => kind.flats), createDeck((kind) => kind.craft > 0), createDeck((kind) => !kind.store && !kind.flats && !kind.craft)];
   const { mix } = CITY;
-  const chance = random();
-  // A corner store stands at a corner and nowhere else.
-  if (lot.corner && chance < mix.corner) return random() < 0.6 ? draw(({ store }) => store === corner) : draw(({ store }) => store > 0 && store !== corner);
-  if (!lot.corner && chance < mix.store) return draw(({ store }) => store > 0 && store !== corner);
-  if (!lot.corner && chance < mix.store + mix.flats && lot.cells[0] > 3) return draw(({ flats }) => flats);
-  if (chance > 1 - mix.craft && lot.cells[1] > 3) return draw(({ craft }) => craft > 0);
-  return draw(({ store, flats, craft }) => !store && !flats && !craft);
+  return lots.map((lot) => {
+    if (lot.special >= 0) return specials[lot.special].kind;
+    if (only) return kinds[only - 1];
+    const chance = createRandom(lot.seed ^ 0x1234)();
+    // A corner store stands at a corner and nowhere else.
+    if (lot.corner) return chance < mix.corner * 0.6 ? corner() : chance < mix.corner ? store() : home();
+    if (chance < mix.store) return store();
+    if (chance < mix.store + mix.flats && lot.cells[0] > 3) return flats();
+    return chance > 1 - mix.craft && lot.cells[1] > 3 ? craft() : home();
+  });
 }
 
 /** How different two colours look: 0 = the same. @param {number[]} a @param {number[]} b */
@@ -146,6 +162,8 @@ export function buildHouse(lot, kind) {
   }
   for (let floor = 0; floor < stories; floor++) surfaces.push(...climbStairs(plan, floor));
   for (const { wall, from, to, y } of plan.balconies) surfaces.push({ x0: from, x1: to, z0: wall.at, z1: wall.at + HOUSE.balcony.deep, y, slopeZ: 0, hole: null });
+
+  if (kind.craft) surfaces.push(...listDecks(kind.craft, lot));
 
   return { plan, colors, kind, top, bodies, surfaces, portals: findPortals(plan), floors, build };
 }

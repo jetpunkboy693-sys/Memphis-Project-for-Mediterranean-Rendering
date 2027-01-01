@@ -22,8 +22,9 @@ import { buildAlley } from '../script/streetThings.js';
 import { createWorldOrigin } from '../script/worldOrigin.js';
 import { buildingDir, packBuildings, readBuildingSources } from '../tools/compileBuildings.js';
 import { cityDir, packCities, readCitySources } from '../tools/compileCities.js';
+import { buildLandmarkFile, landmarkDir, LANDMARKS, packLandmarks } from '../tools/compileLandmarks.js';
 
-const files = { cities: new Uint8Array(await readFile(new URL('cities.bin', cityDir))), buildings: new Uint8Array(await readFile(new URL('buildings.bin', buildingDir))) };
+const files = { cities: new Uint8Array(await readFile(new URL('cities.bin', cityDir))), buildings: new Uint8Array(await readFile(new URL('buildings.bin', buildingDir))), landmarks: new Uint8Array(await readFile(new URL('landmarks.bin', landmarkDir))) };
 const source = openCities(files.cities);
 const catalog = openBuildings(files.buildings);
 const [memphis] = source.findCities(0, 0, 100);
@@ -82,11 +83,12 @@ function putPerson(lot, x, z, height) {
 // FILES
 // ============================================================================
 
-test('both files are up to date with their sources, and tiny', async () => {
+test('all files are up to date with their sources, and tiny', async () => {
   const built = await readBuildingSources();
   assert.deepEqual(packBuildings(built.catalog), files.buildings, 'run: npm run buildings');
   assert.deepEqual(packCities(await readCitySources()), files.cities, 'run: npm run cities');
-  assert.ok(files.cities.length < layout.lots.length, `${files.cities.length} bytes for ${layout.lots.length} houses`);
+  assert.deepEqual(packLandmarks(buildLandmarkFile()), files.landmarks, 'run: npm run landmarks');
+  assert.ok(files.cities.length < 800 && files.buildings.length < 1500 && files.landmarks.length < 12000, `${files.cities.length}, ${files.buildings.length} and ${files.landmarks.length} bytes`);
   assert.throws(() => openCities(new Uint8Array([1, 2, 3, 4, 5])), /Not a city/);
   assert.throws(() => openBuildings(new Uint8Array([1, 2, 3, 4, 5])), /Not a building/);
   assert.equal(source.findCities(90000, 0, 5000).length, 0);
@@ -97,10 +99,12 @@ test('both files are up to date with their sources, and tiny', async () => {
 // HOUSES
 // ============================================================================
 
+/** Homes of one family. Stores and apartment houses have tests of their own. */
+const homes = catalog.kinds.filter(({ store, flats }) => !store && !flats);
 /** Many houses on plots of all sizes. */
 const samples = Array.from({ length: 480 }, (_, i) => {
   const lot = { x: 0, z: 0, turn: 0, width: CITY.cell * [3, 4, 5][i % 3], depth: CITY.cell * (i % 2 ? 4 : 3), cells: [3, 4], special: -1, reach: 0, seed: i * 7919 + 3 };
-  return { lot, house: buildHouse(lot, catalog.kinds[i % catalog.kinds.length]) };
+  return { lot, house: buildHouse(lot, homes[i % homes.length]) };
 });
 
 test('every house has a kitchen, a bed and a place to eat, each in a room that makes sense', () => {
@@ -143,7 +147,8 @@ test('houses stay on their plots and look the same every time', () => {
 
 test('washing hangs on a terrace of every house, and nothing is built over one', () => {
   for (const { house } of samples) {
-    const washing = house.build(1).filter(({ pattern }) => pattern === PATTERN.laundry);
+    // Weavers also hang cloth up in their yard.
+    const washing = house.build(1).filter(({ pattern, y0 }) => pattern === PATTERN.laundry && (y0 > levelOf(1) || !house.kind.craft));
     assert.ok(washing.length > 0 && washing.every(({ y0 }) => y0 > levelOf(1)));
     for (const { level, y, cells } of house.plan.terraces) for (const { column, row } of cells) {
       const { xs, zs } = house.plan;
@@ -408,7 +413,8 @@ test('plots in a bend reach the sidewalk over their whole width', () => {
 test('the land is level under the city, and everything is planted once', async () => {
   const terrain = await loadTerrain(new Uint8Array(await readFile(new URL('../assets/terrain/terrain.bin', import.meta.url))));
   const { tiles, plants } = await buildChunkShape(terrain, 0, 0, true, null, source);
-  assert.ok(plants && plants.list.length / PLANT_NUMBERS === listCityPlants(memphis).length);
+  const own = source.findCities(0, 0, CHUNK.size).flatMap(listCityPlants).filter(({ x, z }) => x >= -CHUNK.size / 2 && x < CHUNK.size / 2 && z >= -CHUNK.size / 2 && z < CHUNK.size / 2);
+  assert.ok(plants && plants.list.length / PLANT_NUMBERS === own.length);
   assert.ok(plants.list.filter((_, i) => i % PLANT_NUMBERS === 3).every((kind) => PLANTS[kind]));
   const heightAt = (/** @type {number} */ x, /** @type {number} */ z) => {
     const [cornerX, cornerZ] = [x + CHUNK.size / 2, z + CHUNK.size / 2];

@@ -45,6 +45,7 @@ export async function readBuildingSources() {
       specials: specials.map(({ style, special: { seed, cells, ...kind } }) => ({ seed, cells, kind: readKind(kind, style) })),
       towers: towers.map(({ shape, facade, ...tower }) => ({ ...tower, shape: numberOf(TOWER_SHAPES.map((other) => other.name), shape, tower.name), facade: numberOf(FACADES, facade, tower.name) })),
     },
+    kindNames: sources.flatMap(({ kinds }) => kinds.map((/** @type {any} */ { name }) => /** @type {string} */ (name))),
     towerNames: towers.map(({ name }) => /** @type {string} */ (name)),
     specialNames: specials.map(({ name }) => /** @type {string} */ (name)),
   };

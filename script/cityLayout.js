@@ -112,7 +112,7 @@ function shareOutCells(cells, random) {
 // ============================================================================
 
 /** @param {City} city @returns {Layout} */
-function createLayout({ road, sidewalk, seed, trees, shrubs, grids, bends, sites }) {
+function createLayout({ road, sidewalk, seed, trees, shrubs, grids, bends, sites, dock }) {
   const [half, cell] = [road / 2, CITY.cell];
   const between = half + sidewalk;
   const random = createRandom(seed * 7919 + 5);
@@ -221,7 +221,7 @@ function createLayout({ road, sidewalk, seed, trees, shrubs, grids, bends, sites
       const fits = (/** @type {number} */ push) => {
         const { x, z, wayX, wayZ } = spotOnEdge(edge, along + width / 2, side * (between + push + depth / 2));
         // Its front looks at the street.
-        const lot = { x, z, turn: Math.atan2(wayZ * side, -wayX * side), width, depth, cells: [wide, deep], special: -1, reach: 0, seed: seedOf(lots.length) };
+        const lot = { x, z, turn: Math.atan2(wayZ * side, -wayX * side), width, depth, cells: [wide, deep], special: -1, reach: 0, seed: seedOf(lots.length), dock: dock && side > 0 ? dock - between - push - depth : 0 };
         for (let i = 0; i <= 6; i++) for (const [atX, atZ] of [[i / 6 - 0.5, 0.5], [i / 6 - 0.5, -0.5], [-0.5, i / 6 - 0.5], [0.5, i / 6 - 0.5]]) {
           const spot = placeAt(lot, atX * width, atZ * depth);
           if (findRoad(spot.x, spot.z).away < between - 0.15) return null;
@@ -521,12 +521,31 @@ export function levelGround(cities, heights, { side, spacing, startX, startZ, sh
       const { x, z } = toCity(city, startX + column * spacing + (shifts ? shifts[spot * 2] : 0), startZ + row * spacing + (shifts ? shifts[spot * 2 + 1] : 0));
       const within = layout.depthAt(x, z);
       const pond = layout.places.length ? pondAt(layout, x, z) : 0;
-      const away = smooth(clamp((-within - CITY.shoulder) / CITY.blend, 0, 1));
+      // Where houses build jetties, the land ends in a steep bank right behind them.
+      const away = smooth(clamp(city.dock ? -within / CITY.bank : (-within - CITY.shoulder) / CITY.blend, 0, 1));
       if (away === 1) continue;
       heights[spot] = lerp(city.y - CITY.sink - pond, heights[spot], away);
       if (inside) inside[spot] = Math.max(inside[spot], layout.places.length ? layout.depthAt(x, z, true) : within);
     }
   }
+}
+
+/** Where no wild plants may grow: on the ground of pyramids and parks, and around jetties. @param {City[]} cities @returns {(x: number, z: number) => boolean} for a spot of the world */
+export function keepClear(cities) {
+  const layouts = cities.map((city) => ({ city, ...layOutCity(city) })).filter(({ city, places }) => city.dock || places.some(({ isPaved }) => !isPaved));
+  return (x, z) => layouts.some(({ city, places, lots, radius }) => {
+    if (Math.hypot(x - city.x, z - city.z) > radius + city.dock) return false;
+    const spot = toCity(city, x, z);
+    return places.some((place) => {
+      const own = placeFrom(place, spot.x, spot.z);
+      const [x0, x1, z0, z1] = place.area;
+      return own.x > x0 && own.x < x1 && own.z > z0 && own.z < z1;
+    }) || lots.some((lot) => {
+      if (!lot.dock) return false;
+      const own = placeFrom(lot, spot.x, spot.z);
+      return Math.abs(own.x) < 4 && own.z < 0 && own.z > -lot.depth / 2 - lot.dock - 2;
+    });
+  });
 }
 
 /** Where all trees and bushes of a city stand, in the world: in planters, in gardens, on roundabouts and between the houses. @param {City} city @returns {{ x: number, y: number, z: number, id: number, size: number, random: number }[]} */

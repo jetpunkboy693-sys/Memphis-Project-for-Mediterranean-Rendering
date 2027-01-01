@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { BLOSSOM_BLOCK, CUBE_BLOCK, isClear, PART, PATTERN, TAPER_BLOCK } from './blocks.js';
 import { openBuildings } from './buildingDecompresser.js';
-import { buildHouse, findCasters, pickKind } from './buildings.js';
+import { buildHouse, dealKinds, findCasters } from './buildings.js';
 import { openCities } from './cityDecompresser.js';
 import { buildGround, listSurfaces, waterOf } from './grounds.js';
 import { layOutCity, placeAt, placeFrom, pondAt, POND_LEVEL, toCity } from './cityLayout.js';
@@ -148,8 +148,8 @@ function createCity(city, catalog, landmarkFile) {
 
   // --- Houses. Plans are quick; walls and rooms are only worked out when somebody gets near ---
   /** What every building can do, a house as well as a landmark. reach: metres from which its rooms and then its windows are drawn.
-   * @template {{ plan: { rooms: (import('./housePlan.js').Room | ReturnType<typeof buildLandmark>['plan']['rooms'][0])[] }, top: number, bodies: Box[], portals: import('./culling.js').Portal[], build: (level: number) => Block[] }} T
-   * @param {Lot | import('./cityLayout.js').Place} lot @param {T} house @param {Box} whole @param {number[]} reach */
+   * @template {{ plan: { rooms: (import('./housePlan.js').Room | ReturnType<typeof buildLandmark>['plan']['rooms'][0])[] }, top: number, bodies: Box[], portals: import('./culling.js').Portal[], build: (level: number) => Block[] }} T @template {Lot | import('./cityLayout.js').Place} L
+   * @param {L} lot @param {T} house @param {Box} whole @param {number[]} reach */
   const raise = (lot, house, whole, reach) => {
     /** @type {(Numbers | undefined)[]} */
     const flat = [];
@@ -188,10 +188,10 @@ function createCity(city, catalog, landmarkFile) {
       getBodies: () => house.bodies.map(({ x0, x1, z0, z1, y1 }) => [x0 + 0.04, x1 - 0.04, 0, y1 - 0.08, z0 + 0.04, z1 - 0.04]),
     };
   };
-  const houses = layout.lots.map((lot) => {
-    const isSpecial = lot.special >= 0;
-    const house = buildHouse(isSpecial ? { ...lot, seed: specials[lot.special].seed } : lot, isSpecial ? specials[lot.special].kind : pickKind(catalog, lot));
-    return raise(lot, house, boxAround(lot, lot.width / 2 + 0.3, lot.depth / 2 + 0.3 + lot.reach, house.top + HIGHEST), [CITY.roomsUntil, CITY.detailUntil]);
+  const kinds = dealKinds(catalog, layout.lots, city.house, city.seed);
+  const houses = layout.lots.map((lot, i) => {
+    const house = buildHouse(lot.special >= 0 ? { ...lot, seed: specials[lot.special].seed } : lot, kinds[i]);
+    return raise(lot, house, boxAround(lot, lot.width / 2 + 0.3, lot.depth / 2 + 0.3 + Math.max(lot.reach, lot.dock ?? 0), house.top + HIGHEST), [CITY.roomsUntil, CITY.detailUntil]);
   });
   const landmarks = layout.places.map((place) => {
     const building = buildLandmark(place, place.tower < 0 ? landmarkFile : designTower(catalog.towers[place.tower], place.width, place.depth));

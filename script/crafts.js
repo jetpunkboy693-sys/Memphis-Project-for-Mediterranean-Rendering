@@ -33,15 +33,24 @@ export function addReedBoat(pile, x, y, z, long, runsAlongZ = true) {
   }
 }
 
+const DECK = 0.16; // metres that planks lie above the yard
+/** Where people can stand in a yard besides the ground: the landing and the jetty of fishers. @param {number} craft as in buildings.bin @param {import('./cityLayout.js').Lot} lot @returns {import('./buildings.js').Surface[]} */
+export function listDecks(craft, { width, depth, dock = 0 }) {
+  if (Object.keys(CRAFTS)[craft - 1] !== 'fisher') return [];
+  const [back, y] = [-depth / 2 + 0.1, HOUSE.kerb + 0.015 + DECK];
+  const landing = { x0: -width / 2 + 0.5, x1: width / 2 - 0.5, z0: back, z1: back + 2, y, slopeZ: 0, hole: null };
+  return dock ? [landing, { ...landing, x0: -1.2, x1: 1.2, z0: back - dock, z1: back }] : [landing];
+}
+
 /** What each craft puts into the yard. The order is the number in buildings.bin: only ever add to the end. @type {Record<string, (craft: Craft) => void>} */
 export const CRAFTS = {
   fisher({ pile, yard: { x0, x1, z0, z1 }, base, dock, detail, random }) {
     const wood = [150, 112, 74];
     const middle = (x0 + x1) / 2;
     // A landing of planks along the far edge, and a jetty from it over the water.
-    pile.add([x0 + 0.2, x1 - 0.2, 0, base + 0.16, z0, z0 + 2], wood, PATTERN.wood);
+    pile.add([x0 + 0.2, x1 - 0.2, 0, base + DECK, z0, z0 + 2], wood, PATTERN.wood);
     for (let z = z0 - 1; dock && z > z0 - dock; z -= 3) for (const side of [-1, 1]) pile.round(middle + side * 1.1, base - 5, z, 0.13, 5.9, 'pole', shade(wood, 0.7), PATTERN.wood, solid);
-    if (dock) pile.add([middle - 1.2, middle + 1.2, base, base + 0.16, z0 - dock, z0], wood, PATTERN.wood);
+    if (dock) pile.add([middle - 1.2, middle + 1.2, base, base + DECK, z0 - dock, z0], wood, PATTERN.wood);
     for (const side of [-1, 1]) pile.round(middle + side * 2, base, z0 + 0.25, 0.12, 0.85, 'pole', shade(wood, 0.72), PATTERN.wood, solid); // to tie boats to
     // Barrels of fish, with tails that look out.
     for (const [x, z] of [[x0 + 0.7, z0 + 2.5], [x0 + 1.4, z0 + 2.42], [x0 + 0.75, z0 + 3.2]]) {
@@ -57,7 +66,7 @@ export const CRAFTS = {
     }
     pile.add([rackX - 1.3, rackX + 1.3, base + 0.1, base + 1.5, rackZ + 0.5, rackZ + 0.52], [200, 184, 148], PATTERN.net, { extra: 0.14 });
     for (const side of [-1, 1]) pile.round(rackX + side * 1.3, base, rackZ + 0.51, 0.04, 1.55, 'pole', wood, PATTERN.wood);
-    if (dock) addReedBoat(pile, middle + 2.1, base - 1.5, z0 - dock + 3, 4.2);
+    if (dock) addReedBoat(pile, middle + 2.1, base - 1.95, z0 - dock + 3, 4.2);
     else addReedBoat(pile, middle - 0.6, base + 0.16, z0 + 1, 4.2, false);
   },
 
@@ -80,7 +89,7 @@ export const CRAFTS = {
   },
 
   pigeons({ pile, yard: { x0, x1, z0 }, base, detail, random }) { // tall cones full of holes, as farmers by the Nile still build them
-    [[x0 + 1.7, z0 + 1.6, 6.4], [x1 - 1.8, z0 + 1.7, 5.4], [(x0 + x1) / 2, z0 + 1.3, 4.6]].slice(0, x1 - x0 > 13 ? 3 : 2).forEach(([x, z, high]) => {
+    [[x0 + 1.7, z0 + 1.6, 6.4], [x1 - 1.8, z0 + 1.7, 5.4], [(x0 + x1) / 2, z0 + 1.7, 4.6]].slice(0, x1 - x0 > 13 ? 3 : 2).forEach(([x, z, high]) => {
       const color = shade([222, 190, 146], lerp(0.95, 1.06, random()));
       pile.round(x, base, z, 1.3, high, 'dovecote', color, PATTERN.wall, solid);
       pile.round(x, base + high - 0.05, z, 0.5, 0.4, 'dome', shade(color, 1.1));

@@ -32,6 +32,10 @@
         { "landmark": "Palace of the Pharaoh", "x": -60, "z": 105, "turn": 180 }
       ]
     },
+    {
+      "name": "Fishing landing", "x": 1113, "z": -700, "turn": -8.5, "height": 16.25, "seed": 11, "road": 7, "sidewalk": 2.5, "house": "fisher house", "dock": 43,
+      "trees": ["date palm", "Egyptian willow", "Nile acacia"], "shrubs": ["bush", "tamarisk"]
+    },
     { "name": "Botanical reserve", "x": 830, "z": -380, "seed": 2, "sites": [{ "landmark": "Nile Botanical Reserve" }] },
     { "name": "Great Pyramid", "x": -11253, "z": -14927, "height": 84, "seed": 3, "sites": [{ "landmark": "Great Pyramid" }] },
     { "name": "Khafre", "x": -11587, "z": -14587, "height": 109, "seed": 4, "sites": [{ "landmark": "Pyramid of Khafre" }] },

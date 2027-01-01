@@ -464,7 +464,7 @@ diffuseColor.rgb *= addPattern(kind == ${PATTERN.wall} || kind == ${PATTERN.eart
       vec2 spot = vFacing.x > vFacing.z ? vPlace.zy : vPlace.xy;
       float blur = max(fwidth(spot.x), fwidth(spot.y));
       vec3 window = readFacade(spot);
-      float shine = mix(${toGlsl(TOWER.lit * 0.42)}, window.z * float(isLitOffice(window.xy)), fadeOut(blur, ${toGlsl(TOWER.window[0] * 0.6)}));
+      float shine = mix(${toGlsl(TOWER.lit * 0.2)}, window.z * float(isLitOffice(window.xy)), fadeOut(blur, ${toGlsl(TOWER.window[0] * 0.6)}));
       gl_FragColor.rgb += ${LAMP_COLOR} * lampPower * shine * 0.9 + window.z * dayShare * pow(max(0.0, dot(reflect(normalize(vAway), sideNow), SUN)), 12.0) * vec3(0.7, 0.62, 0.45);
     }
   } else if (kind == ${PATTERN.marble}) {

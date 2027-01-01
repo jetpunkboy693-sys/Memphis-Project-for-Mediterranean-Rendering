@@ -34,6 +34,13 @@ function readBlock(letter, specials, names, towers) {
   return BLOCK.special + number;
 }
 
+/** @param {string} name @param {string[]} names of all kinds */
+function readHouse(name, names) {
+  const number = names.indexOf(name);
+  if (number < 0) throw new Error(`cities.json: there is no kind of house called ${name}`);
+  return number + 1;
+}
+
 /** A landmark that stands somewhere, with everything about it that shapes the land. @param {{ landmark: string, x?: number, z?: number, turn?: number }} site @returns {import('../script/cityDecompresser.js').Site} */
 function readSite({ landmark, x = 0, z = 0, turn = 0 }) {
   const number = LANDMARKS.findIndex(({ name }) => name === landmark);
@@ -46,10 +53,10 @@ function readSite({ landmark, x = 0, z = 0, turn = 0 }) {
   };
 }
 
-/** @param {{ cities: any[] }} source @param {string} streets the drawing @param {{ specialNames: string[], towerNames: string[] }} names @param {(x: number, z: number) => Promise<number>} measureLand height of the land at a place @returns {Promise<City[]>} */
-export const readCities = ({ cities }, streets, { specialNames, towerNames }, measureLand) => {
+/** @param {{ cities: any[] }} source @param {string} streets the drawing @param {{ specialNames: string[], towerNames: string[], kindNames: string[] }} names @param {(x: number, z: number) => Promise<number>} measureLand height of the land at a place @returns {Promise<City[]>} */
+export const readCities = ({ cities }, streets, { specialNames, towerNames, kindNames }, measureLand) => {
   const drawn = readDrawing(streets, HANDLES);
-  return Promise.all(cities.map(async ({ name, x, z, height, turn = 0, seed = 0, road = 7, sidewalk = 3.5, trees, shrubs, grids = [], specials, sites = [] }) => ({
+  return Promise.all(cities.map(async ({ name, x, z, height, turn = 0, seed = 0, road = 7, sidewalk = 3.5, trees, shrubs, grids = [], specials, sites = [], house = '', dock = 0 }) => ({
     x: Math.round(x), z: Math.round(z), y: height ?? await measureLand(x, z), turn: (turn / 180) * Math.PI, seed, road, sidewalk, trees: findPlants(trees), shrubs: findPlants(shrubs),
     grids: grids.map((/** @type {{ x: number, z: number, plan: string[] }} */ { x: gridX, z: gridZ, plan }) => {
       const columns = plan[0].length;
@@ -57,7 +64,7 @@ export const readCities = ({ cities }, streets, { specialNames, towerNames }, me
       return { x: gridX, z: gridZ, columns, rows: plan.length, plan: plan.flatMap((row) => [...row].map((letter) => readBlock(letter, specials, specialNames, towerNames))) };
     }),
     bends: drawn.filter(({ layer }) => layer === name).flatMap(({ rings }) => rings.map(({ points }) => ({ handles: points.map((spot) => ({ x: Math.round(spot.x), z: Math.round(spot.z) })) }))),
-    sites: sites.map(readSite),
+    sites: sites.map(readSite), house: house ? readHouse(house, kindNames) : 0, dock,
   })));
 };
 

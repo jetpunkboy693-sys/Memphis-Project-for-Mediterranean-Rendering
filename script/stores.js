@@ -120,6 +120,16 @@ const makeTill = (color, more) => ({ size: { wide: 1.8, deep: 1.45, high: 1.25 }
   more?.(maker);
 } });
 
+/** A till for narrow shops: a small desk against the wall. @param {number[]} color @returns {Piece} */
+const makeSmallTill = (color) => ({ size: { wide: 1.05, deep: 0.55, high: 1.25 }, place: 'corner', build({ box }) {
+  box([0, 1.05, 0, 0.92, 0, 0.52], color, PATTERN.plain, solid);
+  box([-0.02, 1.07, 0.92, 0.97, 0, 0.55], shade(color, 1.25), PATTERN.wood);
+  box([0.55, 0.91, 0.97, 1.1, 0.12, 0.42], [62, 64, 72]);
+  box([0.58, 0.88, 1.1, 1.3, 0.2, 0.24], [52, 54, 62]);
+  box([0.6, 0.86, 1.13, 1.27, 0.24, 0.25], [126, 220, 150], PATTERN.screen, { extra: PLAIN_SCREEN });
+  box([0.1, 0.4, 0.97, 1.02, 0.14, 0.4], HOUSE.gold, PATTERN.metal);
+} });
+
 /** Goods behind glass, with a slanted top. @param {string[]} top @param {string[]} low @param {number[]} color @param {number} size of one thing @returns {Piece} */
 const makeCase = (top, low, color, size) => ({ size: { wide: 2.2, deep: 1.5, high: 1.3 }, place: 'wall', build(maker) {
   const { box } = maker;
@@ -192,6 +202,7 @@ const makeMachine = (game, color, name) => ({ size: { wide: 0.86, deep: 0.95, hi
 /** Everything that only stores have, by name. @type {Record<string, Piece>} */
 export const STORE_PIECES = {
   till: makeTill([150, 96, 56]),
+  smallTill: makeSmallTill([150, 96, 56]),
   breadCase: makeCase(['cake', 'bun'], ['loaf', 'flatbread'], [176, 112, 62], 0.34),
   breadShelves: makeShelves(['loaf', 'bun', 'flatbread'], 0.36, woods, 0.06),
   bigOven: { size: { wide: 2, deep: 1.1, high: 2.3 }, place: 'wall', build({ box, round }) { // a clay dome with a fire in it, and a peel beside it
@@ -343,15 +354,15 @@ export const STORE_PIECES = {
 
 /** What each part of a store gets, the most important first. till: the part with the front door. more: the others. stock: the small room behind. @type {Record<Store, { till: string[][], more: string[][], stock: string[][] }>} */
 export const STORE_SETS = {
-  bakery: { till: [['breadCase', 'breadShelves', 'baskets', 'flowers']], more: [['bigOven', 'breadShelves', 'breadShelves', 'baskets'], ['breadShelves', 'bigOven', 'table', 'baskets']], stock: [['sacks', 'sacks', 'pantry', 'jars']] },
-  convenience: { till: [['till', 'packShelves', 'bin', 'newspapers']], more: [['aisle', 'fridge', 'packShelves', 'packShelves', 'packShelves'], ['aisle', 'packShelves', 'fridge', 'goods', 'packShelves']], stock: [['packShelves', 'sacks', 'baskets']] },
-  corner: { till: [['till', 'newspapers', 'packShelves', 'flowers']], more: [['goods', 'fridge', 'aisle', 'packShelves', 'baskets'], ['fridge', 'goods', 'aisle', 'baskets']], stock: [['pantry', 'sacks', 'baskets']] },
-  tech: { till: [['pearTill', 'phoneShelves', 'flowers']], more: [['phoneTable', 'pearWall', 'phoneShelves', 'flowers'], ['phoneTable', 'phoneShelves', 'pearWall']], stock: [['phoneShelves', 'packShelves']] },
-  bank: { till: [['teller', 'flowers', 'flowers']], more: [['ropes', 'bench', 'desk', 'flowers'], ['desk', 'ropes', 'bench', 'flowers']], stock: [['vault', 'goldShelves', 'goldShelves']] },
-  eleven: { till: [['elevenTill', 'slush', 'bin', 'packShelves']], more: [['aisle', 'fridge', 'fridge', 'packShelves'], ['aisle', 'fridge', 'slush', 'packShelves']], stock: [['packShelves', 'packShelves']] },
-  butcher: { till: [['meatCase', 'meatRail', 'bin']], more: [['chopping', 'meatRail', 'fridge', 'meatRail'], ['meatRail', 'chopping', 'meatRail', 'flowers']], stock: [['meatRail', 'fridge']] },
-  liquor: { till: [['till', 'beerShelves', 'barrels']], more: [['tasting', 'beerShelves', 'beerShelves', 'barrels'], ['barrels', 'beerShelves', 'tasting', 'beerShelves']], stock: [['barrels', 'jars', 'beerShelves']] },
-  arcade: { till: [['starCarpet', 'prizes', 'pongMachine', 'scarabMachine']], more: [['starCarpet', 'crocMachine', 'pongMachine', 'scarabMachine', 'crocMachine', 'pongMachine', 'scarabMachine'], ['starCarpet', 'scarabMachine', 'crocMachine', 'pongMachine', 'scarabMachine', 'crocMachine']], stock: [['packShelves', 'sacks']] },
+  bakery: { till: [['breadCase|till|smallTill', 'breadShelves', 'baskets', 'flowers']], more: [['bigOven', 'breadShelves', 'breadShelves', 'baskets'], ['breadShelves', 'bigOven', 'table', 'baskets']], stock: [['sacks', 'sacks', 'pantry', 'jars']] },
+  convenience: { till: [['till|smallTill', 'packShelves', 'bin', 'newspapers']], more: [['aisle', 'fridge', 'packShelves', 'packShelves', 'packShelves'], ['aisle', 'packShelves', 'fridge', 'goods', 'packShelves']], stock: [['packShelves', 'sacks', 'baskets']] },
+  corner: { till: [['till|smallTill', 'newspapers', 'packShelves', 'flowers']], more: [['goods', 'fridge', 'aisle', 'packShelves', 'baskets'], ['fridge', 'goods', 'aisle', 'baskets']], stock: [['pantry', 'sacks', 'baskets']] },
+  tech: { till: [['pearTill|smallTill', 'phoneShelves', 'flowers']], more: [['phoneTable', 'pearWall', 'phoneShelves', 'flowers'], ['phoneTable', 'phoneShelves', 'pearWall']], stock: [['phoneShelves', 'packShelves']] },
+  bank: { till: [['teller|till|smallTill', 'flowers', 'flowers']], more: [['ropes', 'bench', 'desk', 'flowers'], ['desk', 'ropes', 'bench', 'flowers']], stock: [['vault', 'goldShelves', 'goldShelves']] },
+  eleven: { till: [['elevenTill|smallTill', 'slush', 'bin', 'packShelves']], more: [['aisle', 'fridge', 'fridge', 'packShelves'], ['aisle', 'fridge', 'slush', 'packShelves']], stock: [['packShelves', 'packShelves']] },
+  butcher: { till: [['meatCase|till|smallTill', 'meatRail', 'bin']], more: [['chopping', 'meatRail', 'fridge', 'meatRail'], ['meatRail', 'chopping', 'meatRail', 'flowers']], stock: [['meatRail', 'fridge']] },
+  liquor: { till: [['till|smallTill', 'beerShelves', 'barrels']], more: [['tasting', 'beerShelves', 'beerShelves', 'barrels'], ['barrels', 'beerShelves', 'tasting', 'beerShelves']], stock: [['barrels', 'jars', 'beerShelves']] },
+  arcade: { till: [['prizes|smallTill', 'starCarpet', 'pongMachine', 'scarabMachine']], more: [['starCarpet', 'crocMachine', 'pongMachine', 'scarabMachine', 'crocMachine', 'pongMachine', 'scarabMachine'], ['starCarpet', 'scarabMachine', 'crocMachine', 'pongMachine', 'scarabMachine', 'crocMachine']], stock: [['packShelves', 'sacks']] },
 };
 
 /** The floor of each store, if it has one of its own. @type {Partial<Record<Store, { color: number[], pattern: 'tiles' | 'wood' }>>} */
