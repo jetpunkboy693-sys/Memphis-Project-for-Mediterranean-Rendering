@@ -3,11 +3,12 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import * as THREE from 'three';
-import { buildHouse, PATTERN } from '../script/buildings.js';
+import { PATTERN } from '../script/blocks.js';
+import { buildHouse, colorGap } from '../script/buildings.js';
 import { createCities } from '../script/cities.js';
 import { openCities, PLOT } from '../script/cityDecompresser.js';
 import { depthInCity, fromCity, layOutCity, listCityPlants, toCity } from '../script/cityLayout.js';
-import { BUILDINGS, CHUNK, CITY, HOUSE, PHYSICS, PLANTS } from '../script/config.js';
+import { BUILDINGS, CHUNK, CITY, HOUSE, INTERIOR, PHYSICS, PLANTS } from '../script/config.js';
 import { PLANT_NUMBERS } from '../script/flora.js';
 import { createPlayerPhysics } from '../script/playerPhysics.js';
 import { buildChunkShape, loadTerrain, readTileGround, TILE_SIZE } from '../script/proceduralGenerator.js';
@@ -83,6 +84,26 @@ test('houses stay on their plots, whatever the number, and look the same every t
   assert.ok(wood.filter((count) => count > 5).length > houses.length * 0.9, 'nearly every house has furniture');
 });
 
+test('every house has all required things, each in a place of its own', () => {
+  const wanted = Array.from({ length: 1500 }, (_, i) => buildHouse({ ...layout.lots[0], plot: PLOT.firstKind + (i % BUILDINGS.length), faces: i % 2 ? 1 : -1, seed: i * 7919 }));
+  for (const { things } of [...houses, ...wanted]) {
+    for (const { name, count: [low] } of INTERIOR.required) assert.ok(things.filter((thing) => thing.name === name).length >= low, `a house without enough of: ${name}`);
+    things.forEach((a, i) => things.slice(i + 1).forEach((b) => assert.ok(a.floor !== b.floor || a.area.x0 >= b.area.x1 || a.area.x1 <= b.area.x0 || a.area.z0 >= b.area.z1 || a.area.z1 <= b.area.z0, `${a.name} stands in ${b.name}`)));
+  }
+});
+
+test('floors stand out from the walls, roofs are open, and every room has a lamp', () => {
+  for (const { floors, wall, lamps, levels, surfaces, body } of houses) {
+    assert.ok(floors.every((color) => colorGap(color, wall) > INTERIOR.floorGap - 15));
+    assert.equal(lamps.length, floors.length * 2);
+    for (const { x, y, z, floor, room } of lamps) assert.ok(x > room.x0 && x < room.x1 && z > room.z0 && z < room.z1 && y > floor + 2);
+    const roof = surfaces[1].y;
+    const [middleX, middleZ] = [(body.x0 + body.x1) / 2, (body.z0 + body.z1) / 2];
+    for (const level of levels) assert.ok(level.every((block) => block.y1 <= roof + 1e-9 || block.x0 > middleX || block.x1 < middleX || block.z0 > middleZ || block.z1 < middleZ), 'something lies over the terrace');
+    assert.ok(levels[0].some(({ pattern }) => pattern === PATTERN.door) && levels[0].some(({ pattern }) => pattern === PATTERN.glass));
+  }
+});
+
 test('walls stop the player, and doors let them in', () => {
   let entered = 0;
   for (const { lot, levels, body } of houses.slice(0, 30)) {
@@ -93,7 +114,7 @@ test('walls stop the player, and doors let them in', () => {
     const rear = putPerson(middle, lot.faces > 0 ? body.z0 - 0.5 : body.z1 + 0.5, CITY.kerb);
     rear.walk(0, lot.faces * PHYSICS.jumpSpeed, 1.5, () => assert.ok(!inside(rear.where()), 'walked through a wall'));
     // The door is where the floor reaches through the front wall.
-    const sill = /** @type {import('../script/buildings.js').Block} */ (levels[0].find((block) => Math.abs(block.x1 - block.x0 - HOUSE.door[0]) < 1e-6 && Math.abs((lot.faces > 0 ? block.z1 : block.z0) - front) < 1e-6));
+    const sill = /** @type {import('../script/blocks.js').Block} */ (levels[0].find((block) => Math.abs(block.x1 - block.x0 - HOUSE.door[0]) < 1e-6 && Math.abs((lot.faces > 0 ? block.z1 : block.z0) - front) < 1e-6));
     const guest = putPerson((sill.x0 + sill.x1) / 2, front + lot.faces * 0.8, CITY.kerb);
     guest.walk(0, -lot.faces * 2.5, 1);
     if (inside(guest.where()) && Math.abs(guest.where().y - CITY.kerb - 0.15) < 0.01) entered++;

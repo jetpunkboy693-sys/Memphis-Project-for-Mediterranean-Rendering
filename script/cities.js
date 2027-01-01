@@ -1,27 +1,32 @@
 // Cities: draws the streets and houses near the camera, and tells the player where the floors and walls are.
 // Everything in a city is a block: the shared cube, stretched. So a whole city is one mesh with a list of blocks, chosen again as the camera moves.
 import * as THREE from 'three';
-import { BUILDINGS, CITY, HOUSE, VIEW } from './config.js';
-import { buildHouse, PATTERN } from './buildings.js';
+import { BUILDINGS, CITY, HOUSE, INTERIOR, VIEW } from './config.js';
+import { PATTERN } from './blocks.js';
+import { buildHouse } from './buildings.js';
 import { openCities } from './cityDecompresser.js';
 import { layOutCity, toCity } from './cityLayout.js';
-import { casterUniforms, setShadowBlocks } from './light.js';
-import { ADD_SHADOW, BLOTS_FRAGMENT, makeSolid, SHADOW_FRAGMENT, toGlsl } from './renderer.js';
+import { casterUniforms, LAMP_CODE, setShadowBlocks } from './light.js';
+import { ADD_SHADOW, BLOTS_FRAGMENT, DITHER_CODE, makeSolid, SHADOW_FRAGMENT, toGlsl } from './renderer.js';
 import { CUBE, CUBE_CODE } from './shapes.js';
 import { distToSquare, toLinear } from './shorthands.js';
 
-/** @typedef {import('./buildings.js').Block} Block */
+/** @typedef {import('./blocks.js').Block} Block */
 /** @typedef {import('./cityLayout.js').Rect} Rect */
 
 // ============================================================================
 // MATERIAL
 // ============================================================================
 
+/** Where the player is: doors open for them. */
+const visitor = { value: new THREE.Vector3() };
+
 /** The same blots as on grass and sand, in the block's own colour, and the patterns that only cities have. All of them fade once they get smaller than a pixel. */
 const createBlockMaterial = () => makeSolid(new THREE.MeshLambertMaterial(), 'block', {
-  uniforms: { ...casterUniforms },
+  uniforms: { ...casterUniforms, visitor },
   vertex: {
     common: `${CUBE_CODE}
+uniform vec3 visitor;
 attribute vec4 place; // its middle, and the pattern
 attribute vec4 build; // half its size, and an extra number for the pattern
 attribute vec3 tint;
@@ -34,12 +39,26 @@ flat varying vec3 vHalf;
 flat varying vec3 vTint;
 flat varying vec2 vPattern;`,
     beginnormal_vertex: `vec3 corner = position;
-faceCube((cameraPosition - modelMatrix[3].xyz) * mat3(modelMatrix) - place.xyz, corner, objectNormal);`,
-    begin_vertex: `vInside = corner * build.xyz;
-transformed = place.xyz + vInside;
-vPlace = transformed;
-vAway = (modelMatrix * vec4(transformed, 1.0)).xyz - cameraPosition;
+vec3 eye = (cameraPosition - modelMatrix[3].xyz) * mat3(modelMatrix) - place.xyz;
+// A door turns around its hinges. build.w: its sign says on which side they are; 1 or 2 which way is in.
+mat2 swing = mat2(1.0);
+vec2 hinge = vec2(0.0);
+if (int(place.w + 0.5) == ${PATTERN.door} && build.w != 0.0) {
+  vec3 away = (visitor - modelMatrix[3].xyz) * mat3(modelMatrix) - place.xyz;
+  float open = (1.0 - smoothstep(${CITY.doorOpens.map(toGlsl)}, length(away.xz))) * step(abs(away.y), 2.5);
+  float angle = (abs(build.w) < 1.5 ? 1.0 : -1.0) * sign(build.w) * open * 1.5;
+  swing = mat2(cos(angle), sin(angle), -sin(angle), cos(angle));
+  hinge = vec2(sign(build.w) * build.x, 0.0);
+  eye.xz = (eye.xz - hinge) * swing + hinge;
+}
+faceCube(eye, corner, objectNormal);
 vFacing = abs(objectNormal);
+objectNormal.xz = swing * objectNormal.xz;`,
+    begin_vertex: `vInside = corner * build.xyz;
+vPlace = place.xyz + vInside;
+transformed = vPlace;
+transformed.xz = place.xz + hinge + swing * (vInside.xz - hinge);
+vAway = (modelMatrix * vec4(transformed, 1.0)).xyz - cameraPosition;
 vChunk = ivec2(0);
 vHalf = build.xyz;
 vTint = tint;
@@ -50,6 +69,8 @@ vPattern = vec2(place.w, build.w);`,
   fragment: {
     common: `${BLOTS_FRAGMENT}
 ${SHADOW_FRAGMENT}
+${LAMP_CODE}
+${DITHER_CODE}
 varying vec3 vInside;
 flat varying vec3 vHalf;
 flat varying vec3 vTint;
@@ -101,9 +122,26 @@ vec3 addPattern(vec3 color) {
     if (own > 0.7 && edge.x + edge.y > 0.8) joint = 0.84;
     return color * mix(joint, 0.95, smoothstep(0.08, 0.3, blur)) * (0.96 + 0.08 * own);
   }
+  if (pattern == ${PATTERN.glass}) {
+    // See-through glass, as old consoles drew it: only some of its pixels are there, more of them in a slanted streak.
+    bool isStreak = fract((spot.x + spot.y) * 0.9) < 0.16;
+    // At night, windows further off fill up with light. From close by you can still look through.
+    float lit = 0.75 * lampPower * smoothstep(4.0, 11.0, length(vAway));
+    if (ditherAt() > (isStreak ? 0.5 : 0.13) + lit) discard;
+    return color;
+  }
+  if (pattern == ${PATTERN.door}) {
+    // Boards, two sunken panels and a knob.
+    vec2 up = vec2(vInside.x / vHalf.x, vInside.y / vHalf.y);
+    float panel = max(abs(up.x) / 0.68, abs(abs(up.y + 0.04) - 0.46) / 0.36);
+    float board = fract((vInside.x + vHalf.x) * 5.0) < 0.1 ? 0.86 : 1.0;
+    vec2 knob = abs(vec2(abs(up.x) - 0.84, up.y + 0.06)) * vHalf.xy;
+    if (vPattern.y * up.x <= 0.0 && max(knob.x, knob.y) < 0.045) return vec3(${toLinear([226, 184, 92]).map(toGlsl)});
+    return color * (panel < 0.86 ? 0.84 * board : panel < 1.0 ? 0.66 : board);
+  }
   if (pattern == ${PATTERN.wood}) {
-    float board = floor((vHalf.x > vHalf.z ? vPlace.x : vPlace.z) * 6.0);
-    float grain = speck(vec2(board, floor(vPlace.y * 10.0 + board * 3.0)), 505u);
+    float board = floor((vHalf.x > vHalf.z || isFlat ? vPlace.x : vPlace.z) * 6.0);
+    float grain = speck(vec2(board, floor((isFlat ? vPlace.z * 0.8 : vPlace.y * 10.0) + board * 3.0)), 505u);
     return color * mix(grain > 0.72 ? 0.86 : grain < 0.12 ? 1.12 : 1.0, 1.0, smoothstep(0.08, 0.25, blur));
   }
   // A dark pane with a glint in its upper corner.
@@ -112,7 +150,12 @@ vec3 addPattern(vec3 color) {
   return isGlint ? vec3(0.8) : color * (corner.y > vHalf.y ? 1.0 : 0.8);
 }`,
     color_fragment: `diffuseColor.rgb *= addPattern(vPattern.x > ${toGlsl(PATTERN.wood - 0.5)} ? vTint : addAllBlots(vTint, 1.0));`,
-    opaque_fragment: `if (vPattern.x > ${toGlsl(PATTERN.glow - 0.5)}) gl_FragColor.rgb = vTint;\nelse ${ADD_SHADOW}`,
+    // Lamps, and windows seen from outside, shine at night. Everything else in a room gets the light of its lamp.
+    opaque_fragment: `int kind = int(vPattern.x + 0.5);
+${ADD_SHADOW}
+if (kind == ${PATTERN.glow}) gl_FragColor.rgb = mix(gl_FragColor.rgb, vTint * 1.1, lampPower);
+else if (kind == ${PATTERN.window} || kind == ${PATTERN.glass}) gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(${toLinear(INTERIOR.lamp).map(toGlsl)}) * (0.75 + 0.25 * vInside.y / vHalf.y), 0.85 * lampPower);
+else gl_FragColor.rgb += diffuseColor.rgb * lampLight(vAway + cameraPosition, inverseTransformDirection(normal, viewMatrix));`,
   },
 });
 
@@ -122,14 +165,14 @@ vec3 addPattern(vec3 color) {
 
 const NUMBERS = 11; // for each block: middle, pattern, half its size, extra, colour
 
-/** Blocks as numbers for the graphics card. @param {(Omit<Block, 'solid'> & { extra?: number })[]} blocks */
+/** Blocks as numbers for the graphics card. @param {Omit<Block, 'solid'>[]} blocks */
 const toNumbers = (blocks) => Float32Array.from(blocks.flatMap(({ x0, x1, y0, y1, z0, z1, color, pattern, extra = 0 }) =>
   [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, pattern, (x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2, extra, ...toLinear(color)]));
 
 /** Streets, sidewalks, yards and planters: always drawn. @param {import('./cityLayout.js').Layout} layout */
 function paveCity({ blocks, roads, planters }) {
   const { kerb, sink, kerbWide } = CITY;
-  /** @type {(Omit<Block, 'solid'> & { extra?: number })[]} */
+  /** @type {Omit<Block, 'solid'>[]} */
   const paving = roads.map(({ along, ...road }) => ({ ...road, y0: -sink - 1, y1: 0, color: CITY.asphalt, pattern: PATTERN.asphalt, extra: along }));
   for (const { x0, x1, z0, z1 } of blocks) {
     // The kerb is a rim of darker stone around the tiles.
@@ -252,15 +295,17 @@ export function createCities(scene, origin, file) {
     const spot = toCity(nearest.city, x, z);
     const near = nearest.layout.lots.map((lot, number) => ({ number, distance: Math.hypot(lot.x - spot.x, lot.z - spot.z) })).sort((a, b) => a.distance - b.distance);
     const { getHouse, mesh, city } = nearest;
-    setShadowBlocks({ x: mesh.position.x, y: mesh.position.y, z: mesh.position.z, turn: city.turn }, near.map(({ number }) => getHouse(number).body));
+    setShadowBlocks({ x: mesh.position.x, y: mesh.position.y, z: mesh.position.z, turn: city.turn }, near.map(({ number }) => getHouse(number).body),
+      near.slice(0, INTERIOR.light.most / 2).flatMap(({ number }) => getHouse(number).lamps));
   }
 
   return {
     shown,
     kinds: BUILDINGS,
 
-    /** @param {THREE.Vector3} eye the camera, local */
-    update(eye) {
+    /** @param {THREE.Vector3} eye the camera, local @param {THREE.Vector3} [player] doors open for them */
+    update(eye, player = eye) {
+      visitor.value.copy(player);
       if (last.distanceTo(eye) < STEP) return;
       last.copy(eye);
       const world = origin.toWorld(eye);
@@ -329,7 +374,7 @@ export function createCities(scene, origin, file) {
       const { found, spot } = here;
       const height = y - found.city.y;
       return findHouses(found, spot, room).some(({ levels, body }) => isIn(body, spot.x, spot.z, room) &&
-        levels[0].some((block) => height > block.y0 - room && height < block.y1 + room && isIn(block, spot.x, spot.z, room)));
+        levels[0].some((block) => block.pattern !== PATTERN.door && height > block.y0 - room && height < block.y1 + room && isIn(block, spot.x, spot.z, room)));
     },
   };
 }
