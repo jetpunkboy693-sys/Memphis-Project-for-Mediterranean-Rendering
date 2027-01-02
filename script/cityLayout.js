@@ -422,8 +422,12 @@ function createLayout({ road, sidewalk, seed, trees, shrubs, grids, bends, sites
         const isLucky = spaces > 0 && random() < parking.chance;
         if (isLucky) {
           const [middle, long] = [(free + from) / 2, spaces * parking.long];
-          edge.bays.push({ side, from: middle - long / 2, to: middle + long / 2 });
-          bays.push({ ...standBeside(edge, middle, side * (half + parking.deep / 2)), width: long, depth: parking.deep });
+          const bay = { ...standBeside(edge, middle, side * (half + parking.deep / 2)), width: long, depth: parking.deep };
+          // On the inner side of a bend there is less room than along the middle of the street.
+          if (!planters.some((own) => Math.hypot(own.x - bay.x, own.z - bay.z) < 14 && collide(bay, { ...own, width: planter.long, depth: planter.wide + 1 }, 0.1))) {
+            edge.bays.push({ side, from: middle - long / 2, to: middle + long / 2 });
+            bays.push(bay);
+          }
         }
         free = Math.max(free, to);
       }

@@ -341,7 +341,7 @@ export const CITY = {
   // Where people cross, in metres past the end of the crossing: the stripes, and then the line where cars wait. Signals and lights stand at that line.
   crosswalk: { from: 0.5, to: 3.1, stop: 3.7, color: [226, 220, 202], studs: [214, 168, 84] },
   // Parking bays, cut into the sidewalk wherever there is room between planters, lights, crossings and alleys. long, deep: of one space. chance: share of the places that get one.
-  parking: { long: 5.4, deep: 2.1, most: 3, apart: 0.45, chance: 0.85, color: [108, 103, 102] },
+  parking: { long: 5.4, deep: 2.1, most: 3, apart: 0.35, chance: 0.85, color: [108, 103, 102] },
   gap: { depth: 12, every: [1.1, 2.2] }, // the narrow alleys between two houses of a grid: how deep they are, and metres between the bins and boxes in them
   // Boulevards for people behind the houses of a grid. every: metres between two pairs of lantern posts. high: of their lights.
   // way: metres that stay free in the middle. markets: share of them with stalls.
