@@ -1,5 +1,6 @@
 // The shell of every store: one big room behind a front of glass, a door to the stock that customers cannot open, and a flat roof with machines on it.
 // Nobody lives here, so there are no stairs, no terrace and no washing. What makes each store its own is in stores.js.
+import { LAYOUT } from '../../script/landmarkDecompresser.js';
 import { logoOf } from '../../script/logos.js';
 
 /** @typedef {import('./kit.js').Color} Color */
@@ -100,4 +101,24 @@ export function addAwning({ box }, x0, x1, y, z, color, deep = 1.1) {
     box([x0 + step, x0 + step * 2, y - i * 0.11, y - i * 0.11 + 0.05, z + (i * deep) / 4, z + ((i + 1) * deep) / 4 + 0.02], 'cream', { rows: [[Math.floor(count / 2), step * 2, 0, 0]], level: 1 });
   }
   box([x0, x1, y - 0.52, y - 0.32, z + deep, z + deep + 0.03], color, { level: 1 });
+}
+
+/** Options for furniture that only stands in one of the two layouts of a store. @param {number} room @param {1 | 2} layout */
+export const inLayout = (room, layout) => ({ room: room + LAYOUT * layout });
+
+/** The same words as a building, but everything is turned and then moved: so a counter with all that lies on it can stand somewhere else. @param {Building} building @param {number} atX @param {number} atZ @param {number} turn quarter turns; after 1 its front looks to +x, after 3 to -x */
+export function moveTo({ box, round, oval, use }, atX, atZ, turn = 0) {
+  const [a, b, c, d] = [[1, 0, 0, 1], [0, 1, -1, 0], [-1, 0, 0, -1], [0, -1, 1, 0]][turn];
+  const place = (/** @type {number} */ x, /** @type {number} */ z) => [atX + a * x + b * z, atZ + c * x + d * z];
+  const turnBox = (/** @type {number[]} */ [x0, x1, y0, y1, z0, z1]) => {
+    const [[p, q], [r, s]] = [place(x0, z0), place(x1, z1)];
+    return [Math.min(p, r), Math.max(p, r), y0, y1, Math.min(q, s), Math.max(q, s)];
+  };
+  const turnOptions = (/** @type {import('./kit.js').Options} */ options = {}) => ({ ...options, ...(options.rows && { rows: options.rows.map(([count, x = 0, y = 0, z = 0]) => [count, a * x + b * z, y, c * x + d * z]) }) });
+  return {
+    box: /** @type {typeof box} */ ((own, color, options) => box(turnBox(own), color, turnOptions(options))),
+    oval: /** @type {typeof oval} */ ((own, profile, color, options) => oval(turnBox(own), profile, color, turnOptions(options))),
+    round: /** @type {typeof round} */ ((x, y, z, radius, high, profile, color, options) => { const [p, q] = place(x, z); round(p, y, q, radius, high, profile, color, turnOptions(options)); }),
+    use: /** @type {typeof use} */ ((name, x, y, z, size, options) => { const [p, q] = place(x, z); use(name, p, y, q, size, { ...turnOptions(options), turn: ((options?.turn ?? 0) + turn) % 4 }); }),
+  };
 }

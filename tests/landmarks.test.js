@@ -18,10 +18,12 @@ import { findFights } from './findFights.js';
 
 const packed = new Uint8Array(await readFile(new URL('landmarks.bin', landmarkDir)));
 const file = openLandmarks(packed);
-const buildings = LANDMARKS.map(({ name, area }, number) => {
-  const building = buildLandmark({ number, x: 0, z: 0, turn: 0, width: area[1] - area[0], depth: area[3] - area[2], seed: 5, area, trees: [], isScattered: false, isOpen: false, reach: 0 }, file);
-  return { name, area, ...building, blocks: building.build(0) };
-});
+/** Every building as it was drawn, and those that chance can put on a plot also with their second layout of furniture, mirrored. */
+const buildings = LANDMARKS.flatMap(({ name, area }, number) => (number < 7 || number > 24 ? [false] : [false, true]).map((isOther) => {
+  const place = { number, x: 0, z: 0, turn: 0, width: area[1] - area[0], depth: area[3] - area[2], seed: 5, area, trees: [], isScattered: isOther, isFlipped: isOther, layout: isOther ? 2 : 1, isOpen: false, reach: 0 };
+  const building = buildLandmark(place, file);
+  return { name, area, isOther, ...building, blocks: building.build(0) };
+}));
 
 test('the file is up to date, small, and keeps every number', () => {
   assert.deepEqual(packLandmarks(buildLandmarkFile()), packed, 'run: npm run landmarks');
@@ -79,7 +81,7 @@ function explore({ area: [x0, x1, , z1], area, surfaces, blocks, pits, plan }) {
   return { rooms, top };
 }
 
-for (const building of buildings) if (building.plan.rooms.length) test(`people can get into every open room: ${building.name}`, () => {
+for (const building of buildings) if (building.plan.rooms.length) test(`people can get into every open room: ${building.name}${building.isOther ? ', the other way around' : ''}`, () => {
   const { rooms, top } = explore(building);
   const shut = SHUT[/** @type {keyof typeof SHUT} */ (building.name)] ?? [];
   for (const { number } of building.plan.rooms) assert.equal(rooms.has(number), !shut.includes(number), `room ${number}`);

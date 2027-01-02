@@ -23,6 +23,8 @@ export const ITEM = { box: 0, taper: 1, group: 2, steps: 3, sculpture: 4, round:
  * reach: metres from which its rooms and then its details are drawn. @typedef {{ width: number, depth: number, top: number, reach: number[], rooms: LandmarkRoom[], walls: LandmarkWall[], items: Item[], bodies: number[][], pits: number[][], spots: number[][], texts: string[] }} Landmark */
 /** @typedef {{ palette: number[][], groups: Item[][], landmarks: Landmark[], sculptures: import('./sculptures.js').Sculpture[] }} LandmarkFile */
 
+/** A building can hold several layouts of furniture, of which each copy shows one: this times the number of the layout is added to the room of an item. Without it, an item is in all of them. */
+export const LAYOUT = 32;
 /** What can happen where somebody presses E. locked: a gate that stays shut. */
 export const SPOTS = /** @type {const} */ (['read', 'locked']);
 export const OPENINGS = /** @type {const} */ (['door', 'gate', 'tall', 'arch', 'shop', 'sash', 'doors']);

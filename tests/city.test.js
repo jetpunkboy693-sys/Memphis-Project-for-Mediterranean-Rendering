@@ -600,6 +600,10 @@ test('nothing on a house or a street flickers: no two faces that differ lie in t
 test('chance gives the town some of every kind of building, and each fits its plot', () => {
   const scattered = layout.places.filter(({ isScattered }) => isScattered);
   for (const { number, isOpen } of memphis.mix.choices) if (!isOpen) assert.ok(scattered.some((place) => place.number === number), `no ${LANDMARKS[number].name}`);
+  for (const { number, isOpen } of memphis.mix.choices) if (!isOpen) {
+    const copies = scattered.filter((place) => place.number === number);
+    assert.equal(new Set(copies.map(({ isFlipped, layout: own }) => `${isFlipped}${own}`)).size, Math.min(4, copies.length), `${LANDMARKS[number].name}: copies that are alike`);
+  }
   assert.ok(scattered.length > 50 && scattered.length < layout.lots.length, `${scattered.length} among ${layout.lots.length} houses`);
   assert.ok(layout.alleys.filter(({ isMarket }) => isMarket).length > 3, 'hardly any markets');
   const between = memphis.road / 2 + memphis.sidewalk;
