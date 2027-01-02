@@ -424,7 +424,7 @@ function createLayout({ road, sidewalk, seed, trees, shrubs, grids, bends, sites
     /** Height of the grass beside winding streets, or null where there is none: on plots, paths and squares. */
     greenAt(x, z) {
       const green = depthOfGround(x, z);
-      if (green < 0.8 || blocks.some((own) => x > own.x0 && x < own.x1 && z > own.z0 && z < own.z1) || findRoad(x, z, null, true).away < between + 0.25) return null;
+      if (green < 0.8 || blocks.some((own) => x > own.x0 && x < own.x1 && z > own.z0 && z < own.z1) || findRoad(x, z).away < between + 0.45) return null; // blades lean over, so they stay a bit away from every sidewalk
       const isTaken = [...lots, ...alleys].some((own) => {
         if (Math.abs(own.x - x) + Math.abs(own.z - z) > 34) return false;
         const spot = placeFrom(own, x, z);

@@ -5,6 +5,8 @@
 // - a taper: a box whose top is shorter than its foot, each way by its own number. So it is a pyramid, a gable, an obelisk or a wall that leans back.
 // Everything here is in a building's own metres: its front looks to +z, and its middle is at (0, 0). cities.js draws it. No three.js here.
 
+import { CITY } from './config.js';
+
 /** What the graphics card draws on a block; see cityMaterial.js. */
 export const PATTERN = {
   plain: 0, wall: 1, bricks: 2, bands: 3, tiles: 4, wood: 5, cloth: 6, laundry: 7, window: 8, glass: 9, door: 10, glow: 11, signal: 12,
@@ -21,6 +23,7 @@ export const PROFILES = {
   ball: [0.45, 0.92, 1, 0.86, 0.4], lampshade: [1, 0.92, 0.8, 0.66, 0.5],
   cone: [1, 0.76, 0.52, 0.28, 0.04], lotus: [0.5, 0.56, 0.7, 0.9, 1.3], column: [1, 0.96, 0.92, 0.88, 0.84], dovecote: [1, 0.98, 0.9, 0.72, 0.42], drumstick: [0.3, 0.72, 1, 0.96, 0.5],
 };
+const ROUND_WIDTHS = Object.values(PROFILES).map((widths) => widths.reduce((sum, wide) => sum + wide, 0) / widths.length);
 export const PROFILE_NUMBERS = Object.fromEntries(Object.keys(PROFILES).map((name, number) => [name, number]));
 
 /** From x0 to x1, y0 to y1 and z0 to z1. solid: nobody can walk through it.  isGhost: not drawn; it stands for a sculpture. turn: how it is turned around its own middle; such a block is never solid. extra: one more number for the pattern. flare: metres its top reaches further out than its foot, on every side.
@@ -107,6 +110,23 @@ export function addWall(pile, face, thick, low, high, color, pattern) {
 export const cutHole = ([x0, x1, y0, y1, z0, z1], hole) => (hole ? [
   [x0, hole.x0, y0, y1, z0, z1], [hole.x1, x1, y0, y1, z0, z1], [hole.x0, hole.x1, y0, y1, z0, hole.z0], [hole.x0, hole.x1, y0, y1, hole.z1, z1],
 ] : [[x0, x1, y0, y1, z0, z1]]);
+
+/** How much of the world one pixel shows, in metres for every metre of distance. */
+const PIXEL = 0.006;
+/** Blocks as they look from some distance: without what is smaller than a pixel, and with plain boxes for round things only a few pixels wide, which take a tenth of the triangles. @param {Block[]} blocks @param {number} distance metres */
+export function simplify(blocks, distance) {
+  const pixel = distance * PIXEL;
+  const { drop, thin, box, lamps } = CITY.simpler;
+  return blocks.flatMap((block) => {
+    const { x0, x1, y0, y1, z0, z1, pattern, profile } = block;
+    const [, second, most] = [x1 - x0, y1 - y0, z1 - z0].sort((a, b) => a - b);
+    if (most < pixel * (pattern === PATTERN.glow ? lamps : drop) || second < pixel * thin || profile === BLOSSOM_BLOCK) return [];
+    if (profile < 0 || x1 - x0 > pixel * box) return [block];
+    // As wide as the round shape is on average. An eighth is cut off at its corners.
+    const inset = (1 - (ROUND_WIDTHS[profile] * 0.89)) / 2;
+    return [{ ...block, x0: x0 + (x1 - x0) * inset, x1: x1 - (x1 - x0) * inset, z0: z0 + (z1 - z0) * inset, z1: z1 - (z1 - z0) * inset, profile: CUBE_BLOCK }];
+  });
+}
 
 /** Do two places overlap? @param {Rect} a @param {Rect} b */
 export const overlaps = (a, b) => a.x0 < b.x1 && a.x1 > b.x0 && a.z0 < b.z1 && a.z1 > b.z0;

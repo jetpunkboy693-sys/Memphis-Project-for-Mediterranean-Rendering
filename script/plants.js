@@ -289,6 +289,29 @@ const CROWNS = {
   },
 };
 
+/** A plant a few pixels high: a crown with eight sides, and a trunk of two thin triangles. @param {import('./config.js').Plant} plant */
+export function buildBlob({ trunk, crown: { kind, long, radius = 0, rise = 0, color }, floats }) {
+  const shape = createShape();
+  const top = trunk?.height ?? 0;
+  const dark = shadeOf(color, 0.8);
+  if (kind === 'pads') { // a few leaves that lie on the water
+    const wide = radius * 0.8;
+    shape.addTriangle([-wide, 0.03, -wide, FLOATS], [-wide, 0.03, wide, FLOATS], [wide, 0.03, 0, FLOATS], dark);
+    return shape.build();
+  }
+  const isPalm = kind === 'fronds';
+  const wide = isPalm ? long * 0.62 : kind === 'reeds' ? radius : (trunk?.reach ?? 0) + radius * 0.75 + long * 0.3;
+  const [low, high] = isPalm ? [top - 0.9, top + 1.1] : kind === 'reeds' ? [0, long * 0.9] : [trunk ? top * 0.45 : 0, top + Math.max(rise, 0) * 0.5 + long * 0.55];
+  const middle = lerp(low, high, isPalm ? 0.45 : 0.5);
+  for (let i = 0; i < 4; i++) {
+    const [a, b] = [i, i + 1].map((n) => (n / 4) * Math.PI * 2).map((turn) => [Math.cos(turn) * wide, middle, Math.sin(turn) * wide, 0]);
+    shape.addTriangle([0, high, 0, 0], b, a, dark);
+    shape.addTriangle([0, low, 0, 0], a, b, shadeOf(dark, 0.8));
+  }
+  if (trunk) for (const [x, z] of [[1, 0], [0, 1]]) shape.addTriangle([-x * trunk.radius[0], 0, -z * trunk.radius[0], 0], [x * trunk.radius[0], 0, z * trunk.radius[0], 0], [0, middle, 0, 0], trunk.color);
+  return shape.build();
+}
+
 /** One plant of a kind. @param {import('./config.js').Plant} plant @param {number} seed another one gives another plant @param {number} level 0 = full, 2 = furthest away */
 export function buildPlant({ trunk, crown }, seed, level) {
   const shape = createShape();
@@ -381,7 +404,8 @@ else if (vPattern > 1.01) diffuseColor.rgb *= drawBark(vPattern - 1.0);`,
 const VARIANTS = 2; // plants of one kind that differ in shape, on top of size, turn and colour
 const [NEAR_STEP, FAR_STEP] = [4, 40]; // metres the camera moves before plants are chosen again
 const WIDEST = 7; // metres; no crown reaches further
-const SIMPLE_UNTIL = 210; // metres; past this, the simplest shape is used
+const SIMPLE_UNTIL = 210; // metres; past this, a much simpler shape is used
+const BLOB_FROM = 420; // metres; and past this, when a crown is a few pixels wide, the simplest
 
 /** A mesh with a list of plants that can grow. @param {THREE.BufferGeometry} shape @param {THREE.Material} material */
 function createPile(shape, material) {
@@ -449,9 +473,9 @@ export function toCasters({ shadow, trunk, crown }, x, y, z, turn, wide, high) {
  * @param {ReturnType<typeof import('./chunkManager.js').createChunkManager>} chunkManager */
 export function createPlants(scene, origin, chunkManager) {
   const material = createPlantMaterial();
-  // piles[kind][level][variant]. The furthest level needs no variants.
-  const shapes = PLANTS.map((plant, kind) => [0, 1, 2].map((level) =>
-    Array.from({ length: level < 2 ? VARIANTS : 1 }, (_, variant) => buildPlant(plant, kind * 97 + variant * 31 + 5, level))));
+  // piles[kind][level][variant]. The furthest levels need no variants.
+  const shapes = PLANTS.map((plant, kind) => [0, 1, 2, 3].map((level) =>
+    Array.from({ length: level < 2 ? VARIANTS : 1 }, (_, variant) => (level > 2 ? buildBlob(plant) : buildPlant(plant, kind * 97 + variant * 31 + 5, level)))));
   const piles = shapes.map((levels) => levels.map((variants) => variants.map((shape) => createPile(shape, material))));
   // Shadows are traced on the simple shapes: they have the same trunk and branches as the full ones, and far fewer triangles.
   const traced = setPlantShapes(shapes.flatMap((levels) => levels[1]));
@@ -491,7 +515,7 @@ export function createPlants(scene, origin, chunkManager) {
   /** @param {THREE.Vector3} eye @param {boolean} isFar @param {import('./culling.js').Wedge} wedge what the camera can see */
   function choose(eye, isFar, wedge) {
     const margin = (isFar ? FAR_STEP : NEAR_STEP) + WIDEST;
-    const mine = piles.flatMap((levels) => (isFar ? levels[2] : [...levels[0], ...levels[1]]));
+    const mine = piles.flatMap((levels) => (isFar ? [...levels[2], ...levels[3]] : [...levels[0], ...levels[1]]));
     mine.forEach((pile) => pile.clear());
     /** @type {{ distance: number, shapes: import('./light.js').Caster[], x: number, y: number, z: number, turn: number, wide: number, high: number, shape: (typeof traced)[number] }[]} */
     const near = [];
@@ -508,7 +532,7 @@ export function createPlants(scene, origin, chunkManager) {
       if (distance > until) return;
       const shown = Math.min(1, (until - distance) / (until * 0.12)); // small ones grow out of the ground, instead of appearing
       const [wide, high] = [(size / Math.sqrt(slim)) * shown, size * Math.sqrt(slim) * shown];
-      const level = isFar ? 2 : distance < plant.simpleFrom * lerp(0.75, 1.1, random) ? 0 : 1;
+      const level = isFar ? (distance < BLOB_FROM * lerp(0.8, 1.2, random) ? 2 : 3) : distance < plant.simpleFrom * lerp(0.75, 1.1, random) ? 0 : 1;
       const variants = piles[list[at + 3]][level];
       const variant = Math.floor(turn * 1000) % VARIANTS;
       if (!wedge.isOut(x - eye.x, z - eye.z, margin)) variants[Math.min(variant, variants.length - 1)].add(x, y, z, turn, wide, high); // behind the camera, only its shadow counts

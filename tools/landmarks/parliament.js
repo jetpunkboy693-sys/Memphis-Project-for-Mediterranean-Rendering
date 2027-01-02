@@ -5,7 +5,7 @@ const BASE = 2.6;
 
 /** @type {import('./kit.js').Source} */
 export const PARLIAMENT = {
-  name: 'Parliament of Aegypt', area: [-60, 60, -36, 30], top: 48, reach: [60, 420],
+  name: 'Parliament of Aegypt', area: [-60, 60, -36, 30], top: 48, reach: [60, 240],
   bodies: [[-17, 17, 18, -24, 5.6], [-50, -18, 14, -22, 3], [18, 50, 14, -22, 3]],
   trees: [{ at: [26, 21, 0.7], plant: 'date palm', size: 0.95, mirror: true, rows: [[4, 7, 0]] }, { at: [30, 9.4, 1], plant: 'henna', size: 0.8, mirror: true, rows: [[5, 4, 0]] }],
   build(building) {

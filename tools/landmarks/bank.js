@@ -5,7 +5,7 @@ const BASE = 2;
 
 /** @type {import('./kit.js').Source} */
 export const BANK = {
-  name: 'National Bank of Aegypt', area: [-36, 36, -34, 28], top: 28, reach: [60, 400],
+  name: 'National Bank of Aegypt', area: [-36, 36, -34, 28], top: 28, reach: [60, 240],
   bodies: [[-21, 21, 15, -26, 4]],
   trees: [{ at: [17, 19, 0.7], plant: 'date palm', size: 0.95, mirror: true, rows: [[3, 7, 0]] }, { at: [27, -20, 0.2], plant: 'sycamore fig', size: 0.8, mirror: true, rows: [[3, 0, 12]] }],
   build(building) {

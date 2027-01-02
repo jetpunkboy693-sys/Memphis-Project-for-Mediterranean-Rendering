@@ -2,7 +2,7 @@
 // Everything is a block (blocks.js). Blocks become lists of numbers once, and a whole city is drawn as five meshes: cubes, round shapes, blossoms, glass, and the triangles of its streets.
 // Which lists are handed to the graphics card is chosen again whenever the camera sees something else; see culling.js.
 import * as THREE from 'three';
-import { BLOSSOM_BLOCK, CUBE_BLOCK, isClear, PART, PATTERN, TAPER_BLOCK } from './blocks.js';
+import { BLOSSOM_BLOCK, CUBE_BLOCK, isClear, PART, PATTERN, simplify, TAPER_BLOCK } from './blocks.js';
 import { openBuildings } from './buildingDecompresser.js';
 import { buildHouse, findCasters } from './buildings.js';
 import { openCities } from './cityDecompresser.js';
@@ -10,6 +10,7 @@ import { layOutCity, placeAt, placeFrom, toCity } from './cityLayout.js';
 import { createBlossomMaterial, createCubeMaterial, createGlassMaterial, createRoundMaterial, createStreetMaterial, createTaperMaterial, openDoors } from './cityMaterial.js';
 import { ARCADE, CITY, HOUSE, INTERIOR, SHADOWS, VIEW } from './config.js';
 import { CULLING, findHidden, isInView, lookAround, OUTSIDE, turnView } from './culling.js';
+import { settle } from './layers.js';
 import { setLamps, setShadowBuildings, setStreetLamps } from './light.js';
 import { openLandmarks, SPOTS } from './landmarkDecompresser.js';
 import { buildLandmark } from './landmarks.js';
@@ -141,6 +142,37 @@ function boxAround({ x, z, turn }, halfX, halfZ, high) {
 /** Something on a street. until: metres from which it is no longer drawn. @typedef {{ stand: Stand, whole: Box, until: number, has: (detail: number) => boolean, get: (detail: number) => Numbers, solids: () => Block[], boxes: () => number[][] }} Thing */
 /** What a house has once its rooms are worked out. outside: blocks that stand in no room. @typedef {{ outside: Block[], shell: Numbers, yard: Numbers, rooms: Numbers[], solids: Block[], blocks: Block[], doors: Block[], machines: Block[], lamps: import('./buildings.js').Lamp[], holes: { box: Box, isPane: boolean, door: Block | undefined }[][], boxes: number[][] }} Inside */
 
+const SQUARE = 48; // metres
+/** Cuts a wide open place, such as the green of the National Mall, into squares that each have their own detail: nobody needs to see every bench at its far end. Things bigger than a square belong to none of them.
+ * @param {(level: number) => Block[]} build @param {Stand} stand @param {number[]} from metres at which each level begins
+ * @returns {{ whole: Box | null, get: (level: number) => Numbers }[]} whole: null = it is always drawn */
+function cutUp(build, stand, from) {
+  const nameOf = (/** @type {Block} */ { x0, x1, z0, z1 }) => (Math.max(x1 - x0, z1 - z0) > SQUARE ? 'big' : `${Math.floor((x0 + x1) / 2 / SQUARE)},${Math.floor((z0 + z1) / 2 / SQUARE)}`);
+  /** Lists of blocks by square, for each level. @type {Map<string, Block[]>[]} */
+  const levels = [];
+  const atLevel = (/** @type {number} */ level) => {
+    if (levels[level]) return levels[level];
+    /** @type {Map<string, Block[]>} */
+    const lists = new Map();
+    const blocks = build(Math.min(level, 2));
+    for (const block of level ? simplify(blocks, from[level]) : blocks) {
+      const name = nameOf(block);
+      const list = lists.get(name);
+      if (list) list.push(block);
+      else lists.set(name, [block]);
+    }
+    return (levels[level] = lists);
+  };
+  return [...atLevel(0)].map(([name, blocks]) => {
+    /** @type {Numbers[]} */
+    const numbers = [];
+    const [x0, z0] = [Math.min(...blocks.map((block) => block.x0)), Math.min(...blocks.map((block) => block.z0))];
+    const [x1, z1] = [Math.max(...blocks.map((block) => block.x1)), Math.max(...blocks.map((block) => block.z1))];
+    const middle = placeAt(stand, (x0 + x1) / 2, (z0 + z1) / 2);
+    return { whole: name === 'big' ? null : boxAround({ ...middle, turn: stand.turn }, (x1 - x0) / 2, (z1 - z0) / 2, Math.max(...blocks.map(({ y1 }) => y1))), get: (level) => (numbers[level] ??= toNumbers(atLevel(level).get(name) ?? [], stand)) };
+  });
+}
+
 /** @param {City} city @param {import('./buildingDecompresser.js').Catalog} catalog @param {import('./landmarkDecompresser.js').LandmarkFile} landmarkFile @param {ReturnType<typeof createSculptures>} sculptures */
 function createCity(city, { kinds, specials }, landmarkFile, sculptures) {
   const layout = layOutCity(city);
@@ -161,9 +193,10 @@ function createCity(city, { kinds, specials }, landmarkFile, sculptures) {
       whole, reach,
       /** Metres from which its rooms can be looked into. Big halls are worth it from further away. */
       insideUntil: 'models' in house ? CITY.insideUntil * 2 : CITY.insideUntil,
-      /** From further away. @param {number} level 1, 2, or 3 = only its biggest parts */
-      getFlat: (level) => (flat[level] ??= toNumbers(level < 3 ? house.build(level) : house.build(2).filter(({ x0, x1, y0, y1, z0, z1 }) => Math.max(x1 - x0, y1 - y0, z1 - z0) > 9), lot)),
+      /** From further away. @param {number} level 1 and 2, and for landmarks also 3 and 4 */
+      getFlat: (level) => (flat[level] ??= toNumbers(simplify(house.build(Math.min(level, 2)), [...reach, ...CITY.simpler.from][level - 1]), lot)),
       hasFlat: (/** @type {number} */ level) => flat[level] !== undefined,
+      squares: 'models' in house && !house.plan.rooms.length && whole.x1 - whole.x0 > SQUARE * 2 ? cutUp(house.build, lot, [0, ...reach, ...CITY.simpler.from]) : null,
       hasInside: () => inside !== undefined,
       getInside() {
         if (inside) return inside;
@@ -220,7 +253,7 @@ function createCity(city, { kinds, specials }, landmarkFile, sculptures) {
     /** @type {Block[] | undefined} */
     let solids;
     return {
-      stand, until, flatFrom, whole: boxAround(stand, halfX, halfZ, high), has: (detail) => numbers[detail] !== undefined, get: (detail) => (numbers[detail] ??= toNumbers(build(detail), stand)),
+      stand, until, flatFrom, whole: boxAround(stand, halfX, halfZ, high), has: (detail) => numbers[detail] !== undefined, get: (detail) => (numbers[detail] ??= toNumbers(detail ? simplify(settle(build(detail)), flatFrom) : settle(build(detail)), stand)),
       solids: () => (solids ??= build(0).filter(({ solid }) => solid)),
       boxes: () => build(1).filter(({ y0, y1, pattern }) => y1 - y0 > 0.1 && pattern !== PATTERN.glow).sort((a, b) => b.y1 - b.y0 - a.y1 + a.y0).slice(0, 9).map(({ x0, x1, y0, y1, z0, z1, profile }) => {
         const inset = profile < 0 ? 0 : (x1 - x0) * 0.08; // a round thing throws a shadow nearly as wide
@@ -238,6 +271,8 @@ function createCity(city, { kinds, specials }, landmarkFile, sculptures) {
   ];
   for (const garden of layout.gardens) lawns.push({ stand: garden, whole: boxAround(garden, garden.width / 2, garden.depth / 2, 3), lawns: null, find: () => (garden.width > 8 ? buildGarden(garden, 1) : buildPocketGarden(garden, 1)) });
   layout.network.islands.forEach((island, i) => lawns.push({ stand: { ...island, turn: 0 }, whole: boxAround({ ...island, turn: 0 }, 6, 6, 3), lawns: null, find: () => buildIsland(city.seed + i, 1) }));
+  /** All of its streets. */
+  const ground = { x0: layout.bounds.x0 - layout.network.reach, x1: layout.bounds.x1 + layout.network.reach, y0: -1, y1: 1, z0: layout.bounds.z0 - layout.network.reach, z1: layout.bounds.z1 + layout.network.reach };
   const planters = layout.planters.map((stand) => createThing(stand, CITY.planter.long / 2, CITY.planter.wide / 2, 0.3, 130, buildPlanter));
 
   // --- Meshes ---
@@ -269,7 +304,7 @@ function createCity(city, { kinds, specials }, landmarkFile, sculptures) {
      * @param {THREE.PerspectiveCamera} camera @param {(door: Block) => boolean} isShut @returns {boolean} can anything outside be seen? */
     choose(camera, isShut) {
       mesh.updateMatrixWorld();
-      frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(mesh.matrixWorld));
+      frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(mesh.matrixWorld), camera.coordinateSystem, camera.reversedDepth);
       mesh.worldToLocal(eye.copy(camera.position));
       const picture = frustum.planes.map(({ normal: { x, y, z }, constant }) => [x, y, z, constant]);
       const { isOn } = CULLING;
@@ -336,7 +371,7 @@ function createCity(city, { kinds, specials }, landmarkFile, sculptures) {
       };
       const up = Math.max(0, eye.y - 8);
       const distanceTo = (/** @type {Box} */ { x0, x1, z0, z1 }) => Math.hypot(Math.max(x0 - eye.x, 0, eye.x - x1), Math.max(z0 - eye.z, 0, eye.z - z1), up);
-      streets.visible = views.length > 0 && Math.hypot(eye.x, eye.z, up) < layout.radius + CITY.gone.landmark;
+      streets.visible = views.length > 0 && Math.hypot(eye.x, eye.z, up) < layout.radius + CITY.gone.landmark && isSeen(ground);
       const start = performance.now();
       const isLate = () => performance.now() - start > BUDGET;
       // The nearest first: what they cover does not have to be painted at all.
@@ -345,7 +380,17 @@ function createCity(city, { kinds, specials }, landmarkFile, sculptures) {
         const isHome = number === home;
         if (distance > ('models' in house ? CITY.gone.landmark : CITY.gone.house)) return;
         if (!isHome && ((isIndoors && distance > sight) || (home < 0 && isOn && hidden[number]) || !isSeen(house.whole))) return;
-        let level = distance < house.reach[0] ? 0 : distance < house.reach[1] ? 1 : 'models' in house && distance > CITY.gone.big ? 3 : 2;
+        const steps = [...house.reach, ...('models' in house ? CITY.simpler.from : [])];
+        let level = steps.filter((from) => distance >= from).length;
+        if (house.squares) {
+          showSculptures(house, number, distance, []);
+          house.squares.forEach(({ whole, get }, i) => {
+            if (whole && !isSeen(whole)) return;
+            const own = whole ? steps.filter((from) => distanceTo(whole) >= from).length : level;
+            show(get(own), (i + 1) * 7919 + number * 64 + own);
+          });
+          return;
+        }
         if (level === 0 && !house.hasInside() && !isHome && distance > 6 && isLate()) level = 1;
         if (level === 1 && !house.hasFlat(1) && isLate()) level = 2;
         const name = number * 64;
@@ -615,6 +660,12 @@ export function createCities(scene, origin, files) {
         }
       }
     },
+
+    /** Does a street, a sidewalk or a building cover the land there? @param {number} x @param {number} z in the world */
+    isCovered: (x, z) => source.findCities(x, z, 0).some((city) => {
+      const spot = toCity(city, x, z);
+      return layOutCity(city).depthAt(spot.x, spot.z) > -0.4;
+    }),
 
     /** Is a house so close that the camera must see what is right in front of it? @param {{ x: number, y: number, z: number }} place local position */
     isNearWall({ x, y, z }) {

@@ -346,8 +346,10 @@ export const CITY = {
   nearWall: 1.3, // metres from a house at which the camera starts to see things right in front of it (VIEW.close)
   roomsUntil: 30, // houses this near have rooms; up to detailUntil they have windows; further off they are plain shapes
   detailUntil: 120,
-  // Metres from which a house is no longer drawn: it is smaller than a pixel or two. Landmarks lose everything small from `big` on, and are gone from `landmark` on, and streets with them.
-  gone: { house: 1400, big: 900, landmark: 3600 },
+  // Metres from which a house is no longer drawn: it is smaller than a pixel or two. Landmarks are gone from `landmark` on, and streets with them.
+  gone: { house: 1400, landmark: 3600 },
+  // Landmarks get simpler in steps: two at the distances in landmarks.bin, and then at these. What is smaller than `drop` pixels is left out, and so is what is thinner than `thin`; round things become boxes below `box` pixels; lamps stay much longer, because they are seen at night.
+  simpler: { from: [450, 1200], drop: 1, thin: 0.08, box: 3, lamps: 0.25 },
   doorway: 0.7, // metres around the rooms of a landmark where somebody still counts as being inside, such as in a doorway
   acrossSquare: 260, // and this far from inside a landmark, which has high windows
   adjacent: 38, // metres: while somebody is indoors, houses further away than this are not drawn

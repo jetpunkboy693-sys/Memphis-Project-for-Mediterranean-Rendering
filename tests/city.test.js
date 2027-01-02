@@ -20,6 +20,8 @@ import { furnishRooms } from '../script/rooms.js';
 import { createRandom } from '../script/shorthands.js';
 import { buildAlley } from '../script/streetThings.js';
 import { createWorldOrigin } from '../script/worldOrigin.js';
+import { settle } from '../script/layers.js';
+import { findFights } from './findFights.js';
 import { buildingDir, packBuildings, readBuildingSources } from '../tools/compileBuildings.js';
 import { buildLandmarkFile, landmarkDir, LANDMARKS, packLandmarks } from '../tools/compileLandmarks.js';
 import { cityDir, packCities, readCitySources } from '../tools/compileCities.js';
@@ -561,4 +563,22 @@ test('both wings of a double door open and shut together', () => {
     found++;
   }
   assert.ok(found >= 4, `${found} double doors`);
+});
+
+test('no grass grows on any sidewalk, street or plot', () => {
+  for (const edge of network.edges) for (const side of [-1, 1]) for (let along = 1; along < edge.length; along += 3) for (const more of [-1, 0.5, 2, layout.network.walk - 0.1]) {
+    const { x, z } = spotOnEdge(edge, along, side * (network.half + more));
+    assert.equal(layout.greenAt(x, z), null, `${x.toFixed(1)}, ${z.toFixed(1)}`);
+    const spot = fromCity(memphis, x, z);
+    assert.ok(cities.isCovered(spot.x, spot.z), 'the grass of the fields stays out as well');
+  }
+  assert.ok(Array.from({ length: 2000 }, (_, i) => layout.greenAt(-380 + (i % 50) * 5, -140 + Math.floor(i / 50) * 7)).some((height) => height !== null), 'but it grows beside winding streets');
+});
+
+test('nothing on a house or a street flickers: no two faces that differ lie in the same plane', () => {
+  houses.forEach((house, i) => {
+    if (i % 4) return;
+    for (const level of [0, 1, 2]) assert.deepEqual(findFights(house.build(level)), [], `house ${i}, level ${level}`);
+  });
+  for (const alley of layout.alleys.slice(0, 40)) for (const detail of [0, 1]) assert.deepEqual(findFights(settle(buildAlley(alley, detail))), []);
 });

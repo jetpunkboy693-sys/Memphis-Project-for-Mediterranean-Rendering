@@ -6,7 +6,7 @@ const BASE = 1.7;
 
 /** @type {import('./kit.js').Source} */
 export const MUSEUM = {
-  name: 'National Museum of Aegypt', area: [-56, 56, -46, 32], top: 30, reach: [60, 420],
+  name: 'National Museum of Aegypt', area: [-56, 56, -46, 32], top: 30, reach: [60, 240],
   bodies: [[-11, 11, 17, -12, 6], [-44, -12, 9, -22, 4], [12, 44, 9, -22, 4], [-18, 18, 10, -38, -13]],
   trees: [{ at: [18, 21, 0.7], plant: 'date palm', size: 0.95, mirror: true, rows: [[5, 7, 0]] }, { at: [16, 9.4, 1], plant: 'henna', size: 0.8, mirror: true, rows: [[7, 4.2, 0]] }],
   build(building) {

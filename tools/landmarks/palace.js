@@ -6,7 +6,7 @@ const BASE = 2.4;
 
 /** @type {import('./kit.js').Source} */
 export const PALACE = {
-  name: 'Palace of the Pharaoh', area: [-64, 64, -62, 40], top: 46, reach: [70, 450],
+  name: 'Palace of the Pharaoh', area: [-64, 64, -62, 40], top: 46, reach: [70, 240],
   bodies: [[8.5, 27.5, 30, 16, 27], [-27.5, -8.5, 30, 16, 27], [-17, 17, 20, -50, -21], [-50, -18, 11, -48, -21], [18, 50, 11, -48, -21]],
   trees: [
     { at: [33, 3, 0.2], plant: 'date palm', size: 1.05, mirror: true, rows: [[2, 9, 0], [3, 0, -8]] }, { at: [16.4, 7, 0.7], plant: 'date palm', size: 0.8, mirror: true, rows: [[1], [3, 0, -8]] },

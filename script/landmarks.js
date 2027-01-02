@@ -5,6 +5,7 @@ import { OUTSIDE } from './culling.js';
 import { CITY, HOUSE, INTERIOR, STONE } from './config.js';
 import { EGYPTIAN } from './egyptian.js';
 import { ITEM, SPOTS } from './landmarkDecompresser.js';
+import { settle } from './layers.js';
 import { fillIn } from './names.js';
 import { createRandom, lerp } from './shorthands.js';
 import { INKS, signOf } from './signs.js';
@@ -184,7 +185,7 @@ export function buildLandmark(place, { palette, groups, landmarks, sculptures })
       hangLamp(pile, area);
       pile.part = PART.shell;
     });
-    return pile.blocks;
+    return settle(pile.blocks);
   }
 
   const rooms = areas.map(({ x0, x1, z0, z1, base, top: high, lampY, lamp }, number) => ({
@@ -199,6 +200,12 @@ export function buildLandmark(place, { palette, groups, landmarks, sculptures })
     if (kind === 'doors') return [{ ...both, y0, y1: beam, isDoor: true }, ...(y1 - beam > 0.5 ? [{ ...both, y0: beam, y1, isDoor: false, isPane: true }] : [])];
     return [{ x0, x1, y0, y1, z0, z1, a: wall.inner, b: wall.outer, isDoor: kind === 'door', isPane: isPane(kind) }];
   }));
+  // Stairs lead through a hole in the floor, and people look through it too.
+  areas.forEach(({ hole, base }, upper) => {
+    const rect = toRect(hole);
+    const lower = rect ? areas.findIndex((other) => Math.abs(other.top - base) < 0.6 && other.x0 < rect.x1 && other.x1 > rect.x0 && other.z0 < rect.z1 && other.z1 > rect.z0) : -1;
+    if (rect && lower >= 0) portals.push({ ...rect, y0: areas[lower].top, y1: base, a: lower, b: upper, isDoor: false });
+  });
   return {
     plan: { rooms }, kind: null, colors: COLORS, top, reach, width, depth, surfaces, portals, build, models, pits, texts,
     spots: [...spots, ...walls.flatMap((wall) => wall.openings.flatMap(({ kind, from, to, low }) => (kind === 'gate' ? [[...spotAt(wall, (from + to) / 2, 0, wall.low + low + 1.2), SPOTS.indexOf('locked'), 0]] : [])))],

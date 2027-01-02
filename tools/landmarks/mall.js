@@ -7,7 +7,7 @@
 const POOL = [37, 142];
 /** The green middle, 400 m long. It runs along x. @type {Source} */
 export const MALL = {
-  name: 'National Mall', area: [-203.5, 203.5, -43.5, 43.5], top: 62, reach: [60, 420], bodies: [],
+  name: 'National Mall', area: [-203.5, 203.5, -43.5, 43.5], top: 62, reach: [60, 240], bodies: [],
   trees: [
     // Two rows of palms along the lawns, with gaps in front of every entrance across the avenue, and shade trees behind them.
     { at: [112, 25.5, 0.2], plant: 'date palm', size: 1.05, mirror: true, rows: [[7, 12, 0], [2, 0, -51]] },

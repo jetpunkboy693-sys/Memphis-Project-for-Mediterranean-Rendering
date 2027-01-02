@@ -2,18 +2,19 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { PART, PATTERN } from '../script/blocks.js';
+import { PART, PATTERN, simplify } from '../script/blocks.js';
 import { CITY, PHYSICS } from '../script/config.js';
 import { ITEM, openLandmarks } from '../script/landmarkDecompresser.js';
 import { buildLandmark } from '../script/landmarks.js';
 import { nameStore, STORES as SORTS } from '../script/names.js';
-import { buildSculpture } from '../script/sculptures.js';
+import { buildSculpture, roughen } from '../script/sculptures.js';
 import { createRandom } from '../script/shorthands.js';
 import { signOf } from '../script/signs.js';
 import { buildLandmarkFile, landmarkDir, LANDMARKS, packLandmarks } from '../tools/compileLandmarks.js';
 import { HOMES } from '../tools/landmarks/homes.js';
 import { SCULPTURES } from '../tools/landmarks/sculptures.js';
 import { STORES } from '../tools/landmarks/stores.js';
+import { findFights } from './findFights.js';
 
 const packed = new Uint8Array(await readFile(new URL('landmarks.bin', landmarkDir)));
 const file = openLandmarks(packed);
@@ -177,5 +178,29 @@ test('every window has a room or glass behind it, never stone', () => {
     // Only domes and roofs of glass may be drawn; everything that can be reached is a real opening.
     assert.ok(profile !== -1 || y0 > 15, `${name}: a painted window at ${x0.toFixed(1)}, ${y0.toFixed(1)}, ${z0.toFixed(1)}`);
     assert.ok(plan.rooms.length && x1 > x0 && z1 > z0);
+  }
+});
+
+test('nothing flickers: no two faces that differ lie in the same plane', () => {
+  for (const { name, build } of buildings) for (const level of [0, 1, 2]) {
+    const [fight] = findFights(build(level));
+    assert.equal(fight, undefined, `${name}, level ${level}: ${JSON.stringify(fight)}`);
+  }
+});
+
+test('from far away, buildings and sculptures take few triangles', () => {
+  for (const { name, build, reach } of buildings) {
+    const costOf = (/** @type {import('../script/blocks.js').Block[]} */ blocks) => blocks.reduce((sum, { profile }) => sum + (profile >= 0 ? 70 : 8), 0);
+    const [near, middle, far, furthest] = [build(0), simplify(build(1), reach[0]), simplify(build(2), reach[1]), simplify(build(2), CITY.simpler.from[1])].map(costOf);
+    assert.ok(middle <= near && far <= middle && furthest <= far, `${name}: ${near}, ${middle}, ${far}, ${furthest}`);
+    assert.ok(far < 9000 && furthest < 2500, `${name}: ${far} triangles from ${reach[1]} m, ${furthest} from far away`);
+  }
+  for (const sculpture of file.sculptures) assert.ok(buildSculpture(roughen(sculpture)).positions.length / 9 <= 120);
+});
+
+test('people on the stairs see the floors above and below them', () => {
+  for (const { name, plan: { rooms }, portals } of buildings) {
+    const flights = file.landmarks[LANDMARKS.findIndex((other) => other.name === name)].rooms.flatMap(({ hole }, number) => (hole.length ? [number] : []));
+    for (const number of flights) assert.ok(portals.some(({ a, b, y0, y1 }) => b === number && a >= 0 && rooms[a].top <= y0 && y1 === rooms[number].base), `${name}: room ${number}`);
   }
 });

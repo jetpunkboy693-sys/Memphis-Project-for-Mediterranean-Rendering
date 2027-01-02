@@ -6,7 +6,7 @@ const BASE = 3.2; // metres; the floor of everything inside
 
 /** @type {import('./kit.js').Source} */
 export const COURT = {
-  name: 'Supreme Court of Aegypt', area: [-40, 40, -40, 32], top: 34, reach: [60, 420],
+  name: 'Supreme Court of Aegypt', area: [-40, 40, -40, 32], top: 34, reach: [60, 240],
   bodies: [[-14.5, 14.5, 17, -32.5, 4], [-31, -15.5, 12, -30, 2], [15.5, 31, 12, -30, 2]],
   trees: [
     { at: [22, 24, 0.7], plant: 'date palm', size: 0.95, mirror: true, rows: [[3, 6, 0]] },
