@@ -7,7 +7,7 @@
 const POOL = [37, 142];
 /** The green middle, 400 m long. It runs along x. @type {Source} */
 export const MALL = {
-  name: 'National Mall', area: [-203.5, 203.5, -43.5, 43.5], top: 62, reach: [60, 240], bodies: [],
+  name: 'National Mall', area: [-203, 203, -43, 43], top: 62, reach: [60, 240], bodies: [],
   trees: [
     // Two rows of palms along the lawns, with gaps in front of every entrance across the avenue, and shade trees behind them.
     { at: [112, 25.5, 0.2], plant: 'date palm', size: 1.05, mirror: true, rows: [[7, 12, 0], [2, 0, -51]] },
@@ -18,7 +18,7 @@ export const MALL = {
   build(building) {
     const { box, taper, round, use, pit, plaque } = building;
     const paving = /** @type {const} */ ({ pattern: 'paving', level: 2 });
-    for (const [x0, x1, z0, z1] of [[-203.5, 203.5, -43.5, -9], [-203.5, 203.5, 9, 43.5], [-203.5, -POOL[1], -9, 9], [-POOL[0], POOL[0], -9, 9], [POOL[1], 203.5, -9, 9]]) box([x0, x1, 0, 0.15, z0, z1], 'paving', paving);
+    for (const [x0, x1, z0, z1] of [[-203, 203, -43, -9], [-203, 203, 9, 43], [-203, -POOL[1], -9, 9], [-POOL[0], POOL[0], -9, 9], [POOL[1], 203, -9, 9]]) box([x0, x1, 0, 0.15, z0, z1], 'paving', paving);
     // A broad carpet of red and white stone leads along the water, and across it in the middle.
     for (const z of [-12.1, 12.1]) box([-198, 198, 0.13, 0.17, z - 1.7, z + 1.7], 'floorRed', { pattern: 'tiles', level: 2 });
     for (const z of [-13.95, -10.25, 10.25, 13.95]) box([-198, 198, 0.13, 0.18, z - 0.15, z + 0.15], 'marble', { level: 2 });
@@ -151,9 +151,55 @@ export function addWing(building, [x0, x1, z0, z1], [base, ceiling, top], { fron
   return own;
 }
 
-/** Desks, shelves and benches for an office. @param {Building} building @param {number} room @param {number} base @param {number[]} box x0, x1, z0, z1 of the free floor @param {number} [shelf] how big the shelves are */
-export function furnishOffice({ box, use }, room, base, [x0, x1, z0, z1], shelf = 1.1) {
+/** What people do in an office. @typedef {'desks' | 'council' | 'archive' | 'maps'} Work */
+/** Shelves along the back wall, and what its people need. @param {Building} building @param {number} room @param {number} base @param {number[]} box x0, x1, z0, z1 of the free floor @param {number} [shelf] how big the shelves are @param {Work} [work] desks: clerks in rows. council: one long table. archive: shelves from end to end. maps: tables with maps of the Nile */
+export function furnishOffice({ box, round, use }, room, base, [x0, x1, z0, z1], shelf = 1.1, work = 'desks') {
   const o = { room };
+  const [middle, wide] = [(x0 + x1) / 2, x1 - x0];
+  if (work === 'archive') {
+    // Two rows of shelves back to back, with a way between them, and a ladder.
+    const count = Math.floor((z1 - z0 - 4) / 3.2);
+    for (let i = 0; i < count; i++) for (const side of [-1, 1]) {
+      const [x, z] = [middle + side * wide * 0.22, z0 + 3.4 + i * 3.2];
+      use('scrolls', x, base, z, Math.min(1, (wide * 0.36) / 3), o);
+      use('scrolls', x, base, z, Math.min(1, (wide * 0.36) / 3), { ...o, turn: 2 });
+    }
+    for (let i = 0; i < 7; i++) box([middle - 0.3, middle + 0.3, base + 0.3 + i * 0.38, base + 0.36 + i * 0.38, z0 + 0.3, z0 + 0.38], 'wood', { pattern: 'wood', ...o });
+    for (const x of [-0.34, 0.28]) box([middle + x, middle + x + 0.06, base, base + 3, z0 + 0.3, z0 + 0.38], 'wood', { pattern: 'wood', ...o });
+    use('desk', middle, base, z1 - 2, 1.15, o);
+    return;
+  }
+  if (work === 'council') {
+    const [from, to] = [z0 + 3.6, z1 - 2.4];
+    box([middle - 0.95, middle + 0.95, base + 0.78, base + 0.9, from, to], 'wood', { pattern: 'wood', solid: true, ...o });
+    for (const z of [from + 0.5, (from + to) / 2, to - 0.5]) box([middle - 0.5, middle + 0.5, base, base + 0.78, z - 0.2, z + 0.2], 'bronze', { pattern: 'wood', ...o });
+    const chairs = Math.floor((to - from) / 1.5);
+    for (const side of [-1, 1]) use('chair', middle + side * 1.55, base, from + 0.8, 1.05, { ...o, turn: side > 0 ? 3 : 1, rows: [[chairs, 0, 0, (to - from - 1.6) / (chairs - 1)]] });
+    for (let i = 0; i < chairs; i++) {
+      const z = from + 0.8 + (i * (to - from - 1.6)) / (chairs - 1);
+      box([middle + (i % 2 ? 0.25 : -0.75), middle + (i % 2 ? 0.7 : -0.3), base + 0.9, base + 0.92, z - 0.16, z + 0.16], 'linen', { pattern: 'reed', ...o });
+      if (i % 3 === 1) round(middle, base + 0.9, z, 0.13, 0.34, 'vase', 'blue', o);
+    }
+    box([middle - 2.1, middle + 2.1, base, base + 0.02, from - 0.5, to + 0.5], 'red', { pattern: 'rug', ...o });
+    use('papyrus', middle, base + 1.2, z0 + 0.03, 1.3, o);
+    return;
+  }
+  if (work === 'maps') {
+    const count = Math.max(1, Math.floor((z1 - z0 - 4) / 5));
+    for (let i = 0; i < count; i++) {
+      const z = z0 + 4.2 + i * 5;
+      box([middle - wide * 0.27, middle + wide * 0.27, base + 0.84, base + 0.94, z - 1.1, z + 1.1], 'wood', { pattern: 'wood', solid: true, ...o });
+      for (const x of [-0.23, 0.23]) box([middle + wide * x - 0.15, middle + wide * x + 0.15, base, base + 0.84, z - 0.8, z + 0.8], 'bronze', { pattern: 'wood', ...o });
+      box([middle - wide * 0.24, middle + wide * 0.24, base + 0.94, base + 0.95, z - 0.95, z + 0.95], i % 2 ? 'sand' : 'green', { pattern: 'cloth', extra: 9, ...o });
+      // The river with its bends, and towns as little houses.
+      for (let n = 0; n < 8; n++) box([middle + wide * (n * 0.055 - 0.22), middle + wide * (n * 0.055 - 0.165) + 0.02, base + 0.95, base + 0.96, z + [0, 0.18, 0.3, 0.16, -0.06, -0.24, -0.12, 0.08][n] - 0.12, z + [0, 0.18, 0.3, 0.16, -0.06, -0.24, -0.12, 0.08][n] + 0.12], 'blue', o);
+      for (let n = 0; n < 5; n++) box([middle + wide * (n * 0.09 - 0.19), middle + wide * (n * 0.09 - 0.19) + 0.16, base + 0.95, base + 1.06, z + (n % 2 ? 0.5 : -0.62), z + (n % 2 ? 0.66 : -0.46)], n % 2 ? 'red' : 'cream', o);
+      use('chair', middle, base, z + 1.7, 1.05, { ...o, turn: 2 });
+    }
+    use('papyrus', middle - wide * 0.24, base + 1.2, z0 + 0.03, 1.05, o);
+    use('papyrus', middle + wide * 0.24, base + 1.2, z0 + 0.03, 1.05, o);
+    return;
+  }
   const shelves = Math.floor((x1 - x0) / (3.1 * shelf));
   for (let i = 0; i < shelves; i++) use('scrolls', x0 + ((x1 - x0) * (i + 0.5)) / shelves, base, z0 + 0.03, shelf, o);
   const [columns, rows] = [Math.max(1, Math.round((x1 - x0) / 5)), Math.max(1, Math.floor((z1 - z0 - 3) / 4.6))];

@@ -9,9 +9,9 @@ import { clamp, lerp } from './shorthands.js';
 /** @typedef {{ x: number, z: number }} Spot */
 /** One end of an edge at a node. isStart: the edge begins here. clear: metres from the node at which the crossing ends, and lines and lights begin. @typedef {{ edge: Edge, isStart: boolean, clear: number }} Arm */
 /** @typedef {{ x: number, z: number, arms: Arm[] }} Node */
-/** A piece of street between two nodes. lengths: metres from its start to each point. isBend: it was drawn by hand, not made from a grid. bays: where cars can park; side: 1 = on its right, -1 = on its left; from, to: metres from its start. island: the middle of the roundabout that it runs around.
- * @typedef {{ points: Spot[], lengths: number[], length: number, from: Node, to: Node, isBend: boolean, island: Spot | null, bays: { side: number, from: number, to: number }[] }} Edge */
-/** @typedef {{ points: Spot[], isBend: boolean }} Line */
+/** A piece of street between two nodes. lengths: metres from its start to each point. isBend: it was drawn by hand, not made from a grid. isBare: no houses stand along it. bays: where cars can park; side: 1 = on its right, -1 = on its left; from, to: metres from its start. island: the middle of the roundabout that it runs around.
+ * @typedef {{ points: Spot[], lengths: number[], length: number, from: Node, to: Node, isBend: boolean, isBare: boolean, island: Spot | null, bays: { side: number, from: number, to: number }[] }} Edge */
+/** @typedef {{ points: Spot[], isBend: boolean, isBare?: boolean }} Line */
 
 const MERGE = 2; // metres; nodes closer together than this are one
 const SNAP = 14; // metres; the end of a winding street joins another street this near
@@ -143,12 +143,12 @@ export function joinRoads(lines, half, walk, random) {
     if (!node) nodes.push((node = { x: spot.x, z: spot.z, arms: [] }));
     return node;
   };
-  /** @param {Spot[]} points @param {boolean} isBend @param {Spot | null} island */
-  const addEdge = (points, isBend, island = null) => {
+  /** @param {Spot[]} points @param {Line | Edge} of what it is a piece of @param {Spot | null} island */
+  const addEdge = (points, { isBend, isBare = false }, island = null) => {
     const [from, to] = [nodeAt(points[0]), nodeAt(points[points.length - 1])];
     const ends = [{ x: from.x, z: from.z }, ...points.slice(1, -1), { x: to.x, z: to.z }];
     const lengths = measure(ends);
-    const edge = { points: ends, lengths, length: lengths[lengths.length - 1], from, to, isBend, island, bays: [] };
+    const edge = { points: ends, lengths, length: lengths[lengths.length - 1], from, to, isBend, isBare, island, bays: [] };
     if (from === to && edge.length < 20) return;
     from.arms.push({ edge, isStart: true, clear: 0 });
     to.arms.push({ edge, isStart: false, clear: 0 });
@@ -167,7 +167,7 @@ export function joinRoads(lines, half, walk, random) {
     cuts.sort((a, b) => a - b);
     const apartEnough = cuts.filter((cut, i) => i === 0 || (cut - cuts[i - 1] > MERGE && (cut === total || total - cut > MERGE)));
     if (apartEnough[apartEnough.length - 1] !== total) apartEnough[apartEnough.length - 1] = total;
-    for (let i = 1; i < apartEnough.length; i++) addEdge(cutLine(line.points, apartEnough[i - 1], apartEnough[i]), line.isBend);
+    for (let i = 1; i < apartEnough.length; i++) addEdge(cutLine(line.points, apartEnough[i - 1], apartEnough[i]), line);
   });
 
   // --- Roundabouts ---
@@ -176,7 +176,7 @@ export function joinRoads(lines, half, walk, random) {
   const { radius, chance } = CITY.roundabout;
   for (const node of [...nodes]) {
     const isLucky = random() < chance; // always asked, so that one crossing does not change the luck of the others
-    if (!isLucky || node.arms.length < 3 || islands.some((other) => apart(other, node) < 90) || node.arms.some(({ edge }) => edge.length < 36 || edge.from === edge.to)) continue;
+    if (!isLucky || node.arms.length < 3 || islands.some((other) => apart(other, node) < 90) || node.arms.some(({ edge }) => edge.isBare || edge.length < 36 || edge.from === edge.to)) continue;
     const middle = { x: node.x, z: node.z };
     islands.push(middle);
     nodes.splice(nodes.indexOf(node), 1);
@@ -191,14 +191,14 @@ export function joinRoads(lines, half, walk, random) {
       const meet = isStart ? points[0] : points[points.length - 1];
       return { edge, points, angle: Math.atan2(meet.z - middle.z, meet.x - middle.x) };
     }).sort((a, b) => a.angle - b.angle);
-    ends.forEach(({ edge, points }) => addEdge(points, edge.isBend));
+    ends.forEach(({ edge, points }) => addEdge(points, edge));
     ends.forEach(({ angle }, i) => {
       const next = ends[(i + 1) % ends.length].angle + (i === ends.length - 1 ? Math.PI * 2 : 0);
       const count = Math.max(2, Math.ceil((next - angle) / 0.36));
       addEdge(Array.from({ length: count + 1 }, (_, n) => {
         const turn = lerp(angle, next, n / count);
         return { x: middle.x + Math.cos(turn) * radius, z: middle.z + Math.sin(turn) * radius };
-      }), false, middle);
+      }), { points: [], isBend: false }, middle);
     });
   }
 
@@ -259,8 +259,8 @@ const NUMBERS = 8; // x, y, z, kind, metres along the street, metres to the righ
 /** One corner: its NUMBERS, and how much nearer its own street is than any other one. @typedef {{ numbers: number[], own: number }} Corner */
 
 /** All streets, sidewalks, kerbs and green ground of a city as triangles. @param {Network} network @param {(x: number, z: number) => number} depthOfGround metres that a spot lies inside the green ground beside winding streets and in the blocks of a grid; below 0 is outside
- * @param {{ x0: number, x1: number, z0: number, z1: number }} area that could have green ground */
-export function paveStreets({ nodes, edges, half, walk, findRoad }, depthOfGround, area) {
+ * @param {{ x0: number, x1: number, z0: number, z1: number }} area that could have green ground @param {(x: number, z: number) => number} [awayFromPits] metres to the nearest basin of a building, which cuts a hole into the green ground */
+export function paveStreets({ nodes, edges, half, walk, findRoad }, depthOfGround, area, awayFromPits = () => 99) {
   /** @type {number[]} */
   const out = [];
   /** Keeps the part of a shape that its own street is nearest to, and cuts it into triangles. @param {Corner[]} corners */
@@ -378,7 +378,7 @@ export function paveStreets({ nodes, edges, half, walk, findRoad }, depthOfGroun
     if (spots.every(({ depth }) => depth <= 0)) continue;
     const corners = spots.map(({ x: atX, z: atZ, depth }) => {
       const { away } = findRoad(atX, atZ);
-      return { numbers: [atX, greenHeight(depth), atZ, PAVING.ground, atX, Math.min(away, 99) - half - walk, -9, -9], own: Math.min(away, 99) - (half + walk - 0.4) };
+      return { numbers: [atX, greenHeight(depth), atZ, PAVING.ground, atX, Math.min(away, 99) - half - walk, -9, -9], own: Math.min(Math.min(away, 99) - (half + walk - 0.4), awayFromPits(atX, atZ) - 1.5) };
     });
     addClipped(corners);
   }

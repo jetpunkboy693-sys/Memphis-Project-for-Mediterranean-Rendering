@@ -98,10 +98,15 @@ function createField({ positions, normals }, material) {
   };
 }
 
-/** The streets of a city. @param {import('./cityLayout.js').Layout} layout */
-function createStreets({ network, depthOfGround, bounds }) {
+/** The streets of a city. @param {import('./cityLayout.js').Layout} layout @param {{ lot: Stand, pits: number[][] }[]} landmarks */
+function createStreets({ network, depthOfGround, bounds }, landmarks) {
+  const pits = landmarks.flatMap(({ lot, pits: own }) => own.map(([x0, x1, z0, z1]) => ({ lot, x0, x1, z0, z1 })));
+  const awayFromPits = (/** @type {number} */ x, /** @type {number} */ z) => pits.reduce((least, { lot, x0, x1, z0, z1 }) => {
+    const own = placeFrom(lot, x, z);
+    return Math.min(least, Math.max(x0 - own.x, own.x - x1, z0 - own.z, own.z - z1));
+  }, 99);
   const around = network.reach;
-  const buffer = new THREE.InterleavedBuffer(paveStreets(network, depthOfGround, { x0: bounds.x0 - around, x1: bounds.x1 + around, z0: bounds.z0 - around, z1: bounds.z1 + around }), PAVING_NUMBERS);
+  const buffer = new THREE.InterleavedBuffer(paveStreets(network, depthOfGround, { x0: bounds.x0 - around, x1: bounds.x1 + around, z0: bounds.z0 - around, z1: bounds.z1 + around }, awayFromPits), PAVING_NUMBERS);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.InterleavedBufferAttribute(buffer, 3, 0));
   geometry.setAttribute('kind', new THREE.InterleavedBufferAttribute(buffer, 1, 3));
@@ -230,7 +235,7 @@ function createCity(city, { kinds, specials }, landmarkFile, sculptures) {
   });
   const landmarks = layout.places.map((place) => {
     const building = buildLandmark(place, landmarkFile);
-    return Object.assign(raise(place, building, boxAround(place, building.width / 2, building.depth / 2, building.top), building.reach), {
+    return Object.assign(raise(place, building, boxAround(place, Math.max(place.area[1], building.width / 2), Math.max(-place.area[2], place.area[3] + place.reach, building.depth / 2), building.top), building.reach), {
       /** Its sculptures, in the metres of the city. */
       sculptures: building.models.map((model) => ({ ...model, ...placeAt(place, model.x, model.z), yaw: model.yaw + place.turn })),
       /** Every thing outside that throws a shadow: columns, statues, trees in tubs. @type {number[][] | null} */
@@ -265,7 +270,7 @@ function createCity(city, { kinds, specials }, landmarkFile, sculptures) {
   const things = [
     ...layout.lights.map((stand) => createThing(stand, 1.5, 1.5, high + 0.6, 190, buildLight)),
     ...layout.signals.map((signal) => createThing(signal, 0.3, 0.3, 3.6, 150, (detail) => buildSignal(signal.phase, detail))),
-    ...layout.alleys.map((alley) => createThing(alley, Math.max(alley.width / 2, ...alley.sides.map(Math.abs)) + 0.6, alley.depth / 2 + alley.reach, 4, alley.sort === 'gap' ? 60 : 110, (detail) => buildAlley(alley, detail), alley.sort === 'gap' ? 16 : 30)),
+    ...layout.alleys.map((alley) => createThing(alley, Math.max(alley.width / 2, ...alley.sides.map(Math.abs)) + 0.6, alley.depth / 2 + alley.reach, 4, alley.sort === 'gap' ? 60 : alley.sort === 'boulevard' ? 300 : 110, (detail) => buildAlley(alley, detail), alley.sort === 'gap' ? 16 : 30)),
     ...layout.gardens.map((garden) => createThing(garden, garden.width / 2, garden.depth / 2, 2.4, 220, (detail) => (garden.width > 8 ? buildGarden(garden, detail) : buildPocketGarden(garden, detail)), 55)),
     ...layout.network.islands.map((island, i) => createThing({ ...island, turn: 0 }, 3, 3, 1.5, 250, (detail) => buildIsland(city.seed + i, detail), 50)),
   ];
@@ -277,7 +282,7 @@ function createCity(city, { kinds, specials }, landmarkFile, sculptures) {
 
   // --- Meshes ---
   const fields = { cubes: createField(CUBE, MATERIALS.cubes), rounds: createField(ROUND, MATERIALS.rounds), tapers: createField(TAPER, MATERIALS.tapers), blossoms: createField(BLOSSOM, MATERIALS.blossoms), panes: createField(CUBE, MATERIALS.panes) };
-  const streets = layout.network.edges.length ? createStreets(layout) : new THREE.Mesh(new THREE.BufferGeometry(), MATERIALS.street); // a monument may stand alone
+  const streets = layout.network.edges.length ? createStreets(layout, landmarks) : new THREE.Mesh(new THREE.BufferGeometry(), MATERIALS.street); // a monument may stand alone
   const mesh = new THREE.Group();
   mesh.rotation.y = city.turn;
   mesh.add(streets, fields.cubes.mesh, fields.rounds.mesh, fields.tapers.mesh, fields.blossoms.mesh, modelField.group, fields.panes.mesh);
@@ -571,6 +576,7 @@ export function createCities(scene, origin, files) {
     // The lanterns of a boulevard hang as far apart as the two heads of a streetlight, only lower.
     const low = found.mesh.position.y + CITY.kerb + CITY.boulevard.high - 0.1;
     const fires = found.landmarks.flatMap((building) => {
+      if (!building.fires && building.top < 25 && !isIn(building.whole, spot.x, spot.z, 90)) return []; // only from far away is a light on top of a monument worth it
       building.fires ??= building.build(1).filter(({ pattern, x0, x1, part }) => part === PART.outside && pattern === PATTERN.glow && x1 - x0 > 0.28).map(({ x0, x1, y1, z0, z1 }) => ({ ...placeAt(building.lot, (x0 + x1) / 2, (z0 + z1) / 2), y: y1 + 0.35 }));
       return building.fires.map(({ x, y, z }) => ({ light: { x, z, turn: (y > 25 ? 200 : 100) - found.city.turn }, y: found.mesh.position.y + y }));
     });

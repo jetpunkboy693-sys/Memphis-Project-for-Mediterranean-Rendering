@@ -326,9 +326,9 @@ export const CITY = {
   blend: 55,
   depthPull: 0.003, // the same as for shapes: keeps distant ground from poking through
   // Blocks between grid streets: how many cells wide they can be, and how deep each row of houses and the alley between the two rows are.
-  grid: { across: [10, 14], row: 4, alley: 1, houses: [3, 3, 4, 4, 5] },
+  grid: { across: [10, 14], row: 4.5, alley: 2, houses: [3, 3, 4, 4, 5] }, // row: 18 m, as deep as the biggest stores
   // Winding streets: widths and depths of the plots along them, in cells. gap: metres between two plots, which become small alleys with flowers. ground: metres of green beyond the sidewalk.
-  winding: { houses: [3, 3, 4], depths: [3, 3, 4], gap: [2.4, 5], ground: 20, step: 2.5 },
+  winding: { houses: [3, 3, 4], depths: [3, 3, 4], gap: [2.4, 5], ground: 20, step: 2.5, widest: 17 }, // widest: metres of other buildings that stand there too
   roundabout: { radius: 6, chance: 0.14 }, // radius: of the middle of its road
   lights: { every: 24, high: 4.6, arm: 1.25, reach: 14, power: 2.7, fade: 0.085, block: 0.125, most: 40, rays: 10, beacon: 75, color: [255, 206, 132] }, // streetlights. fade: how quickly their light gets less with distance. block: metres; it is drawn in squares of this size. most: that can shine at the same time, the nearest first, and the first `rays` of them throw shadows. beacon: metres around a light on top of a monument that it reaches
   signals: { seconds: 14, yellow: 0.14, back: 1.2 }, // traffic lights: a whole round, the share of it that is yellow, and metres between the next street and where a crossing ends
@@ -338,7 +338,8 @@ export const CITY = {
   parking: { long: 5.4, deep: 2.1, most: 3, apart: 0.35, chance: 0.85, color: [108, 103, 102] },
   gap: { depth: 12, every: [1.1, 2.2] }, // the narrow alleys between two houses of a grid: how deep they are, and metres between the bins and boxes in them
   // Boulevards for people behind the houses of a grid. every: metres between two pairs of lantern posts. high: of their lights.
-  boulevard: { every: 8, high: 3.15 },
+  // way: metres that stay free in the middle. markets: share of them with stalls.
+  boulevard: { every: 8, high: 3.15, way: 4.2, markets: 0.45 },
   // reach: metres from which a door can be opened. seconds: that it takes. most: doors that can be open at the same time. shutsAt: metres from the player at which it falls shut.
   doors: { reach: 2.1, seconds: 0.45, most: 8, shutsAt: 30 },
   openFront: [13, 26], // metres to both sides and ahead of the middle of a landmark where no street trees stand

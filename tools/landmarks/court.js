@@ -73,7 +73,7 @@ export const COURT = {
     for (const side of [-1, 1]) {
       const [x0, x1] = side > 0 ? [15.4, 31] : [-31, -15.4];
       const wing = addWing(building, [x0, x1, -30, 2], [2.3, 9.3, 12], { front: [side * 19.2, side * 27.2], [side > 0 ? 'right' : 'left']: [-23.8, -16.8, -9.8, -2.8], size: [1.8, 1.2, 6.2] });
-      furnishOffice(building, wing, 2.3, [x0 + 0.7, x1 - 0.7, -29.4, 1.4]);
+      furnishOffice(building, wing, 2.3, [x0 + 0.7, x1 - 0.7, -29.4, 1.4], 1.1, side < 0 ? 'archive' : 'desks');
       box([x0, x1, 11.6, 12, -30, 2], 'marbleDark', { level: 2 });
       addFrieze(building, [x0, x1, -30, 2], 9.6, 11, 'marble', 1.3);
       addCornice(building, [x0, x1, -30, 2], 12, 1.1);

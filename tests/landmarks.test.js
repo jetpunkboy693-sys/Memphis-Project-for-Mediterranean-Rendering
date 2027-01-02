@@ -19,19 +19,19 @@ import { findFights } from './findFights.js';
 const packed = new Uint8Array(await readFile(new URL('landmarks.bin', landmarkDir)));
 const file = openLandmarks(packed);
 const buildings = LANDMARKS.map(({ name, area }, number) => {
-  const building = buildLandmark({ number, x: 0, z: 0, turn: 0, width: area[1] - area[0], depth: area[3] - area[2], seed: 5, area, trees: [] }, file);
+  const building = buildLandmark({ number, x: 0, z: 0, turn: 0, width: area[1] - area[0], depth: area[3] - area[2], seed: 5, area, trees: [], isScattered: false, isOpen: false, reach: 0 }, file);
   return { name, area, ...building, blocks: building.build(0) };
 });
 
 test('the file is up to date, small, and keeps every number', () => {
   assert.deepEqual(packLandmarks(buildLandmarkFile()), packed, 'run: npm run landmarks');
-  assert.ok(packed.length < 45000, `${packed.length} bytes`);
+  assert.ok(packed.length < 60000, `${packed.length} bytes`);
   assert.throws(() => openLandmarks(new Uint8Array([1, 2, 3, 4, 5])), /Not a landmark/);
   assert.equal(new Set(LANDMARKS.map(({ name }) => name)).size, LANDMARKS.length);
 });
 
 /** Rooms that stay shut; they only show through windows and grilles. */
-const SHUT = { 'Supreme Court of Aegypt': [2, 3], 'Parliament of Aegypt': [0, 1, 2], 'Palace of the Pharaoh': [0, 3], 'National Bank of Aegypt': [1], 'National Library': [1, 2] };
+const SHUT = { 'Supreme Court of Aegypt': [2, 3], 'Parliament of Aegypt': [0, 1, 2], 'Palace of the Pharaoh': [0, 3], 'National Bank of Aegypt': [1], 'National Library': [1, 2], 'Stock Exchange of Aegypt': [1, 2] };
 const CELL = 0.2;
 
 /** Every spot that somebody can walk to from the street in front. Gives back the numbers of the rooms they get into, and the highest floor. @param {typeof buildings[0]} building */
@@ -118,7 +118,7 @@ test('sculptures are closed, low-poly, and lose their finest parts far away', ()
   Object.keys(SCULPTURES).forEach((name, i) => {
     const [near, far] = [buildSculpture(file.sculptures[i]), buildSculpture(file.sculptures[i], true)];
     const count = near.positions.length / 9;
-    assert.ok(count > 200 && count < (name === 'sphinx' ? 320 : 2400), `${name} has ${count} triangles`);
+    assert.ok(count > 200 && count < (name === 'sphinx' ? 320 : name === 'apisBull' ? 900 : 2400), `${name} has ${count} triangles`);
     assert.ok(far.positions.length <= near.positions.length);
     assert.ok(near.positions.every(Number.isFinite) && near.normals.every(Number.isFinite));
     // All sides of a closed shape add up to nothing: no hole, and none turned inside out.

@@ -5,7 +5,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { createNumberCoder } from '../script/bitPacker.js';
 import { BLOCK, CITIES_MAGIC, codeCity, codePlaces } from '../script/cityDecompresser.js';
 import { layOutCity } from '../script/cityLayout.js';
-import { PLANTS } from '../script/config.js';
+import { CITY, PLANTS } from '../script/config.js';
 import { loadTerrain } from '../script/proceduralGenerator.js';
 import { readBuildingSources } from './compileBuildings.js';
 import { LANDMARKS } from './compileLandmarks.js';
@@ -27,24 +27,42 @@ function readBlock(letter, specials, names) {
   if (letter === '.') return BLOCK.empty;
   if (letter === '*') return BLOCK.procedural;
   if (letter === 'g') return BLOCK.garden;
+  if (letter === 'p') return BLOCK.play;
   const number = names.indexOf(specials?.[letter]);
   if (number < 0) throw new Error(`cities.json: "${letter}" is no kind of block. List it under "specials", with the name of a special building`);
   return BLOCK.special + number;
 }
 
-/** A landmark that stands somewhere, with the ground and the trees it brings along. @param {{ landmark: string, x?: number, z?: number, turn?: number }} site @returns {import('../script/cityDecompresser.js').Site} */
-function readSite({ landmark, x = 0, z = 0, turn = 0 }) {
+/** A landmark with the ground and the trees it brings along. @param {string} landmark */
+function readLandmark(landmark) {
   const number = LANDMARKS.findIndex(({ name }) => name === landmark);
   if (number < 0) throw new Error(`cities.json: there is no landmark called ${landmark}`);
-  const { area, trees = [] } = LANDMARKS[number];
+  const { area, trees = [], bodies } = LANDMARKS[number];
   return {
-    number, x, z, turn: (turn / 180) * Math.PI, area,
+    number, area, isFull: bodies.length > 0 && bodies[0][1] - bodies[0][0] > area[1] - area[0] - 3.2,
     trees: trees.flatMap(({ at: [treeX, treeZ, up = 0.15], plant, size, rows = [], mirror = false }) => {
       // Every row but the first becomes a list of its own.
       const [[count, stepX = 0, stepZ = 0] = [1], [more, moreX = 0, moreZ = 0] = [1]] = rows;
       return Array.from({ length: more }, (_, i) => ({ x: treeX + i * moreX, z: treeZ + i * moreZ, up, id: findPlants([plant])[0], size, count, stepX, stepZ, isPair: mirror }));
     }),
   };
+}
+
+/** One that stands somewhere. @param {{ landmark: string, x?: number, z?: number, turn?: number }} site @returns {import('../script/cityDecompresser.js').Site} */
+function readSite({ landmark, x = 0, z = 0, turn = 0 }) {
+  const { number, area, trees } = readLandmark(landmark);
+  return { number, x, z, turn: (turn / 180) * Math.PI, area, trees };
+}
+
+const ROW = CITY.grid.row * CITY.cell;
+/** What can stand on any plot. @param {{ shares: number[], plots: Record<string, number>, play: Record<string, number> }} [mix] names, and how often each one comes @returns {import('../script/cityDecompresser.js').Mix} */
+function readMix({ shares, plots, play } = { shares: [0, 0], plots: {}, play: {} }) {
+  const read = (/** @type {Record<string, number>} */ list, /** @type {boolean} */ isOpen) => Object.entries(list).map(([name, weight]) => {
+    const own = readLandmark(name);
+    if (!isOpen && own.area[3] - own.area[2] > ROW) throw new Error(`cities.json: ${name} is too deep for a plot`);
+    return { ...own, weight, isOpen };
+  });
+  return { shares, choices: [...read(plots, false), ...read(play, true)] };
 }
 
 /** Buildings side by side, with their fronts on one line: each takes as much room as its ground is wide. @param {{ x: number, z: number, apart?: number, landmarks: string[] }} row x, z: where its left end and that line are */
@@ -60,15 +78,15 @@ function lineUp({ x, z, apart = 0, landmarks }) {
 /** @param {{ cities: any[] }} source @param {string} streets the drawing @param {string[]} specialNames @param {(x: number, z: number) => Promise<number>} measureLand height of the land at a place @returns {Promise<City[]>} */
 export const readCities = ({ cities }, streets, specialNames, measureLand) => {
   const drawn = readDrawing(streets, HANDLES);
-  return Promise.all(cities.map(async ({ name, x, z, height, turn = 0, seed = 0, road = 7, sidewalk = 3.5, trees, shrubs, grids = [], specials, sites = [], row, streets: straight = [], isBare = false }) => ({
+  return Promise.all(cities.map(async ({ name, x, z, height, turn = 0, seed = 0, road = 7, sidewalk = 3.5, trees, shrubs, grids = [], specials, sites = [], row, mix, streets: straight = [] }) => ({
     x: Math.round(x), z: Math.round(z), y: height ?? await measureLand(x, z), turn: (turn / 180) * Math.PI, seed, road, sidewalk, trees: findPlants(trees), shrubs: findPlants(shrubs),
     grids: grids.map((/** @type {{ x: number, z: number, plan: string[] }} */ { x: gridX, z: gridZ, plan }) => {
       const columns = plan[0].length;
       if (plan.some((row) => row.length !== columns)) throw new Error(`${name}: every row of a plan must be equally long`);
       return { x: gridX, z: gridZ, columns, rows: plan.length, plan: plan.flatMap((row) => [...row].map((letter) => readBlock(letter, specials, specialNames))) };
     }),
-    bends: drawn.filter(({ layer }) => layer === name).flatMap(({ rings }) => rings.map(({ points }) => ({ handles: points.map((spot) => ({ x: Math.round(spot.x), z: Math.round(spot.z) })) }))).concat(straight.map((/** @type {number[][]} */ line) => ({ handles: line.map(([atX, atZ]) => ({ x: atX, z: atZ })) }))),
-    sites: [...sites.map(readSite), ...(row ? lineUp(row) : [])], isBare,
+    bends: drawn.filter(({ layer }) => layer === name).flatMap(({ rings }) => rings.map(({ points }) => ({ isBare: false, handles: points.map((spot) => ({ x: Math.round(spot.x), z: Math.round(spot.z) })) }))).concat(straight.map((/** @type {number[][]} */ line) => ({ isBare: true, handles: line.map(([atX, atZ]) => ({ x: atX, z: atZ })) }))),
+    sites: [...sites.map(readSite), ...(row ? lineUp(row) : [])], mix: readMix(mix),
   })));
 };
 

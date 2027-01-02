@@ -210,4 +210,33 @@ export const SCULPTURES = {
     cut('y', 'round', 'blue', [[0.05, 0, 0.02, 0.36, 0.26], [0.16, 0, 0.03, 0.35, 0.26], [0.3, 0, 0, 0.2, 0.17]], { pattern: 'stripes', extra: 0.025 });
     addHead(stone, GOLDEN, 0.4, 0, 0.46, { lappets: 0.34 });
   },
+
+  /** Apis, the holy bull of Memphis, 3.4 m long and 2.9 m high: black with a white blaze, a golden cloth, and the sun between his horns. Big flat faces, like the sphinx. */
+  apisBull({ cut, solid }) {
+    // Body: flanks, back and belly. The shoulders are higher and wider than the rump.
+    cut('z', 'bevel', 'black', [[-1.5, 0, 1.42, 0.34, 0.42, 0.06], [-1.25, 0, 1.4, 0.5, 0.52], [-0.3, 0, 1.36, 0.5, 0.5], [0.45, 0, 1.48, 0.58, 0.62], [0.95, 0, 1.56, 0.46, 0.52], [1.25, 0, 1.66, 0.3, 0.36]]);
+    cut('z', 'bevel', 'black', [[0.1, 0, 1.96, 0.24, 0.16, 0.06], [0.5, 0, 2.08, 0.28, 0.2], [0.95, 0, 1.96, 0.2, 0.18, 0.04]]); // the hump
+    cut('z', 'wedge', 'black', [[0.75, 0, 1.0, 0.16, -0.3], [1.3, 0, 1.18, 0.1, -0.26]]); // the dewlap under his neck
+    // Legs: each a thigh, a shin and a hoof.
+    for (const [z, x] of [[0.62, 0.34], [-1.12, 0.32]]) {
+      cut('y', 'box', 'black', [[0.14, x, z, 0.11, 0.12], [0.62, x, z - 0.03, 0.12, 0.13], [1.2, x, z, 0.19, 0.28]], { pair: true });
+      cut('y', 'box', 'stoneShade', [[0, x, z + 0.03, 0.14, 0.17], [0.16, x, z + 0.01, 0.12, 0.14]], { pair: true });
+    }
+    // The head, a little lowered, with a white blaze down to the nose.
+    cut('z', 'bevel', 'black', [[1.1, 0, 1.86, 0.24, 0.28], [1.36, 0, 1.86, 0.29, 0.31], [1.62, 0, 1.72, 0.2, 0.25], [1.9, 0, 1.55, 0.18, 0.19], [1.97, 0, 1.53, 0.18, 0.19, 0.05]]);
+    cut('z', 'box', 'white', [[1.3, 0, 2.02, 0.09, 0.15], [1.66, 0, 1.9, 0.1, 0.1], [1.9, 0, 1.7, 0.07, 0.06]]);
+    cut('z', 'box', 'roseDark', [[1.9, 0.09, 1.54, 0.045, 0.04], [1.985, 0.09, 1.54, 0.045, 0.04]], { pair: true });
+    cut('x', 'box', 'gold', [[0.2, 1.5, 1.87, 0.06, 0.045], [0.285, 1.5, 1.87, 0.06, 0.045]], { pair: true });
+    cut('x', 'bevel', 'black', [[0.24, 1.24, 1.95, 0.07, 0.07], [0.58, 1.18, 1.88, 0.05, 0.09]], { pair: true }); // ears
+    // Horns that open like a lyre, and the sun in them.
+    cut('x', 'box', 'bone', [[0.12, 1.32, 2.18, 0.08, 0.09], [0.4, 1.34, 2.24, 0.07, 0.08]], { pair: true });
+    cut('y', 'box', 'bone', [[2.17, 0.4, 1.34, 0.08, 0.07], [2.5, 0.47, 1.36, 0.06, 0.06], [2.82, 0.36, 1.38, 0.02, 0.02]], { pair: true });
+    cut('z', 'round', 'gold', [[1.3, 0, 2.46, 0.3, 0.3], [1.36, 0, 2.46, 0.32, 0.32], [1.42, 0, 2.46, 0.3, 0.3]], { pattern: 'metal' });
+    // A cloth of gold and red over his back, a collar, and his tail.
+    cut('z', 'bevel', 'red', [[-0.95, 0, 1.42, 0.535, 0.535], [-0.1, 0, 1.42, 0.545, 0.545]], { pattern: 'stripes', extra: 0.12 });
+    cut('z', 'bevel', 'gold', [[0.9, 0, 1.58, 0.5, 0.56], [1.02, 0, 1.6, 0.44, 0.5]], { pattern: 'metal' });
+    cut('y', 'box', 'black', [[0.5, 0, -1.6, 0.06, 0.06], [0.75, 0, -1.58, 0.05, 0.05], [1.6, 0, -1.5, 0.05, 0.05]]);
+    solid([-0.6, 0.6, 0, 2.1, -1.6, 1.1]);
+    solid([-0.35, 0.35, 0.9, 2.8, 1.1, 2]);
+  },
 };

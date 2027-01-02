@@ -89,7 +89,7 @@ test('both files are up to date with their sources, and tiny', async () => {
   const built = await readBuildingSources();
   assert.deepEqual(packBuildings(built.catalog), files.buildings, 'run: npm run buildings');
   assert.deepEqual(packCities(await readCitySources()), files.cities, 'run: npm run cities');
-  assert.ok(files.cities.length < layout.lots.length * 3, `${files.cities.length} bytes for ${layout.lots.length} houses`);
+  assert.ok(files.cities.length < (layout.lots.length + layout.places.length) * 5, `${files.cities.length} bytes for ${layout.lots.length} houses and ${layout.places.length} other buildings`);
   assert.throws(() => openCities(new Uint8Array([1, 2, 3, 4, 5])), /Not a city/);
   assert.throws(() => openBuildings(new Uint8Array([1, 2, 3, 4, 5])), /Not a building/);
   assert.equal(source.findCities(90000, 0, 5000).length, 0);
@@ -156,9 +156,9 @@ test('washing hangs on a terrace of every house, and nothing is built over one',
   }
 });
 
-test('in every house somebody can climb all stairs, and step out on every terrace', () => {
+for (const half of [0, 1]) test(`in every house somebody can climb all stairs, and step out on every terrace: half ${half + 1}`, () => {
   let doors = 0;
-  for (const { lot, plan, getInside } of houses) {
+  for (const { lot, plan, getInside } of houses.filter((_, i) => i % 2 === half)) {
     const { zone, middle, turn, way } = plan.stairs;
     const [near, far] = [(middle + (way > 0 ? zone.x1 : zone.x0)) / 2, (middle + (way > 0 ? zone.x0 : zone.x1)) / 2];
     const front = zone.z1 + 0.45;
@@ -176,7 +176,7 @@ test('in every house somebody can climb all stairs, and step out on every terrac
     assert.ok(own.length >= lower.length, 'a terrace without a door');
     doors += own.length;
   }
-  assert.ok(doors > 20, `${doors} doors to terraces`);
+  assert.ok(doors > 8, `${doors} doors to terraces`);
 });
 
 test('furniture never blocks the way from the front door to any room', () => {
