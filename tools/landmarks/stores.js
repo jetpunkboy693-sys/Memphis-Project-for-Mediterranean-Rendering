@@ -1,6 +1,6 @@
 // Stores: one of every sort, each with its own building, goods and little things around it. The shell is in shop.js.
 import { logoOf } from '../../script/logos.js';
-import { addAwning, createShop } from './shop.js';
+import { addAwning, createShop, inLayout, moveTo } from './shop.js';
 
 /** @typedef {import('./kit.js').Color} Color */
 
@@ -24,15 +24,25 @@ const BAKERY = createShop({
     box([x0 + 2.95, x0 + 3.3, base + 2.2, base + 2.7, z0 + 0.3, z0 + 0.34], 'wood', { pattern: 'wood', ...o });
     for (const [x, z] of [[3.9, 0.5], [4.6, 0.4], [4.25, 1.1]]) round(x0 + x, base, z0 + z, 0.34, 0.75, 'cushion', 'linen', { pattern: 'cloth', extra: 9, solid: true, ...o }); // flour
     // Glass cases with cakes, a till, and shelves of loaves on both sides.
-    for (const x of [-2.1, 0]) {
-      use('showcase', x, base, z0 + 3.8, 1, o);
-      for (let i = 0; i < 4; i++) {
-        round(x - 0.72 + i * 0.48, base + 0.66, z0 + 3.9, 0.15, 0.14, 'pole', /** @type {const} */ (['pink', 'crumb', 'cream', 'crust'])[i], o);
-        round(x - 0.72 + i * 0.48, base + 0.8, z0 + 3.9, 0.05, 0.07, 'ball', 'red', o);
+    /** @param {ReturnType<typeof moveTo>} at @param {{ room: number }} own */
+    const addCases = ({ round, use }, own) => {
+      for (const x of [-2.1, 0]) {
+        use('showcase', x, base, 0, 1, own);
+        for (let i = 0; i < 4; i++) {
+          round(x - 0.72 + i * 0.48, base + 0.66, 0.1, 0.15, 0.14, 'pole', /** @type {const} */ (['pink', 'crumb', 'cream', 'crust'])[i], own);
+          round(x - 0.72 + i * 0.48, base + 0.8, 0.1, 0.05, 0.07, 'ball', 'red', own);
+        }
       }
-    }
-    use('counter', 2.1, base, z0 + 3.8, 1, o);
-    use('till', 2.1, base + 1, z0 + 3.8, 1, o);
+      use('counter', 2.1, base, 0, 1, own);
+      use('till', 2.1, base + 1, 0, 1, own);
+    };
+    addCases(moveTo(building, 0, z0 + 3.8), inLayout(room, 1));
+    // Or along the right side, with a table to eat at across from it.
+    const second = inLayout(room, 2);
+    addCases(moveTo(building, 2.4, 0.6, 3), second);
+    use('table', -2.6, base, 1.3, 1, second);
+    use('seat', -3.3, base, 1.3, 1, { ...second, turn: 1 });
+    use('seat', -1.9, base, 1.3, 1, { ...second, turn: 3 });
     use('breads', x0 + 0.03, base, 1.2, 1, { ...o, turn: 1, rows: [[2, 0, 0, 2.2]] });
     use('breads', x1 - 0.03, base, 1.2, 1, { ...o, turn: 3, rows: [[2, 0, 0, 2.2]] });
     sign([-1.9, 1.9, base + 2.3, base + 2.85, z0 + 0.02, z0 + 0.08], 'Fresh from six', 'night', { ink: 'cream', ...o });
@@ -61,8 +71,10 @@ const CONVENIENCE = createShop({
     const { box, round, sign, use } = building;
     const o = { room };
     box([-half - 0.02, half + 0.02, 3.0, 3.14, front, front + 0.06], 'yellow', { level: 1 });
-    use('gondola', -3.6, base, z0 + 3.2, 1, { ...o, rows: [[2, 0, 0, 2.3]] });
-    use('gondola', 0.2, base, z0 + 3.2, 1, { ...o, rows: [[2, 0, 0, 2.3]] });
+    // Shelves across the room, or along it.
+    for (const x of [-3.6, 0.2]) use('gondola', x, base, z0 + 3.2, 1, { ...inLayout(room, 1), rows: [[2, 0, 0, 2.3]] });
+    use('gondola', -3.9, base, -0.6, 1, { ...inLayout(room, 2), turn: 1, rows: [[3, 2.4, 0, 0]] });
+    use('gondola', -2.5, base, 2.5, 1, inLayout(room, 2));
     use('fridge', x0 + 0.56, base, z0 + 0.02, 1.02, { ...o, rows: [[9, 1.02, 0, 0]] });
     sign([x0 + 0.2, x0 + 4.2, base + 2.3, base + 2.8, z0 + 0.02, z0 + 0.08], 'Cold drinks', 'blue', { ink: 'cream', ...o });
     // The counter beside the door, with sweets, a grill and papers.
@@ -113,12 +125,16 @@ const CORNER = createShop({
     box([1.78, 2.42, 0.4, 0.62, front + 0.48, front + 0.53], 'white', { rows: [[3, 0, 0.3, 0]] });
     box([4.4, 5, 0.17, 1.1, front + 1.5, front + 1.58], 'night', { solid: true });
     sign([4.45, 4.95, 0.7, 0.95, front + 1.57, front + 1.6], 'Falafel', 'night', { ink: 'cream', level: 0 });
-    use('showcase', -2.6, base, z0 + 1.7, 1, o);
-    use('counter', -0.6, base, z0 + 1.7, 1, o);
-    use('till', -0.5, base + 1, z0 + 1.7, 1, o);
-    for (let i = 0; i < 5; i++) round(-3.4 + i * 0.4, base + 0.66, z0 + 1.8, 0.15, 0.13, 'pole', /** @type {const} */ (['yellow', 'cream', 'leaf', 'yellow', 'crumb'])[i], o);
+    // The counter stands at the back, or beside the door.
+    for (const [own, at] of /** @type {const} */ ([[inLayout(room, 1), moveTo(building, 0, z0 + 1.7)], [inLayout(room, 2), moveTo(building, 3.3, 1.1, 3)]])) {
+      at.use('showcase', -2.6, base, 0, 1, own);
+      at.use('counter', -0.6, base, 0, 1, own);
+      at.use('till', -0.5, base + 1, 0, 1, own);
+      for (let i = 0; i < 5; i++) at.round(-3.4 + i * 0.4, base + 0.66, 0.1, 0.15, 0.13, 'pole', /** @type {const} */ (['yellow', 'cream', 'leaf', 'yellow', 'crumb'])[i], own);
+    }
     use('bottles', -2.4, base, z0 + 0.02, 1, { ...o, rows: [[2, 2.02, 0, 0]] });
-    use('gondola', -1.4, base, 1.5, 0.94, o);
+    use('gondola', -1.4, base, 1.5, 0.94, inLayout(room, 1));
+    use('gondola', -1, base, -0.2, 0.94, { ...inLayout(room, 2), turn: 1 });
     use('fridge', x0 + 0.03, base, 0.2, 1, { ...o, turn: 1, rows: [[3, 0, 0, 1.02]] });
     box([x0 + 0.6, x0 + 1.5, base, base + 0.42, z1 - 0.5, z1 - 0.1], 'wood', { pattern: 'wood', solid: true, ...o });
     round(x0 + 1.05, base + 0.42, z1 - 0.3, 0.16, 0.3, 'vase', 'blue', o);
@@ -303,20 +319,27 @@ const BUTCHER = createShop({
     const o = { room };
     addAwning(building, -1.9, 4.5, 2.98, front, 'red');
     // Cold cases with cartoon steaks and drumsticks on green leaves.
-    for (const [i, x] of [-3.1, -1, 1.1].entries()) {
-      use('showcase', x, base, z0 + 2.3, 1, o);
-      for (let n = 0; n < 3; n++) use((i + n) % 2 ? 'drumstick' : 'steak', x - 0.62 + n * 0.6, base + 0.67, z0 + 2.3, 1, o);
-      for (let n = 0; n < 3; n++) use((i + n) % 2 ? 'steak' : 'drumstick', x - 0.62 + n * 0.6, base + 0.67, z0 + 2.6, 0.8, o);
-    }
-    use('counter', 3.2, base, z0 + 2.3, 1, o);
-    use('till', 3.2, base + 1, z0 + 2.3, 1, o);
+    /** @param {ReturnType<typeof moveTo>} at @param {{ room: number }} own @param {number} count */
+    const addCases = ({ round, use }, own, count) => {
+      for (let i = 0; i < count; i++) {
+        const x = i * 2.1;
+        use('showcase', x, base, 0, 1, own);
+        for (let n = 0; n < 3; n++) use((i + n) % 2 ? 'drumstick' : 'steak', x - 0.62 + n * 0.6, base + 0.67, 0, 1, own);
+        for (let n = 0; n < 3; n++) use((i + n) % 2 ? 'steak' : 'drumstick', x - 0.62 + n * 0.6, base + 0.67, 0.3, 0.8, own);
+      }
+      use('counter', count * 2.1, base, 0, 1, own);
+      use('till', count * 2.1, base + 1, 0, 1, own);
+      round(count * 2.1 - 3.1, base + 1.27, 0, 0.2, 0.05, 'plate', 'steel', { pattern: 'metal', ...own });
+    };
+    addCases(moveTo(building, -3.1, z0 + 2.3), inLayout(room, 1), 3);
+    addCases(moveTo(building, 3, -1.55, 3), inLayout(room, 2), 2); // along the right side
     use('fridge', x0 + 0.03, base, 0.6, 1, { ...o, turn: 1, rows: [[3, 0, 0, 1.02]] });
     // Scales, a board with prices, and a picture of a very content cow.
-    round(0.1, base + 1.27, z0 + 2.3, 0.2, 0.05, 'plate', 'steel', { pattern: 'metal', ...o });
     sign([-3.9, -0.5, base + 2.2, base + 2.65, z0 + 0.02, z0 + 0.06], 'Steak 12', 'night', { ink: 'cream', ...o });
     sign([-3.9, -0.5, base + 1.7, base + 2.15, z0 + 0.02, z0 + 0.06], 'Drumstick 3', 'night', { ink: 'cream', ...o });
     box([0, 1.4, base + 1.5, base + 2.9, z0 + 0.02, z0 + 0.06], 'green', { pattern: 'logo', extra: logoOf('butcher', 2), ...o });
-    box([x1 - 0.5, x1 - 0.08, base, base + 0.46, 0.4, 2.6], 'wood', { pattern: 'wood', solid: true, ...o });
+    box([x1 - 0.5, x1 - 0.08, base, base + 0.46, 0.4, 2.6], 'wood', { pattern: 'wood', solid: true, ...inLayout(room, 1) });
+    box([-3.4, -1.2, base, base + 0.46, z0 + 0.08, z0 + 0.5], 'wood', { pattern: 'wood', solid: true, ...inLayout(room, 2) });
     // One big steak in the window.
     box([0.3, 2.3, base, base + 0.7, z1 - 0.6, z1 - 0.08], 'wood', { pattern: 'wood', solid: true, ...o });
     use('steak', 0.85, base + 0.7, z1 - 0.34, 1.5, o);
@@ -342,16 +365,22 @@ const LIQUOR = createShop({
     use('bottles', x0 + 0.03, base, z0 + 1.7, 1, { ...o, turn: 1, rows: [[3, 0, 0, 2.02]] });
     use('bottles', x1 - 0.03, base, z0 + 2.6, 1, { ...o, turn: 3, rows: [[3, 0, 0, 2.02]] });
     use('bottles', -2.6, base, z0 + 0.02, 1, { ...o, rows: [[2, 2.02, 0, 0]] });
-    use('counter', -2.6, base, z0 + 2.2, 1, { ...o, rows: [[2, 2.02, 0, 0]] });
-    use('till', -0.9, base + 1, z0 + 2.2, 1, o);
-    for (let i = 0; i < 3; i++) { // beer from the tap
-      round(-3.1 + i * 0.34, base + 1, z0 + 2.2, 0.05, 0.42, 'column', 'gold', { pattern: 'metal', ...o });
-      box([-3.13 + i * 0.34, -3.07 + i * 0.34, base + 1.28, base + 1.33, z0 + 2.2, z0 + 2.36], 'gold', o);
+    // The counter at the back or along the right side, the barrels where there is room, and the table to taste at.
+    for (const [own, at, heap, tasting] of /** @type {const} */ ([
+      [inLayout(room, 1), moveTo(building, 0, z0 + 2.2), moveTo(building, 1.7, 1.4), moveTo(building, -1.9, 1.5)],
+      [inLayout(room, 2), moveTo(building, 2.9, 1.6, 3), moveTo(building, -2.7, 1.6), moveTo(building, -0.4, -1)],
+    ])) {
+      at.use('counter', -2.6, base, 0, 1, { ...own, rows: [[2, 2.02, 0, 0]] });
+      at.use('till', -0.9, base + 1, 0, 1, own);
+      for (let i = 0; i < 3; i++) { // beer from the tap
+        at.round(-3.1 + i * 0.34, base + 1, 0, 0.05, 0.42, 'column', 'gold', { pattern: 'metal', ...own });
+        at.box([-3.13 + i * 0.34, -3.07 + i * 0.34, base + 1.28, base + 1.33, 0, 0.16], 'gold', own);
+      }
+      for (const [x, z] of [[-0.5, -0.3], [0.5, -0.3], [0, 0.6]]) heap.use('barrel', x, base, z, 1, own);
+      tasting.use('barrel', 0, base, 0, 1, own);
+      tasting.round(0, base + 0.95, 0, 0.5, 0.05, 'pole', 'wood', { pattern: 'wood', ...own });
+      for (const x of [-0.18, 0.16]) tasting.round(x, base + 1, 0, 0.06, 0.16, 'pole', 'gold', { pattern: 'water', ...own });
     }
-    for (const [x, z] of [[1.2, 1.1], [2.2, 1.1], [1.7, 2]]) use('barrel', x, base, z, 1, o);
-    use('barrel', -1.9, base, 1.5, 1, o);
-    round(-1.9, base + 0.95, 1.5, 0.5, 0.05, 'pole', 'wood', { pattern: 'wood', ...o });
-    for (const x of [-0.18, 0.16]) round(-1.9 + x, base + 1, 1.5, 0.06, 0.16, 'pole', 'gold', { pattern: 'water', ...o });
     for (const x of [-0.6, 0.6]) use('jar', -3.5 + x, base, z1 - 0.6, 0.9, o);
     use('jar', 3.5, base, z1 - 0.6, 1, o);
     sign([0.2, 3, base + 2.45, base + 2.95, z0 + 0.02, z0 + 0.07], 'Beer since 3100', 'night', { ink: 'gold', ...o });
@@ -440,15 +469,21 @@ const CAFE = createShop({
     box([1.15, 1.75, 0.17, 1.15, front + 3.9, front + 3.98], 'night', { solid: true });
     sign([1.18, 1.72, 0.75, 0.98, front + 3.97, front + 4], 'Mint tea', 'night', { ink: 'cream', level: 0 });
     // Inside: a bar with a brass machine, cakes, and sofas along the wall.
-    use('counter', -3.6, base, z0 + 1.9, 1, { ...o, rows: [[2, 2.02, 0, 0]] });
-    use('showcase', 0.5, base, z0 + 1.9, 1, o);
-    for (let i = 0; i < 4; i++) round(-0.22 + i * 0.48, base + 0.66, z0 + 2, 0.15, 0.15, 'pole', /** @type {const} */ (['pink', 'cream', 'crust', 'leaf'])[i], o);
-    box([-4.1, -3.1, base + 1, base + 1.45, z0 + 1.65, z0 + 2], 'gold', { pattern: 'metal', ...o });
-    round(-3.6, base + 1.45, z0 + 1.82, 0.16, 0.26, 'dome', 'gold', { pattern: 'metal', ...o });
-    use('till', -1.4, base + 1, z0 + 1.9, 1, o);
-    box([-4.6, 1.4, base + 1.5, base + 1.55, z0 + 0.03, z0 + 0.35], 'wood', { pattern: 'wood', rows: [[2, 0, 0.5, 0]], ...o });
-    for (let row = 0; row < 2; row++) round(-4.4, base + 1.55 + row * 0.5, z0 + 0.2, 0.07, 0.16 + row * 0.1, row ? 'jar' : 'pole', row ? 'turquoise' : 'white', { rows: [[14, 0.42, 0, 0]], ...o });
-    for (const side of [-1, 1]) {
+    /** @param {ReturnType<typeof moveTo>} at @param {{ room: number }} o */
+    const addBar = ({ box, round, use }, o) => {
+      use('counter', -3.6, base, z0 + 1.9, 1, { ...o, rows: [[2, 2.02, 0, 0]] });
+      use('showcase', 0.5, base, z0 + 1.9, 1, o);
+      for (let i = 0; i < 4; i++) round(-0.22 + i * 0.48, base + 0.66, z0 + 2, 0.15, 0.15, 'pole', /** @type {const} */ (['pink', 'cream', 'crust', 'leaf'])[i], o);
+      box([-4.1, -3.1, base + 1, base + 1.45, z0 + 1.65, z0 + 2], 'gold', { pattern: 'metal', ...o });
+      round(-3.6, base + 1.45, z0 + 1.82, 0.16, 0.26, 'dome', 'gold', { pattern: 'metal', ...o });
+      use('till', -1.4, base + 1, z0 + 1.9, 1, o);
+      box([-4.6, 1.4, base + 1.5, base + 1.55, z0 + 0.03, z0 + 0.35], 'wood', { pattern: 'wood', rows: [[2, 0, 0.5, 0]], ...o });
+      for (let row = 0; row < 2; row++) round(-4.4, base + 1.55 + row * 0.5, z0 + 0.2, 0.07, 0.16 + row * 0.1, row ? 'jar' : 'pole', row ? 'turquoise' : 'white', { rows: [[14, 0.42, 0, 0]], ...o });
+    };
+    addBar(moveTo(building, 0, 0), inLayout(room, 1));
+    addBar(moveTo(building, x0 - z0, -2.8, 1), inLayout(room, 2)); // along the left wall
+    /** Sofas and tables along a wall at the left or right. @param {ReturnType<typeof moveTo>} at @param {number} side @param {{ room: number }} o */
+    const addSofas = ({ box, round, use }, side, o) => {
       const wallX = side > 0 ? x1 : x0;
       box([Math.min(wallX, wallX - side * 0.7), Math.max(wallX, wallX - side * 0.7), base, base + 0.44, -1.7, 2.4], 'green', { pattern: 'cloth', extra: 9, solid: true, ...o });
       box([Math.min(wallX, wallX - side * 0.2), Math.max(wallX, wallX - side * 0.2), base + 0.44, base + 1, -1.7, 2.4], 'green', { pattern: 'cloth', extra: 9, ...o });
@@ -459,7 +494,10 @@ const CAFE = createShop({
         round(wallX - side * 1.25, base + 0.93, z, 0.08, 0.1, 'ball', 'red', o);
       }
       box([side > 0 ? x1 - 0.06 : x0 + 0.03, side > 0 ? x1 - 0.03 : x0 + 0.06, base + 1.5, base + 2.5, -0.3, 0.9], 'green', { pattern: 'logo', extra: logoOf('cafe', side > 0 ? 2 : 1), ...o });
-    }
+    };
+    addSofas(moveTo(building, 0, 0), 1, o);
+    addSofas(moveTo(building, 0, 0), -1, inLayout(room, 1));
+    addSofas(moveTo(building, 1.6, z0 - x0, 3), -1, inLayout(room, 2)); // at the back instead
   },
 });
 

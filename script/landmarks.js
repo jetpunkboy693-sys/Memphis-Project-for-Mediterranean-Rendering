@@ -4,7 +4,7 @@ import { addWall, createPile, cutHole, onFace, PART, PATTERN, pick, PROFILES, sh
 import { OUTSIDE } from './culling.js';
 import { CITY, HOUSE, INTERIOR, STONE, YARD } from './config.js';
 import { EGYPTIAN } from './egyptian.js';
-import { ITEM, SPOTS } from './landmarkDecompresser.js';
+import { ITEM, LAYOUT, SPOTS } from './landmarkDecompresser.js';
 import { settle } from './layers.js';
 import { fillIn } from './names.js';
 import { createRandom, lerp } from './shorthands.js';
@@ -113,14 +113,29 @@ function findTaste({ seed, isScattered }, palette, walls) {
   };
 }
 
+/** One copy of a building: with the furniture of its layout only, and mirrored from left to right if its place says so. What stands in it is mirrored by `home`, the pose that all items start from.
+ * @param {import('./landmarkDecompresser.js').Landmark} landmark @param {import('./cityLayout.js').Place} place @returns {import('./landmarkDecompresser.js').Landmark & { home: Pose }} */
+function pickCopy(landmark, { isFlipped, layout }) {
+  const items = landmark.items.filter(({ room }) => room < LAYOUT || Math.floor(room / LAYOUT) === layout).map((item) => (item.room < LAYOUT ? item : { ...item, room: item.room % LAYOUT }));
+  if (!isFlipped) return { ...landmark, items, home: HOME };
+  const swap = (/** @type {number[]} */ [x0, x1, ...rest]) => [-x1, -x0, ...rest];
+  const turnEnds = (/** @type {{ from: number, to: number }} */ { from, to }) => ({ from: -to, to: -from });
+  return {
+    ...landmark, items, home: { ...HOME, way: [-1, 0, 0, 1] },
+    rooms: landmark.rooms.map((room) => ({ ...room, x0: -room.x1, x1: -room.x0, hole: room.hole.length ? swap(room.hole) : [] })),
+    walls: landmark.walls.map((wall) => (wall.along === 'z' ? { ...wall, at: -wall.at, sign: -wall.sign } : { ...wall, ...turnEnds(wall), openings: wall.openings.map((opening) => ({ ...opening, ...turnEnds(opening) })) })),
+    bodies: landmark.bodies.map(swap), pits: landmark.pits.map(swap), spots: landmark.spots.map(([x, ...rest]) => [-x, ...rest]),
+  };
+}
+
 /** @param {import('./cityLayout.js').Place} place @param {LandmarkFile} file */
 export function buildLandmark(place, { palette, groups, landmarks, sculptures }) {
-  const { rooms: areas, walls, items, top, reach, bodies, pits, spots, texts, width, depth } = landmarks[place.number];
+  const { rooms: areas, walls, items, top, reach, bodies, pits, spots, texts, width, depth, home } = pickCopy(landmarks[place.number], place);
   const taste = findTaste(place, palette, walls);
 
   /** @type {Surface[]} */
   const surfaces = areas.map(({ x0, x1, z0, z1, base, hole }) => ({ x0: x0 - 0.5, x1: x1 + 0.5, z0: z0 - 0.5, z1: z1 + 0.5, y: base, slopeZ: 0, hole: toRect(hole) }));
-  for (const item of items) if (item.isFloor || item.shape === ITEM.steps) spread(item, groups, HOME, (own, pose) => {
+  for (const item of items) if (item.isFloor || item.shape === ITEM.steps) spread(item, groups, home, (own, pose) => {
     const [x0, x1, low, high, z0, z1] = boxOf(own, pose);
     if (own.shape !== ITEM.steps) return void surfaces.push({ x0, x1, z0, z1, y: high, slopeZ: 0, hole: null });
     const [, downX, , downZ] = join(pose.way, TURNS[own.turn]);
@@ -133,7 +148,7 @@ export function buildLandmark(place, { palette, groups, landmarks, sculptures })
   const models = [];
   /** @type {{ box: number[], room: number }[]} */
   const ghosts = [];
-  for (const item of items) spread(item, groups, HOME, (own, { x, y, z, size, way }) => {
+  for (const item of items) spread(item, groups, home, (own, { x, y, z, size, way }) => {
     if (own.shape !== ITEM.sculpture) return;
     models.push({ number: own.inX, x, y, z, size, yaw: Math.atan2(way[1], way[3]), room: own.room });
     for (const [x0, x1, y0, y1, z0, z1] of sculptures[own.inX].solids) {
@@ -181,7 +196,7 @@ export function buildLandmark(place, { palette, groups, landmarks, sculptures })
     }
     for (const item of items) {
       if (item.level < level) continue;
-      spread(item, groups, HOME, (own, pose) => {
+      spread(item, groups, home, (own, pose) => {
         if (own.level < level || own.shape === ITEM.sculpture || (level && own.room >= 0)) return; // rooms are only furnished from nearby
         pile.part = own.room >= 0 ? own.room : PART.outside;
         const box = boxOf(own, pose);

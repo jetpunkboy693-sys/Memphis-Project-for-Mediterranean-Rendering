@@ -22,7 +22,7 @@ import { clamp, createRandom, lerp, smooth } from './shorthands.js';
 /** Where a post could stand with the names of two streets. turn: along the first one. other: how much further the second one is turned. @typedef {Stand & { names: string[], other: number }} Corner */
 /** A parking bay. Its front is the street. @typedef {Stand & { width: number, depth: number }} Bay */
 /** A tree or bush that stands by itself. @typedef {{ x: number, z: number, id: number, size: number, random: number }} Greenery */
-/** Something from landmarks.bin, on paved ground of its own. width, depth: of that ground. isScattered: chance put it on this plot, and nobody else. isOpen: a court or pool between lawns. reach: as for a lot. @typedef {Stand & { number: number, width: number, depth: number, seed: number, area: number[], trees: import('./cityDecompresser.js').Tree[], isScattered: boolean, isOpen: boolean, reach: number }} Place */
+/** Something from landmarks.bin, on paved ground of its own. width, depth: of that ground. isScattered: chance put it on this plot, and nobody else. isFlipped: mirrored from left to right. layout: which of its two layouts of furniture it has. isOpen: a court or pool between lawns. reach: as for a lot. @typedef {Stand & { number: number, width: number, depth: number, seed: number, area: number[], trees: import('./cityDecompresser.js').Tree[], isScattered: boolean, isFlipped: boolean, layout: number, isOpen: boolean, reach: number }} Place */
 /** blocks: the paved ground between grid streets. @typedef {{ network: import('./roads.js').Network, blocks: Rect[], lots: Lot[], gardens: Garden[], places: Place[], alleys: Alley[], planters: Planter[], lights: Stand[], signals: Signal[], lanterns: Lanterns[], bays: Bay[], greenery: Greenery[], streets: Map<string, string>, corners: Corner[], radius: number, bounds: Rect,
  *   depthOfGround: (x: number, z: number) => number, depthAt: (x: number, z: number) => number, groundAt: (x: number, z: number) => number | null, greenAt: (x: number, z: number) => number | null }} Layout */
 
@@ -135,7 +135,7 @@ function createLayout({ road, sidewalk, seed, trees, shrubs, grids, bends, sites
   const greenery = [];
   const blocks = spread.flatMap((grid) => grid.blocks);
   /** @type {Place[]} */
-  const places = sites.map((site, i) => ({ ...site, width: site.area[1] - site.area[0], depth: site.area[3] - site.area[2], seed: seedOf(9000 + i), isScattered: false, isOpen: false, reach: 0 }));
+  const places = sites.map((site, i) => ({ ...site, width: site.area[1] - site.area[0], depth: site.area[3] - site.area[2], seed: seedOf(9000 + i), isScattered: false, isFlipped: false, layout: 1, isOpen: false, reach: 0 }));
   /** Metres from a spot to the edge of a place's ground; below 0 outside. @param {Place} own @param {number} x @param {number} z */
   const depthIn = (own, x, z) => {
     const spot = placeFrom(own, x, z);
@@ -175,7 +175,11 @@ function createLayout({ road, sidewalk, seed, trees, shrubs, grids, bends, sites
   /** Sets a building on a plot, with its front at the front of it. @param {import('./cityDecompresser.js').Choice} own @param {Stand} plot @param {number} width @param {number} depth */
   const settleOn = ({ number, area, trees: ownTrees, isOpen }, plot, width, depth) => {
     const front = area[3];
-    places.push({ ...placeAt(plot, 0, depth / 2 - front), turn: plot.turn, number, trees: ownTrees, width, depth, area: [-width / 2, width / 2, front - depth, front], seed: seedOf(9000 + places.length), isScattered: true, isOpen, reach: 0 });
+    const own = seedOf(9000 + places.length);
+    // Copies take turns, so that the first four of each kind all differ.
+    const copy = (used.get(number) ?? 1) - 1 + number;
+    const [isFlipped, layout] = [Math.floor(copy / 2) % 2 === 1, 1 + (copy % 2)];
+    places.push({ ...placeAt(plot, 0, depth / 2 - front), turn: plot.turn, number, isFlipped, layout, trees: isFlipped ? ownTrees.map((tree) => ({ ...tree, x: -tree.x, stepX: -tree.stepX })) : ownTrees, width, depth, area: [-width / 2, width / 2, front - depth, front], seed: own, isScattered: true, isOpen, reach: 0 });
     return places[places.length - 1];
   };
 
