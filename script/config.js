@@ -269,9 +269,24 @@ export const FLOOD = { height: 0.3, seconds: 260 };
 export const PLACES = [
   { name: 'Saqqara, from the fields', x: -2300, z: -2000, y: 62, yaw: 1.1, pitch: -0.06 },
   { name: 'Saqqara plateau', x: -2650, z: -2600, y: 128, yaw: 1.06, pitch: -0.2 },
-  { name: 'Memphis', x: 190, z: 190, y: 95, yaw: 0.75, pitch: -0.35 },
-  { name: 'Grid streets of Memphis', x: 42, z: 20, y: 24, yaw: 1.43, pitch: 0 },
-  { name: 'Winding streets of Memphis', x: -190, z: 48, y: 24, yaw: 1.5, pitch: 0 },
+  { name: 'Memphis, from above', x: 48, z: 326, y: 130.3, yaw: 0.15, pitch: -0.38 },
+  { name: 'Grid streets of Memphis', x: -29, z: 217, y: 22.9, yaw: 1.05, pitch: 0.02 },
+  { name: 'Market street in Memphis', x: -17, z: 184, y: 22.4, yaw: 1.72, pitch: 0 },
+  { name: 'Winding streets of Memphis', x: -202, z: 343, y: 22.9, yaw: 1.5, pitch: 0.02 },
+  { name: 'House of the pigeon keeper', x: -102, z: 283, y: 23.4, yaw: 0.27, pitch: 0.12 },
+  { name: 'National Mall, from above', x: 21, z: 138, y: 92.3, yaw: 0.15, pitch: -0.3 },
+  { name: 'National Mall, between the sphinxes', x: -69, z: 10, y: 22.4, yaw: -1.42, pitch: 0.06 },
+  { name: 'Supreme Court', x: -5, z: -32, y: 22.4, yaw: 0.15, pitch: 0.2 },
+  { name: 'Supreme Court, inside', x: -15, z: -100, y: 25.4, yaw: 0.15, pitch: 0.06 },
+  { name: 'Parliament of Aegypt', x: -183, z: 27, y: 22.9, yaw: 1.72, pitch: 0.16 },
+  { name: 'Palace of the Pharaoh', x: 185, z: -27, y: 22.9, yaw: -1.42, pitch: 0.16 },
+  { name: 'National Museum of Aegypt', x: 6, z: 39, y: 22.9, yaw: -2.99, pitch: 0.14 },
+  { name: 'National Bank of Aegypt', x: -101, z: -28, y: 22.4, yaw: 0.15, pitch: 0.16 },
+  { name: 'National Library', x: 89, z: -57, y: 22.4, yaw: 0.15, pitch: 0.16 },
+  { name: 'Stock Exchange of Aegypt', x: -98, z: 62, y: 22.9, yaw: -2.99, pitch: 0.16 },
+  { name: 'Stock Exchange, inside', x: -93, z: 97, y: 25.6, yaw: -2.99, pitch: 0.02 },
+  { name: 'Commission of Trade', x: 112, z: 31, y: 22.9, yaw: -2.99, pitch: 0.16 },
+  { name: 'Commission of Trade, inside', x: 113, z: 67, y: 24.4, yaw: -2.64, pitch: 0 },
   { name: 'Nile at Memphis', x: 1950, z: 700, y: 95, yaw: 1.35, pitch: -0.2 },
   { name: 'River bank, from the water', x: 1060, z: 120, y: 18.5, yaw: 1.2, pitch: 0 },
   { name: 'West branch of the Nile', x: -1180, z: 700, y: 60, yaw: 0, pitch: -0.2 },
@@ -287,15 +302,6 @@ export const PLACES = [
   { name: 'Muqattam cliffs', x: 5900, z: -8500, y: 328, yaw: -0.8, pitch: -0.12 },
   { name: 'Dunes', x: -10750, z: 2300, y: 173, yaw: 0.6, pitch: -0.16 },
   { name: 'Western desert', x: -10650, z: -2250, y: 238, yaw: 0.9, pitch: -0.18 },
-  { name: 'National Mall, from above', x: 250, z: -330, y: 92, yaw: 0, pitch: -0.3 },
-  { name: 'National Mall, between the sphinxes', x: 180, z: -470, y: 23.4, yaw: -1.57, pitch: 0.06 },
-  { name: 'Supreme Court', x: 250, z: -505, y: 23.4, yaw: 0, pitch: 0.2 },
-  { name: 'Supreme Court, inside', x: 250, z: -574, y: 26.4, yaw: 0, pitch: 0.06 },
-  { name: 'Parliament of Aegypt', x: 62, z: -470, y: 24, yaw: 1.57, pitch: 0.16 },
-  { name: 'Palace of the Pharaoh', x: 440, z: -470, y: 24, yaw: -1.57, pitch: 0.16 },
-  { name: 'National Museum of Aegypt', x: 250, z: -428, y: 24, yaw: 3.14, pitch: 0.14 },
-  { name: 'National Bank of Aegypt', x: 154, z: -516, y: 23.4, yaw: 0, pitch: 0.16 },
-  { name: 'National Library', x: 346, z: -516, y: 23.4, yaw: 0, pitch: 0.16 },
   { name: 'Building Row, from above', x: 790, z: 115, y: 48, yaw: 0.25, pitch: -0.35 },
   { name: 'Building Row: iPear and its neighbours', x: 781, z: 71, y: 20.9, yaw: 0, pitch: 0.05 },
   { name: 'Building Row: arcade and 11-7', x: 842, z: 72, y: 21, yaw: 0, pitch: 0.05 },
@@ -335,7 +341,7 @@ export const CITY = {
   // Where people cross, in metres past the end of the crossing: the stripes, and then the line where cars wait. Signals and lights stand at that line.
   crosswalk: { from: 0.5, to: 3.1, stop: 3.7, color: [226, 220, 202], studs: [214, 168, 84] },
   // Parking bays, cut into the sidewalk wherever there is room between planters, lights, crossings and alleys. long, deep: of one space. chance: share of the places that get one.
-  parking: { long: 5.4, deep: 2.1, most: 3, apart: 0.35, chance: 0.85, color: [108, 103, 102] },
+  parking: { long: 5.4, deep: 2.1, most: 3, apart: 0.45, chance: 0.85, color: [108, 103, 102] },
   gap: { depth: 12, every: [1.1, 2.2] }, // the narrow alleys between two houses of a grid: how deep they are, and metres between the bins and boxes in them
   // Boulevards for people behind the houses of a grid. every: metres between two pairs of lantern posts. high: of their lights.
   // way: metres that stay free in the middle. markets: share of them with stalls.
@@ -355,6 +361,8 @@ export const CITY = {
   acrossSquare: 260, // and this far from inside a landmark, which has high windows
   adjacent: 38, // metres: while somebody is indoors, houses further away than this are not drawn
   asphalt: [78, 75, 76], sandstone: [232, 200, 140], kerbColor: [206, 142, 78], lineColor: [222, 190, 112], planterColor: [222, 150, 76], soil: [122, 92, 62], iron: [52, 60, 62], bins: [[62, 104, 92], [70, 92, 128], [126, 86, 58], [96, 100, 104]], cardboard: [[190, 150, 102], [172, 132, 86], [204, 168, 122]], flags: [[196, 62, 52], [58, 98, 160], [226, 176, 74], [88, 138, 92], [232, 222, 200]],
+  // Where a town is so dense that it needs street signs: metres around a crossing, and how high all buildings with their front there would stand if they covered that ground evenly.
+  dense: { radius: 75, from: 2 },
   garden: { path: 2.2, edge: 1.6, treeSize: 1 },
   // Flush with the sidewalk. Room for a tree in the middle and a bush on each side.
   planter: { every: 12, long: 3, wide: 1.15, high: 0.025, rim: 0.13, fromKerb: 0.4, fromCorner: 7, bushAt: 1, treeSize: 0.62, bushSize: 0.6 },

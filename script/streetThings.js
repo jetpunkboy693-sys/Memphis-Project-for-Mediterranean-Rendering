@@ -45,6 +45,22 @@ export function buildSignal(phase, detail) {
   return pile.blocks;
 }
 
+/** A post with the names of two streets. Each board runs along its own street. @param {import('./cityLayout.js').Corner} corner */
+export function buildStreetSign({ names, other }) {
+  const pile = startPile();
+  pile.round(0, kerb, 0, 0.15, 0.4, 'vase', iron, PATTERN.metal, { solid: true });
+  pile.round(0, kerb, 0, 0.055, 3.75, 'pole', iron, PATTERN.metal, { solid: true });
+  pile.round(0, kerb + 3.75, 0, 0.11, 0.2, 'ball', HOUSE.gold, PATTERN.metal);
+  names.forEach((name, i) => {
+    const [half, y] = [name.length * 0.11 + 0.12, kerb + 2.72 + i * 0.5];
+    const before = pile.blocks.length;
+    pile.add([-half - 0.04, half + 0.04, y - 0.04, y + 0.46, -0.03, 0.03], HOUSE.gold, PATTERN.metal);
+    pile.add([-half, half, y, y + 0.42, -0.05, 0.05], [30, 62, 92], PATTERN.sign, { extra: signOf(name, 'cream') });
+    for (const block of pile.blocks.slice(before)) block.turn = i ? other : 0;
+  });
+  return pile.blocks;
+}
+
 /** A planter, flush with the sidewalk. Its tree and bushes are real plants; see listCityPlants. */
 export function buildPlanter() {
   const pile = startPile();

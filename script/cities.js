@@ -20,7 +20,7 @@ import { BLOSSOM, CUBE, ROUND, TAPER } from './shapes.js';
 import { createSculptures } from './sculptures.js';
 import { clamp, createRandom } from './shorthands.js';
 import { findLawns, growsAt, visitLawn } from './lawns.js';
-import { buildAlley, buildIsland, buildLight, buildPlanter, buildPocketGarden, buildSignal } from './streetThings.js';
+import { buildAlley, buildIsland, buildLight, buildPlanter, buildPocketGarden, buildSignal, buildStreetSign } from './streetThings.js';
 import { buildGarden } from './yards.js';
 
 /** @typedef {import('./blocks.js').Block} Block */
@@ -131,6 +131,26 @@ function createStreets({ network, depthOfGround, bounds }, landmarks) {
 // ============================================================================
 
 const isIn = (/** @type {Rect} */ { x0, x1, z0, z1 }, /** @type {number} */ x, /** @type {number} */ z, room = 0) => x > x0 - room && x < x1 + room && z > z0 - room && z < z1 + room;
+const LOOKUP = 24; // metres
+/** Things by squares of LOOKUP metres, so that nobody has to ask all buildings of a town where they stand. Worked out once for every list. @type {WeakMap<{ whole: Box }[], Map<string, number[]>>} */
+const lookups = new WeakMap();
+/** Things whose box reaches within some metres of a spot, in the order of their list. @template {{ whole: Box }} T @param {T[]} list @param {number} x @param {number} z @param {number} reach @returns {T[]} */
+function findAround(list, x, z, reach) {
+  let squares = lookups.get(list);
+  if (!squares) {
+    lookups.set(list, (squares = new Map()));
+    for (const [number, { whole }] of list.entries()) for (let column = Math.floor(whole.x0 / LOOKUP); column * LOOKUP <= whole.x1; column++) for (let row = Math.floor(whole.z0 / LOOKUP); row * LOOKUP <= whole.z1; row++) {
+      const own = squares.get(`${column},${row}`);
+      if (own) own.push(number);
+      else squares.set(`${column},${row}`, [number]);
+    }
+  }
+  /** @type {number[]} */
+  const found = [];
+  const [x0, x1, z0, z1] = [x - reach, x + reach, z - reach, z + reach].map((value) => Math.floor(value / LOOKUP));
+  for (let column = x0; column <= x1; column++) for (let row = z0; row <= z1; row++) for (const number of squares.get(`${column},${row}`) ?? []) if (isIn(list[number].whole, x, z, reach)) found.push(number);
+  return (found.length > 1 ? [...new Set(found)].sort((a, b) => a - b) : found).map((number) => list[number]);
+}
 const HIGHEST = 2.4; // metres that washing and dovecotes reach above a terrace, at most
 const BUDGET = 3; // milliseconds per frame for houses that were not seen from this near before, so that the game never stutters. Until their turn they stay simpler
 
@@ -267,8 +287,13 @@ function createCity(city, { kinds, specials }, landmarkFile, sculptures) {
     };
   };
   const { lights: { high } } = CITY;
+  // --- Is this a dense centre? Everything that people enter from around here, levelled out over the ground. A building counts where its front is: behind it, a street can be very quiet ---
+  const masses = buildings.map(({ lot, bodies }) => ({ ...placeAt(lot, 0, 'area' in lot ? lot.area[3] : lot.depth / 2), size: bodies.reduce((sum, { x0, x1, y1, z0, z1 }) => sum + (x1 - x0) * (z1 - z0) * y1, 0) }));
+  const densityAt = (/** @type {number} */ x, /** @type {number} */ z) => masses.reduce((sum, own) => sum + (Math.hypot(own.x - x, own.z - z) < CITY.dense.radius ? own.size : 0), 0) / (Math.PI * CITY.dense.radius ** 2);
+  const signs = layout.corners.filter(({ x, z }) => densityAt(x, z) > CITY.dense.from);
   const things = [
     ...layout.lights.map((stand) => createThing(stand, 1.5, 1.5, high + 0.6, 190, buildLight)),
+    ...signs.map((corner) => createThing(corner, 2, 2, 4.2, 170, () => buildStreetSign(corner), 200)),
     ...layout.signals.map((signal) => createThing(signal, 0.3, 0.3, 3.6, 150, (detail) => buildSignal(signal.phase, detail))),
     ...layout.alleys.map((alley) => createThing(alley, Math.max(alley.width / 2, ...alley.sides.map(Math.abs)) + 0.6, alley.depth / 2 + alley.reach, 4, alley.sort === 'gap' ? 60 : alley.sort === 'boulevard' ? 300 : 110, (detail) => buildAlley(alley, detail), alley.sort === 'gap' ? 16 : 30)),
     ...layout.gardens.map((garden) => createThing(garden, garden.width / 2, garden.depth / 2, 2.4, 220, (detail) => (garden.width > 8 ? buildGarden(garden, detail) : buildPocketGarden(garden, detail)), 55)),
@@ -301,7 +326,7 @@ function createCity(city, { kinds, specials }, landmarkFile, sculptures) {
   const findRoom = ({ plan }, { x, z }, y, margin = 0) => plan.rooms.findIndex(({ area, base, top }) => isIn(area, x, z, margin) && y > base - 0.05 - margin && y < top + margin);
 
   return {
-    city, layout, mesh, houses, landmarks, buildings, things, lawns,
+    city, layout, mesh, signs, densityAt, houses, landmarks, buildings, things, lawns,
     /** Blades on the green ground beside winding streets, by kind and square. @type {Map<string, Float32Array>} */
     greens: new Map(),
 
@@ -504,7 +529,7 @@ export function createCities(scene, origin, files) {
     return best;
   }
   /** Houses or things near a spot, with the spot in their own metres. @template {{ whole: Box }} T @param {T[]} list @param {(item: T) => Stand} standOf @param {{ x: number, z: number }} spot @param {number} reach */
-  const findNear = (list, standOf, spot, reach) => list.flatMap((item) => (isIn(item.whole, spot.x, spot.z, reach) ? [{ item, own: placeFrom(standOf(item), spot.x, spot.z) }] : []));
+  const findNear = (list, standOf, spot, reach) => findAround(list, spot.x, spot.z, reach).map((item) => ({ item, own: placeFrom(standOf(item), spot.x, spot.z) }));
   /** The lawns of a building, garden or roundabout. @param {ReturnType<typeof createCity>['lawns'][0]} own */
   const getLawns = (own) => (own.lawns ??= findLawns(own.find()));
   /** Does grass grow there? @param {ReturnType<typeof createCity>} found @param {{ x: number, z: number }} spot in the city's metres @param {number} height above its streets */
@@ -736,7 +761,7 @@ export function createCities(scene, origin, files) {
     findMachine({ x, y, z }, yaw) {
       const here = findCity(x, z);
       if (!here) return -1;
-      for (const { item, own } of findNear(here.found.buildings.filter((house) => house.hasInside()), lotOf, here.spot, 0)) for (const screen of item.getInside().machines) {
+      for (const { item, own } of findNear(here.found.buildings, lotOf, here.spot, 0)) for (const screen of item.hasInside() ? item.getInside().machines : []) {
         const [offX, offZ] = [(screen.x0 + screen.x1) / 2 - own.x, (screen.z0 + screen.z1) / 2 - own.z];
         const away = Math.hypot(offX, offZ);
         const turn = yaw - here.found.city.turn - item.lot.turn;

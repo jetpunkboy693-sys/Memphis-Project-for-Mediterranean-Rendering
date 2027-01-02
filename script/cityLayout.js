@@ -6,6 +6,7 @@ import { pick } from './blocks.js';
 import { CITY, HOUSE, PLANTS } from './config.js';
 import { BLOCK } from './cityDecompresser.js';
 import { bendLine, clearEnds, findNearest, greenHeight, joinRoads, spotOnEdge } from './roads.js';
+import { nameStreet } from './names.js';
 import { clamp, createRandom, lerp, smooth } from './shorthands.js';
 
 /** @typedef {import('./cityDecompresser.js').City} City */
@@ -18,10 +19,11 @@ import { clamp, createRandom, lerp, smooth } from './shorthands.js';
 /** It lies along its own x. plants: 16-bit numbers of its tree and its two bushes. @typedef {Stand & { plants: number[], random: number }} Planter */
 /** phase: 0 or 1; streets that cross have different ones. @typedef {Stand & { phase: number }} Signal */
 /** Two lantern posts of a boulevard, which stand on both sides of its middle along their own z. @typedef {Stand} Lanterns */
+/** Where a post could stand with the names of two streets. turn: along the first one. other: how much further the second one is turned. @typedef {Stand & { names: string[], other: number }} Corner */
 /** A parking bay. Its front is the street. @typedef {Stand & { width: number, depth: number }} Bay */
 /** A tree or bush that stands by itself. @typedef {{ x: number, z: number, id: number, size: number, random: number }} Greenery */
 /** Something from landmarks.bin, on paved ground of its own. width, depth: of that ground. isScattered: chance put it on this plot, and nobody else. isOpen: a court or pool between lawns. reach: as for a lot. @typedef {Stand & { number: number, width: number, depth: number, seed: number, area: number[], trees: import('./cityDecompresser.js').Tree[], isScattered: boolean, isOpen: boolean, reach: number }} Place */
-/** blocks: the paved ground between grid streets. @typedef {{ network: import('./roads.js').Network, blocks: Rect[], lots: Lot[], gardens: Garden[], places: Place[], alleys: Alley[], planters: Planter[], lights: Stand[], signals: Signal[], lanterns: Lanterns[], bays: Bay[], greenery: Greenery[], radius: number, bounds: Rect,
+/** blocks: the paved ground between grid streets. @typedef {{ network: import('./roads.js').Network, blocks: Rect[], lots: Lot[], gardens: Garden[], places: Place[], alleys: Alley[], planters: Planter[], lights: Stand[], signals: Signal[], lanterns: Lanterns[], bays: Bay[], greenery: Greenery[], streets: Map<string, string>, corners: Corner[], radius: number, bounds: Rect,
  *   depthOfGround: (x: number, z: number) => number, depthAt: (x: number, z: number) => number, groundAt: (x: number, z: number) => number | null, greenAt: (x: number, z: number) => number | null }} Layout */
 
 /** @type {WeakMap<City, Layout>} */
@@ -67,8 +69,8 @@ export function collide(a, b, gap) {
 // GRID STREETS
 // ============================================================================
 
-/** Lines of all streets of a grid, and the blocks between them. Their widths follow from the seed. @param {import('./cityDecompresser.js').Grid} grid @param {number} between metres from the middle of a street to a block @param {() => number} random */
-function spreadGrid({ x, z, columns, rows, plan }, between, random) {
+/** Lines of all streets of a grid, and the blocks between them. Their widths follow from the seed. @param {import('./cityDecompresser.js').Grid} grid @param {number} between metres from the middle of a street to a block @param {() => number} random @param {number} number of the grid */
+function spreadGrid({ x, z, columns, rows, plan }, between, random, number) {
   const { across: [fewest, most], row: deep, alley } = CITY.grid;
   const wide = Array.from({ length: columns }, () => fewest + Math.floor(random() * (most - fewest + 1)));
   const depth = (deep * 2 + alley) * CITY.cell;
@@ -81,8 +83,8 @@ function spreadGrid({ x, z, columns, rows, plan }, between, random) {
   /** @type {import('./roads.js').Line[]} */
   const lines = [];
   // A street runs wherever there is a block on one of its sides. Each piece is made once.
-  for (let row = 0; row <= rows; row++) for (let column = 0; column < columns; column++) if (isUsed(column, row) || isUsed(column, row - 1)) lines.push({ isBend: false, points: [{ x: xs[column], z: zs[row] }, { x: xs[column + 1], z: zs[row] }] });
-  for (let column = 0; column <= columns; column++) for (let row = 0; row < rows; row++) if (isUsed(column, row) || isUsed(column - 1, row)) lines.push({ isBend: false, points: [{ x: xs[column], z: zs[row] }, { x: xs[column], z: zs[row + 1] }] });
+  for (let row = 0; row <= rows; row++) for (let column = 0; column < columns; column++) if (isUsed(column, row) || isUsed(column, row - 1)) lines.push({ isBend: false, street: `cross ${number} ${row}`, points: [{ x: xs[column], z: zs[row] }, { x: xs[column + 1], z: zs[row] }] });
+  for (let column = 0; column <= columns; column++) for (let row = 0; row < rows; row++) if (isUsed(column, row) || isUsed(column - 1, row)) lines.push({ isBend: false, street: `long ${number} ${column}`, points: [{ x: xs[column], z: zs[row] }, { x: xs[column], z: zs[row + 1] }] });
   const blocks = plan.flatMap((kind, i) => {
     const [column, row] = [i % columns, Math.floor(i / columns)];
     return kind === BLOCK.empty ? [] : [{ kind, cells: wide[column], x0: xs[column] + between, x1: xs[column + 1] - between, z0: zs[row] + between, z1: zs[row + 1] - between }];
@@ -119,8 +121,8 @@ function createLayout({ road, sidewalk, seed, trees, shrubs, grids, bends, sites
   const between = half + sidewalk;
   const random = createRandom(seed * 7919 + 5);
   const seedOf = (/** @type {number} */ number) => Math.imul(seed + 1, 0x27d4eb2d) ^ Math.imul(number + 1, 0x165667b1);
-  const spread = grids.map((grid) => spreadGrid(grid, between, random));
-  const network = joinRoads([...spread.flatMap(({ lines }) => lines), ...bends.map(({ handles, isBare }) => ({ isBend: true, isBare, points: bendLine(handles, CITY.winding.step) }))], half, sidewalk, random);
+  const spread = grids.map((grid, i) => spreadGrid(grid, between, random, i));
+  const network = joinRoads([...spread.flatMap(({ lines }) => lines), ...bends.map(({ handles, isBare }, i) => ({ isBend: true, isBare, street: `${isBare ? 'grand' : 'winding'} ${i}`, points: bendLine(handles, CITY.winding.step) }))], half, sidewalk, random);
   const { findRoad } = network;
 
   /** @type {Lot[]} */
@@ -157,13 +159,13 @@ function createLayout({ road, sidewalk, seed, trees, shrubs, grids, bends, sites
     return more;
   }));
 
-  // --- Which building stands on a plot? Chance decides, by the weights in the city file. What stood there often already comes less often, so that every city has some of each kind ---
+  // --- Which building stands on a plot? Chance decides, by the weights in the city file. What is there often already comes less often, and what is missing more often, so that every city has some of each kind ---
   const luck = createRandom(seed * 104729 + 11);
   /** @type {Map<number, number>} */
   const used = new Map();
   /** @param {(choice: import('./cityDecompresser.js').Choice) => boolean} fits */
   const draw = (fits) => {
-    const list = mix.choices.filter(fits).map((choice) => ({ choice, weight: choice.weight ** 2 / (choice.weight + (used.get(choice.number) ?? 0)) }));
+    const list = mix.choices.filter(fits).map((choice) => ({ choice, weight: used.has(choice.number) ? choice.weight ** 2 / (choice.weight + (used.get(choice.number) ?? 0)) : choice.weight * 3 }));
     let at = luck() * list.reduce((sum, { weight }) => sum + weight, 0);
     const found = list.find(({ weight }) => (at -= weight) < 0)?.choice;
     if (found) used.set(found.number, (used.get(found.number) ?? 0) + 1);
@@ -188,15 +190,24 @@ function createLayout({ road, sidewalk, seed, trees, shrubs, grids, bends, sites
       // As many courts, pools and markets side by side as fit, each another one. They share the block, and the lawn around them.
       /** @type {import('./cityDecompresser.js').Choice[]} */
       const chosen = [];
-      for (let free = x1 - x0; ; free -= widthOf(chosen[chosen.length - 1])) {
+      // Where a roundabout takes a corner, a strip with a small garden keeps them away from it.
+      let [left, right] = [x0, x1];
+      for (const side of [-1, 1]) {
+        const [north, south] = [z0, z1].map((z) => Number(findRoad(side < 0 ? x0 : x1, z).away < between - 0.2));
+        if (!north && !south) continue;
+        gardens.push({ x: side < 0 ? x0 + cell / 2 : x1 - cell / 2, z: middle.z + (north - south) * 2, turn: 0, width: cell, depth: z1 - z0 - (north + south) * 4, seed: seedOf(1000 + gardens.length) });
+        if (side < 0) left += cell;
+        else right -= cell;
+      }
+      for (let free = right - left; ; free -= widthOf(chosen[chosen.length - 1])) {
         const own = draw((choice) => choice.isOpen && !chosen.includes(choice) && widthOf(choice) <= free);
         if (!own) break;
         chosen.push(own);
       }
       const [wide, depth] = [chosen.reduce((sum, own) => sum + widthOf(own), 0), z1 - z0];
-      let from = x0;
+      let from = left;
       for (const own of chosen) {
-        const width = (widthOf(own) / wide) * (x1 - x0);
+        const width = (widthOf(own) / wide) * (right - left);
         settleOn(own, { x: from + width / 2, z: middle.z, turn: 0 }, width, depth);
         // Shade at the back, where the lawn is.
         if (trees.length && depth - (own.area[3] - own.area[2]) > 5) for (const share of [0.25, 0.75]) greenery.push({ x: from + width * share, z: z0 + 2.8, id: pick(trees, luck), size: lerp(0.6, 0.8, luck()), random: luck() });
@@ -469,16 +480,37 @@ function createLayout({ road, sidewalk, seed, trees, shrubs, grids, bends, sites
     }
   }
 
+  // --- Names of all streets, and the corners where a post could show two of them. cities.js puts one up where many big buildings stand close together ---
+  const namer = createRandom(seed * 15485863 + 3);
+  /** @type {Set<string>} */
+  const named = new Set();
+  const streets = new Map([...new Set(network.edges.map(({ street }) => street))].filter(Boolean).sort().map((street) => [street, nameStreet(/** @type {import('./names.js').StreetSort} */ (street.split(' ')[0]), namer, named)]));
+  /** @type {Corner[]} */
+  const corners = network.nodes.flatMap((node) => {
+    const ways = node.arms.filter(({ edge }) => !edge.island).map(({ edge, isStart }) => {
+      const { wayX, wayZ } = spotOnEdge(edge, isStart ? 0 : edge.length);
+      return { name: streets.get(edge.street) ?? '', x: isStart ? wayX : -wayX, z: isStart ? wayZ : -wayZ };
+    });
+    // Between two streets that meet at about a right angle, on the sidewalk.
+    for (const a of ways) for (const b of ways) {
+      const sine = a.x * b.z - a.z * b.x;
+      if (a.name === b.name || sine < 0.8 || node.arms.some(({ edge }) => edge.island)) continue;
+      const away = (half + 0.75) / sine;
+      return [{ x: node.x + (a.x + b.x) * away, z: node.z + (a.z + b.z) * away, turn: Math.atan2(-a.z, a.x), names: [a.name, b.name], other: Math.atan2(-b.z, b.x) - Math.atan2(-a.z, a.x) }];
+    }
+    return [];
+  });
+
   // --- How far it all reaches ---
   const spots = network.edges.flatMap(({ points }) => points);
   const bounds = { x0: Math.min(0, ...spots.map(({ x }) => x)), x1: Math.max(0, ...spots.map(({ x }) => x)), z0: Math.min(0, ...spots.map(({ z }) => z)), z1: Math.max(0, ...spots.map(({ z }) => z)) };
-  const corners = places.flatMap((own) => [0, 1].flatMap((i) => [2, 3].map((n) => placeAt(own, own.area[i], own.area[n]))));
-  const radius = Math.max(Math.max(0, ...spots.map(({ x, z }) => Math.hypot(x, z))) + between + ground, ...corners.map(({ x, z }) => Math.hypot(x, z) + 1));
+  const ends = places.flatMap((own) => [0, 1].flatMap((i) => [2, 3].map((n) => placeAt(own, own.area[i], own.area[n]))));
+  const radius = Math.max(Math.max(0, ...spots.map(({ x, z }) => Math.hypot(x, z))) + between + ground, ...ends.map(({ x, z }) => Math.hypot(x, z) + 1));
   // Far from a street only a rough distance is needed, so a few spots stand for each one.
   const marks = network.edges.flatMap((edge) => Array.from({ length: Math.ceil(edge.length / 12) + 1 }, (_, i) => ({ ...spotOnEdge(edge, (edge.length * i) / Math.ceil(edge.length / 12)), isBend: edge.isBend })));
 
   return {
-    network, blocks, lots, gardens, places, alleys, planters, lights, signals, lanterns, bays, greenery, radius, bounds, depthOfGround,
+    network, blocks, lots, gardens, places, alleys, planters, lights, signals, lanterns, bays, greenery, streets, corners, radius, bounds, depthOfGround,
     depthAt(x, z) {
       let best = -Infinity;
       for (const own of places) best = Math.max(best, depthIn(own, x, z));

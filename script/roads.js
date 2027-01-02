@@ -9,9 +9,9 @@ import { clamp, lerp } from './shorthands.js';
 /** @typedef {{ x: number, z: number }} Spot */
 /** One end of an edge at a node. isStart: the edge begins here. clear: metres from the node at which the crossing ends, and lines and lights begin. @typedef {{ edge: Edge, isStart: boolean, clear: number }} Arm */
 /** @typedef {{ x: number, z: number, arms: Arm[] }} Node */
-/** A piece of street between two nodes. lengths: metres from its start to each point. isBend: it was drawn by hand, not made from a grid. isBare: no houses stand along it. bays: where cars can park; side: 1 = on its right, -1 = on its left; from, to: metres from its start. island: the middle of the roundabout that it runs around.
- * @typedef {{ points: Spot[], lengths: number[], length: number, from: Node, to: Node, isBend: boolean, isBare: boolean, island: Spot | null, bays: { side: number, from: number, to: number }[] }} Edge */
-/** @typedef {{ points: Spot[], isBend: boolean, isBare?: boolean }} Line */
+/** A piece of street between two nodes. lengths: metres from its start to each point. isBend: it was drawn by hand, not made from a grid. isBare: no houses stand along it. street: pieces with the same one are one street, and share a name. bays: where cars can park; side: 1 = on its right, -1 = on its left; from, to: metres from its start. island: the middle of the roundabout that it runs around.
+ * @typedef {{ points: Spot[], lengths: number[], length: number, from: Node, to: Node, isBend: boolean, isBare: boolean, street: string, island: Spot | null, bays: { side: number, from: number, to: number }[] }} Edge */
+/** @typedef {{ points: Spot[], isBend: boolean, isBare?: boolean, street?: string }} Line */
 
 const MERGE = 2; // metres; nodes closer together than this are one
 const SNAP = 14; // metres; the end of a winding street joins another street this near
@@ -144,11 +144,11 @@ export function joinRoads(lines, half, walk, random) {
     return node;
   };
   /** @param {Spot[]} points @param {Line | Edge} of what it is a piece of @param {Spot | null} island */
-  const addEdge = (points, { isBend, isBare = false }, island = null) => {
+  const addEdge = (points, { isBend, isBare = false, street = '' }, island = null) => {
     const [from, to] = [nodeAt(points[0]), nodeAt(points[points.length - 1])];
     const ends = [{ x: from.x, z: from.z }, ...points.slice(1, -1), { x: to.x, z: to.z }];
     const lengths = measure(ends);
-    const edge = { points: ends, lengths, length: lengths[lengths.length - 1], from, to, isBend, isBare, island, bays: [] };
+    const edge = { points: ends, lengths, length: lengths[lengths.length - 1], from, to, isBend, isBare, street, island, bays: [] };
     if (from === to && edge.length < 20) return;
     from.arms.push({ edge, isStart: true, clear: 0 });
     to.arms.push({ edge, isStart: false, clear: 0 });
