@@ -5,7 +5,7 @@ const BASE = 2.6;
 
 /** @type {import('./kit.js').Source} */
 export const PARLIAMENT = {
-  name: 'Parliament of Aegypt', area: [-60, 60, -36, 30], top: 48, reach: [60, 420],
+  name: 'Parliament of Aegypt', area: [-60, 60, -36, 30], top: 48, reach: [60, 240],
   bodies: [[-17, 17, 18, -24, 5.6], [-50, -18, 14, -22, 3], [18, 50, 14, -22, 3]],
   trees: [{ at: [26, 21, 0.7], plant: 'date palm', size: 0.95, mirror: true, rows: [[4, 7, 0]] }, { at: [30, 9.4, 1], plant: 'henna', size: 0.8, mirror: true, rows: [[5, 4, 0]] }],
   build(building) {
@@ -76,7 +76,7 @@ export const PARLIAMENT = {
     for (const side of [-1, 1]) {
       const [x0, x1] = side > 0 ? [17, 40] : [-40, -17];
       const wing = addWing(building, [x0, x1, -21, 2.4], [1.5, 10.5, 14], { front: [0, 1, 2, 3].map((i) => side * (21.6 + i * 5.1)), size: [2, 1.9, 7.6], floor: 'floorRed' });
-      furnishOffice(building, wing, 1.5, [x0 + 0.7, x1 - 0.7, -20.4, 1.8]);
+      furnishOffice(building, wing, 1.5, [x0 + 0.7, x1 - 0.7, -20.4, 1.8], 1.1, side < 0 ? 'maps' : 'council');
       box([x0, x1, 13.6, 14, -21, 2.4], 'marbleDark', { level: 2 });
       addCornice(building, [x0, x1, -21, 2.4], 14, 1.2);
       for (let i = 0; i < 5; i++) box([side * (19.1 + i * 5.1) - 0.45, side * (19.1 + i * 5.1) + 0.45, 1.3, 13.6, 2.4, 2.75], 'marbleDark', { pattern: 'marble', level: 1 });

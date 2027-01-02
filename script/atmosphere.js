@@ -51,7 +51,10 @@ export function createAtmosphere(scene) {
     vertexShader: `varying vec3 vDirection;
 void main() {
   vDirection = position;
-  gl_Position = (projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0)).xyww;
+  gl_Position = (projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0)).xyww; // behind everything
+  #ifdef USE_REVERSED_DEPTH_BUFFER
+    gl_Position.z = 0.0;
+  #endif
 }`,
     fragmentShader: `uniform vec3 haze;
 uniform float stars;

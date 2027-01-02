@@ -5,7 +5,7 @@ const BASE = 1.6;
 
 /** @type {import('./kit.js').Source} */
 export const LIBRARY = {
-  name: 'National Library', area: [-36, 36, -34, 28], top: 28, reach: [60, 400],
+  name: 'National Library', area: [-36, 36, -34, 28], top: 28, reach: [60, 240],
   bodies: [[-19, 19, 12, -25, 3]],
   trees: [{ at: [17, 19, 0.7], plant: 'date palm', size: 0.95, mirror: true, rows: [[3, 7, 0]] }, { at: [27, -20, 0.2], plant: 'sycamore fig', size: 0.8, mirror: true, rows: [[3, 0, 12]] }],
   build(building) {

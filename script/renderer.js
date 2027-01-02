@@ -50,7 +50,7 @@ export function fitPixels(width, height) {
 /** @param {HTMLCanvasElement} canvas @param {THREE.PerspectiveCamera} camera
  * @param {(wide: number, high: number) => void} [onFit] called with the size of a game pixel whenever it changes */
 export function createRenderer(canvas, camera, onFit) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', reversedDepthBuffer: true }); // reversed: as exact far away as nearby, or things that lie close together would flicker there
   renderer.setPixelRatio(1);
   renderer.setSize(SCREEN.width, SCREEN.height, false);
 
@@ -92,7 +92,7 @@ function createGlowStep(source, body, way = 0) {
 /** @param {THREE.WebGLRenderer} renderer */
 export function createHeat(renderer) {
   const picture = new THREE.WebGLRenderTarget(SCREEN.width, SCREEN.height, {
-    minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(SCREEN.width, SCREEN.height, THREE.UnsignedIntType),
+    minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(SCREEN.width, SCREEN.height, THREE.FloatType),
   });
   // --- Bloom ---
   const size = [SCREEN.width / BLOOM.block, SCREEN.height / BLOOM.block];
@@ -124,7 +124,11 @@ uniform sampler2D glow;
 uniform float dayShare;
 const ivec2 LAST = ivec2(${SCREEN.width - 1}, ${SCREEN.height - 1});
 float distanceAt(ivec2 spot) {
-  return near * ${toGlsl(VIEW.far)} / (${toGlsl(VIEW.far)} - texelFetch(depths, spot, 0).r * (${toGlsl(VIEW.far)} - near));
+  float depth = texelFetch(depths, spot, 0).r;
+  #ifdef USE_REVERSED_DEPTH_BUFFER
+    depth = 1.0 - depth; // some browsers cannot reverse it
+  #endif
+  return near * ${toGlsl(VIEW.far)} / (${toGlsl(VIEW.far)} - depth * (${toGlsl(VIEW.far)} - near));
 }
 void main() {
   ivec2 spot = ivec2(gl_FragCoord.xy);
@@ -536,6 +540,13 @@ vec3 addWater(vec3 color) {
   return mix(color, seen, 0.05 + ${toGlsl(WATER.reflection)} * low * low * low);
 }`;
 
+/** BACK: the depth of what lies behind everything else. */
+const BACK_CODE = `#ifdef USE_REVERSED_DEPTH_BUFFER
+const float BACK = 0.0000001;
+#else
+const float BACK = 0.999999;
+#endif`;
+
 /** Shader code of everything that shadows fall on. The spot is in the world's own metres. */
 export const SHADOW_FRAGMENT = `${SKY_CODE}\n${RAY_CODE}`;
 export const ADD_SHADOW = 'gl_FragColor.rgb *= shadowAt(vAway + cameraPosition);';
@@ -553,10 +564,10 @@ export const createGroundMaterial = (role) =>
       begin_vertex: `${BLOTS_VERTEX.begin_vertex}\nvInside = inside;\nvWet = wet;\nvDry = dry;\nvDryCorner = dry;\nvMarks = marks;`,
     },
     fragment: {
-      common: `${FADE_COMMON}\n${BLOTS_FRAGMENT}\n${ROCK_FRAGMENT}\n${BORDER_FRAGMENT}\n${GRASS_FRAGMENT}\n${WET_FRAGMENT}\n${SHADOW_FRAGMENT}\n${LAMP_CODE}\nvarying float vInside;`,
+      common: `${BACK_CODE}\n${FADE_COMMON}\n${BLOTS_FRAGMENT}\n${ROCK_FRAGMENT}\n${BORDER_FRAGMENT}\n${GRASS_FRAGMENT}\n${WET_FRAGMENT}\n${SHADOW_FRAGMENT}\n${LAMP_CODE}\nvarying float vInside;`,
       opaque_fragment: `${ADD_SHADOW}\ngl_FragColor.rgb += diffuseColor.rgb * streetLight(vAway + cameraPosition, vec3(0.0, 1.0, 0.0));`,
       color_fragment: 'diffuseColor.rgb = addWet(addGrass(addAllBlots(addRock(addBorder(diffuseColor.rgb)), 1.0)));',
-      clipping_planes_fragment: `${FADE_FRAGMENT}\ngl_FragDepth = vInside > ${SHAPE.rimOverlap.toFixed(2)} ? 0.999999 : gl_FragCoord.z;`,
+      clipping_planes_fragment: `${FADE_FRAGMENT}\ngl_FragDepth = vInside > ${SHAPE.rimOverlap.toFixed(2)} ? BACK : gl_FragCoord.z;`,
     },
   });
 

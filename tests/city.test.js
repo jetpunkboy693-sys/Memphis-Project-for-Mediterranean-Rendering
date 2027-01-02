@@ -20,6 +20,8 @@ import { furnishRooms } from '../script/rooms.js';
 import { createRandom } from '../script/shorthands.js';
 import { buildAlley } from '../script/streetThings.js';
 import { createWorldOrigin } from '../script/worldOrigin.js';
+import { settle } from '../script/layers.js';
+import { findFights } from './findFights.js';
 import { buildingDir, packBuildings, readBuildingSources } from '../tools/compileBuildings.js';
 import { buildLandmarkFile, landmarkDir, LANDMARKS, packLandmarks } from '../tools/compileLandmarks.js';
 import { cityDir, packCities, readCitySources } from '../tools/compileCities.js';
@@ -84,10 +86,11 @@ function putPerson(lot, x, z, height) {
 // ============================================================================
 
 test('both files are up to date with their sources, and tiny', async () => {
+  const samples = getSamples();
   const built = await readBuildingSources();
   assert.deepEqual(packBuildings(built.catalog), files.buildings, 'run: npm run buildings');
   assert.deepEqual(packCities(await readCitySources()), files.cities, 'run: npm run cities');
-  assert.ok(files.cities.length < layout.lots.length * 3, `${files.cities.length} bytes for ${layout.lots.length} houses`);
+  assert.ok(files.cities.length < (layout.lots.length + layout.places.length) * 5, `${files.cities.length} bytes for ${layout.lots.length} houses and ${layout.places.length} other buildings`);
   assert.throws(() => openCities(new Uint8Array([1, 2, 3, 4, 5])), /Not a city/);
   assert.throws(() => openBuildings(new Uint8Array([1, 2, 3, 4, 5])), /Not a building/);
   assert.equal(source.findCities(90000, 0, 5000).length, 0);
@@ -99,12 +102,16 @@ test('both files are up to date with their sources, and tiny', async () => {
 // ============================================================================
 
 /** Many houses on plots of all sizes. */
-const samples = Array.from({ length: 480 }, (_, i) => {
+const makeSamples = () => Array.from({ length: 480 }, (_, i) => {
   const lot = { x: 0, z: 0, turn: 0, width: CITY.cell * [3, 4, 5][i % 3], depth: CITY.cell * (i % 2 ? 4 : 3), cells: [3, 4], special: -1, reach: 0, seed: i * 7919 + 3 };
   return { lot, house: buildHouse(lot, catalog.kinds[i % catalog.kinds.length]) };
 });
+/** @type {ReturnType<typeof makeSamples> | undefined} */
+let madeSamples;
+const getSamples = () => (madeSamples ??= makeSamples());
 
 test('every house has a kitchen, a bed and a place to eat, each in a room that makes sense', () => {
+  const samples = getSamples();
   const shapes = new Set();
   for (const { lot, house: { plan } } of samples) {
     const contents = furnishRooms(createPile(), plan, createRandom(lot.seed ^ 0x71717));
@@ -130,6 +137,7 @@ test('flowers have 4 to 6 petals, and no two look quite the same', () => {
 });
 
 test('houses stay on their plots and look the same every time', () => {
+  const samples = getSamples();
   for (const { lot, house } of samples.slice(0, 120)) {
     const levels = [0, 1, 2].map(house.build);
     assert.deepEqual(house.build(0), levels[0]);
@@ -143,6 +151,7 @@ test('houses stay on their plots and look the same every time', () => {
 });
 
 test('washing hangs on a terrace of every house, and nothing is built over one', () => {
+  const samples = getSamples();
   for (const { house } of samples) {
     const washing = house.build(1).filter(({ pattern }) => pattern === PATTERN.laundry);
     assert.ok(washing.length > 0 && washing.every(({ y0 }) => y0 > levelOf(1)));
@@ -154,9 +163,9 @@ test('washing hangs on a terrace of every house, and nothing is built over one',
   }
 });
 
-test('in every house somebody can climb all stairs, and step out on every terrace', () => {
+for (const half of [0, 1]) test(`in every house somebody can climb all stairs, and step out on every terrace: half ${half + 1}`, () => {
   let doors = 0;
-  for (const { lot, plan, getInside } of houses) {
+  for (const { lot, plan, getInside } of houses.filter((_, i) => i % 2 === half)) {
     const { zone, middle, turn, way } = plan.stairs;
     const [near, far] = [(middle + (way > 0 ? zone.x1 : zone.x0)) / 2, (middle + (way > 0 ? zone.x0 : zone.x1)) / 2];
     const front = zone.z1 + 0.45;
@@ -174,7 +183,7 @@ test('in every house somebody can climb all stairs, and step out on every terrac
     assert.ok(own.length >= lower.length, 'a terrace without a door');
     doors += own.length;
   }
-  assert.ok(doors > 20, `${doors} doors to terraces`);
+  assert.ok(doors > 8, `${doors} doors to terraces`);
 });
 
 test('furniture never blocks the way from the front door to any room', () => {
@@ -480,7 +489,7 @@ test('a house hides only what lies fully behind it, and the wedge keeps everythi
 // ============================================================================
 
 /** A world of its own, seen from the Mall, so that the other tests keep theirs. */
-const far = (() => {
+const makeFar = () => {
   const farOrigin = createWorldOrigin();
   const farCities = createCities(new THREE.Scene(), farOrigin, files);
   const view = new THREE.PerspectiveCamera(62, 16 / 9, 0.5, 6000);
@@ -488,9 +497,13 @@ const far = (() => {
   view.updateMatrixWorld();
   farCities.update(view, view.position, 0);
   return farCities;
-})();
+};
+/** @type {ReturnType<typeof makeFar> | undefined} */
+let farWorld;
+const getFar = () => (farWorld ??= makeFar());
 
 test('every room of every landmark has a floor, also where the circles of two cities overlap', () => {
+  const far = getFar();
   let rooms = 0;
   for (const { city, landmarks } of far.shown.values()) for (const { lot, plan, surfaces } of landmarks) for (const { area, base } of plan.rooms) {
     rooms++;
@@ -508,6 +521,7 @@ test('every room of every landmark has a floor, also where the circles of two ci
 });
 
 test('the ground of every landmark meets the sidewalk in front of it', () => {
+  const far = getFar();
   for (const { city, landmarks, layout: own } of far.shown.values()) for (const { lot } of landmarks) {
     if (lot.width < 6) continue; // the paving of a corner lies partly under the sidewalk itself
     for (let x = lot.area[0] + 0.5; x < lot.area[1]; x += 2) for (let away = -0.4; away < 1; away += 0.05) {
@@ -521,6 +535,7 @@ test('the ground of every landmark meets the sidewalk in front of it', () => {
 });
 
 test('lawns have blades, and sound like grass; paths beside them do not', () => {
+  const far = getFar();
   const mall = [...far.shown.values()].find(({ landmarks }) => landmarks.some(({ lot }) => lot.number === 0));
   assert.ok(mall);
   const look = (/** @type {number} */ x, /** @type {number} */ z) => far.getGround(...(/** @type {[number, number]} */ (Object.values(fromCity(mall.city, x, z)))), mall.city.y + 0.5);
@@ -541,6 +556,7 @@ test('lawns have blades, and sound like grass; paths beside them do not', () => 
 });
 
 test('both wings of a double door open and shut together', () => {
+  const far = getFar();
   let found = 0;
   for (const { city, landmarks } of far.shown.values()) for (const building of landmarks) for (const { box, door } of building.getInside().holes.flat()) {
     if (!door || box.x1 - box.x0 < 1.9) continue;
@@ -561,4 +577,52 @@ test('both wings of a double door open and shut together', () => {
     found++;
   }
   assert.ok(found >= 4, `${found} double doors`);
+});
+
+test('no grass grows on any sidewalk, street or plot', () => {
+  for (const edge of network.edges) for (const side of [-1, 1]) for (let along = 1; along < edge.length; along += 3) for (const more of [-1, 0.5, 2, layout.network.walk - 0.1]) {
+    const { x, z } = spotOnEdge(edge, along, side * (network.half + more));
+    assert.equal(layout.greenAt(x, z), null, `${x.toFixed(1)}, ${z.toFixed(1)}`);
+    const spot = fromCity(memphis, x, z);
+    assert.ok(cities.isCovered(spot.x, spot.z), 'the grass of the fields stays out as well');
+  }
+  assert.ok(Array.from({ length: 2000 }, (_, i) => layout.greenAt(-380 + (i % 50) * 5, -140 + Math.floor(i / 50) * 7)).some((height) => height !== null), 'but it grows beside winding streets');
+});
+
+test('nothing on a house or a street flickers: no two faces that differ lie in the same plane', () => {
+  houses.forEach((house, i) => {
+    if (i % 4) return;
+    for (const level of [0, 1, 2]) assert.deepEqual(findFights(house.build(level)), [], `house ${i}, level ${level}`);
+  });
+  for (const alley of layout.alleys.slice(0, 40)) for (const detail of [0, 1]) assert.deepEqual(findFights(settle(buildAlley(alley, detail))), []);
+});
+
+test('chance gives the town some of every kind of building, and each fits its plot', () => {
+  const scattered = layout.places.filter(({ isScattered }) => isScattered);
+  for (const { number, isOpen } of memphis.mix.choices) if (!isOpen) assert.ok(scattered.some((place) => place.number === number), `no ${LANDMARKS[number].name}`);
+  assert.ok(scattered.length > 50 && scattered.length < layout.lots.length, `${scattered.length} among ${layout.lots.length} houses`);
+  assert.ok(layout.alleys.filter(({ isMarket }) => isMarket).length > 3, 'hardly any markets');
+  const between = memphis.road / 2 + memphis.sidewalk;
+  scattered.forEach((place, i) => {
+    const own = { ...placeAt(place, (place.area[0] + place.area[1]) / 2, (place.area[2] + place.area[3]) / 2), turn: place.turn, width: place.width, depth: place.depth };
+    for (const x of [-0.5, 0, 0.5]) for (const z of [-0.5, 0, 0.5]) {
+      const spot = placeAt(own, x * own.width, z * own.depth);
+      assert.ok(network.findRoad(spot.x, spot.z).away > between - 0.3, `${LANDMARKS[place.number].name} stands on a sidewalk`);
+    }
+    for (const lot of layout.lots) assert.ok(!collide(lot, own, -0.05), `${LANDMARKS[place.number].name} overlaps a house`);
+    for (const other of scattered.slice(i + 1)) assert.ok(!collide({ ...placeAt(other, 0, (other.area[2] + other.area[3]) / 2), turn: other.turn, width: other.width, depth: other.depth }, own, -0.05), 'two buildings overlap');
+  });
+});
+
+test('every street has a name of its own, and only the National Mall has signs', () => {
+  const names = [...layout.streets.values()];
+  assert.ok(names.length > 15 && new Set(names).size === names.length, names.join());
+  assert.ok(names.every((name) => name.length <= 18 && /^[A-Z][a-z]+( [A-Z][a-z]+)+$/.test(name)), names.join());
+  assert.ok(town.signs.length >= 4, `${town.signs.length} signs`);
+  for (const { x, z, names: [one, other] } of town.signs) {
+    assert.ok(Math.abs(z) < 60 && Math.abs(x) < 230, `a sign at ${x.toFixed()}, ${z.toFixed()}, which is no dense centre: ${town.densityAt(x, z).toFixed(2)}`);
+    assert.ok(one !== other);
+    const { away } = network.findRoad(x, z);
+    assert.ok(away > network.half + 0.3 && away < network.half + network.walk, 'it stands on a sidewalk');
+  }
 });

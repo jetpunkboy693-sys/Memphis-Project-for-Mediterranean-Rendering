@@ -282,7 +282,7 @@ export const GROUPS = {
     box([-1, -0.94, 0, 2.3, 0, 0.36], 'wood', { mirror: 'x', pattern: 'wood', solid: true });
     box([-1, 1, 0, 0.5, 0.04, 0.36], 'wood', { pattern: 'wood', solid: true });
     box([-1, 1, 0.5, 0.54, 0, 0.36], 'wood', { pattern: 'wood', rows: [[5, 0, 0.44, 0]] });
-    for (let row = 0; row < 4; row++) round(-0.84, 0.54 + row * 0.44, 0.19, 0.062, 0.33, 'vase', /** @type {const} */ (['leaf', 'red', 'gold', 'purple'])[row], { rows: [[11, 0.168, 0, 0]] });
+    for (let row = 0; row < 4; row++) round(-0.84, 0.54 + row * 0.44, 0.19, 0.062, 0.33, 'vase', /** @type {const} */ (['green', 'bronze', 'gold', 'clay'])[row], { rows: [[11, 0.168, 0, 0]] });
   },
   /** A shelf with loaves, 2 m wide and 2.2 m high, against a wall behind it. */
   breads({ box, round, oval }) {
@@ -396,6 +396,33 @@ export const GROUPS = {
     box([-0.6, 0.6, 0.34, 0.4, 0.8, 1.4], 'wood', { pattern: 'wood', solid: true });
     box([-0.55, -0.47, 0, 0.34, 0.86, 1.34], 'gold', { mirror: 'x' });
     round(0, 0.4, 1.1, 0.14, 0.12, 'bowl', 'turquoise');
+  },
+  /** A ship for the long way to Punt, 8.4 m long along z and 6.4 m high, on a stand: cedar planks, a striped sail, two oars to steer with, and its cargo on deck. */
+  tradeShip({ box, taper, round }) {
+    for (const z of [-2.4, 2.4]) box([-0.7, 0.7, 0, 0.5, z - 0.15, z + 0.15], 'bronze', { pattern: 'wood' });
+    // The hull: three layers, each wider and longer, and a stem and stern that rise and end in a papyrus flower.
+    taper([-0.62, 0.62, 0.3, 0.72, -2.7, 2.7], -0.22, -0.5, 'wood', { pattern: 'wood' });
+    taper([-0.84, 0.84, 0.72, 1.12, -3.2, 3.2], -0.14, -0.35, 'crust', { pattern: 'wood' });
+    box([-1, 1, 1.12, 1.24, -3.5, 3.5], 'blue', { pattern: 'bands' });
+    for (const side of [-1, 1]) {
+      for (const [at, low, high, half] of [[3.6, 0.95, 1.6, 0.42], [3.95, 1.35, 2.2, 0.28], [4.15, 1.95, 2.8, 0.17]]) box([-half, half, low, high, side * at - 0.28, side * at + 0.28], 'crust', { pattern: 'wood' });
+      round(0, 2.75, side * 4.2, 0.26, 0.5, 'lotus', 'gold');
+      box([side * 1.02 - 0.03, side * 1.02 + 0.03, 1.24, 1.6, -3, 3], 'wood', { pattern: 'net', extra: 0.3 });
+      box([side * 1.1 - 0.04, side * 1.1 + 0.04, 0.5, 2.3, -3.3, -3.18], 'wood', { pattern: 'wood' });
+      box([side * 1.1 - 0.05, side * 1.1 + 0.05, 0.2, 0.9, -3.48, -3], 'bronze', { pattern: 'wood' });
+      for (let i = 0; i < 5; i++) box([side * 1.25 - 0.3, side * 1.25 + 0.3, 1.16, 1.22, -1.9 + i * 0.95, -1.82 + i * 0.95], 'crumb', { pattern: 'wood' });
+    }
+    round(0, 1.2, 0.2, 0.09, 5.1, 'pole', 'wood', { pattern: 'wood' });
+    box([-2.2, 2.2, 2.3, 2.38, 0.24, 0.32], 'wood', { pattern: 'wood' });
+    box([-2.2, 2.2, 5.5, 5.58, 0.24, 0.32], 'wood', { pattern: 'wood' });
+    for (let i = 0; i < 7; i++) box([-2.1 + i * 0.6, -1.5 + i * 0.6, 2.38, 5.5, 0.26, 0.29], i % 2 ? 'red' : 'linen', { pattern: 'cloth', extra: 9 });
+    box([-0.02, 0.02, 1.9, 6.1, -3.1, -3.06], 'dark');
+    for (const [x, z, color] of /** @type {const} */ ([[-0.45, 1.5, 'clay'], [0.05, 1.7, 'turquoise'], [0.5, 1.45, 'clay']])) round(x, 1.24, z, 0.22, 0.62, 'jar', color);
+    box([-0.6, 0.1, 1.24, 1.7, -1.5, -0.8], 'crust', { pattern: 'wood' });
+    round(0.45, 1.24, -1.1, 0.26, 0.34, 'basket', 'crumb', { pattern: 'reed' });
+    round(0.45, 1.5, -1.1, 0.34, 0.6, 'ball', 'leaf', { pattern: 'leaves' });
+    box([-0.55, 0.55, 1.24, 2.2, -2.7, -1.9], 'gold', { pattern: 'net', extra: 0.16 });
+    box([-0.65, 0.65, 2.2, 2.28, -2.8, -1.8], 'red', { pattern: 'cloth', extra: 9 });
   },
   /** What is over a window of a wall behind it, 2 m wide: a blue beam with a small sun. Its foot is the top of the window. */
   windowTop({ box, round }) {

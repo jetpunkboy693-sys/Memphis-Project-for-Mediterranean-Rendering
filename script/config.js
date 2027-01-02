@@ -269,9 +269,24 @@ export const FLOOD = { height: 0.3, seconds: 260 };
 export const PLACES = [
   { name: 'Saqqara, from the fields', x: -2300, z: -2000, y: 62, yaw: 1.1, pitch: -0.06 },
   { name: 'Saqqara plateau', x: -2650, z: -2600, y: 128, yaw: 1.06, pitch: -0.2 },
-  { name: 'Memphis', x: 190, z: 190, y: 95, yaw: 0.75, pitch: -0.35 },
-  { name: 'Grid streets of Memphis', x: 42, z: 20, y: 24, yaw: 1.43, pitch: 0 },
-  { name: 'Winding streets of Memphis', x: -190, z: 48, y: 24, yaw: 1.5, pitch: 0 },
+  { name: 'Memphis, from above', x: 48, z: 326, y: 130.3, yaw: 0.15, pitch: -0.38 },
+  { name: 'Grid streets of Memphis', x: -29, z: 217, y: 22.9, yaw: 1.05, pitch: 0.02 },
+  { name: 'Market street in Memphis', x: -17, z: 184, y: 22.4, yaw: 1.72, pitch: 0 },
+  { name: 'Winding streets of Memphis', x: -202, z: 343, y: 22.9, yaw: 1.5, pitch: 0.02 },
+  { name: 'House of the pigeon keeper', x: -102, z: 283, y: 23.4, yaw: 0.27, pitch: 0.12 },
+  { name: 'National Mall, from above', x: 21, z: 138, y: 92.3, yaw: 0.15, pitch: -0.3 },
+  { name: 'National Mall, between the sphinxes', x: -69, z: 10, y: 22.4, yaw: -1.42, pitch: 0.06 },
+  { name: 'Supreme Court', x: -5, z: -32, y: 22.4, yaw: 0.15, pitch: 0.2 },
+  { name: 'Supreme Court, inside', x: -15, z: -100, y: 25.4, yaw: 0.15, pitch: 0.06 },
+  { name: 'Parliament of Aegypt', x: -183, z: 27, y: 22.9, yaw: 1.72, pitch: 0.16 },
+  { name: 'Palace of the Pharaoh', x: 185, z: -27, y: 22.9, yaw: -1.42, pitch: 0.16 },
+  { name: 'National Museum of Aegypt', x: 6, z: 39, y: 22.9, yaw: -2.99, pitch: 0.14 },
+  { name: 'National Bank of Aegypt', x: -101, z: -28, y: 22.4, yaw: 0.15, pitch: 0.16 },
+  { name: 'National Library', x: 89, z: -57, y: 22.4, yaw: 0.15, pitch: 0.16 },
+  { name: 'Stock Exchange of Aegypt', x: -98, z: 62, y: 22.9, yaw: -2.99, pitch: 0.16 },
+  { name: 'Stock Exchange, inside', x: -93, z: 97, y: 25.6, yaw: -2.99, pitch: 0.02 },
+  { name: 'Commission of Trade', x: 112, z: 31, y: 22.9, yaw: -2.99, pitch: 0.16 },
+  { name: 'Commission of Trade, inside', x: 113, z: 67, y: 24.4, yaw: -2.64, pitch: 0 },
   { name: 'Nile at Memphis', x: 1950, z: 700, y: 95, yaw: 1.35, pitch: -0.2 },
   { name: 'River bank, from the water', x: 1060, z: 120, y: 18.5, yaw: 1.2, pitch: 0 },
   { name: 'West branch of the Nile', x: -1180, z: 700, y: 60, yaw: 0, pitch: -0.2 },
@@ -287,15 +302,6 @@ export const PLACES = [
   { name: 'Muqattam cliffs', x: 5900, z: -8500, y: 328, yaw: -0.8, pitch: -0.12 },
   { name: 'Dunes', x: -10750, z: 2300, y: 173, yaw: 0.6, pitch: -0.16 },
   { name: 'Western desert', x: -10650, z: -2250, y: 238, yaw: 0.9, pitch: -0.18 },
-  { name: 'National Mall, from above', x: 250, z: -330, y: 92, yaw: 0, pitch: -0.3 },
-  { name: 'National Mall, between the sphinxes', x: 180, z: -470, y: 23.4, yaw: -1.57, pitch: 0.06 },
-  { name: 'Supreme Court', x: 250, z: -505, y: 23.4, yaw: 0, pitch: 0.2 },
-  { name: 'Supreme Court, inside', x: 250, z: -574, y: 26.4, yaw: 0, pitch: 0.06 },
-  { name: 'Parliament of Aegypt', x: 62, z: -470, y: 24, yaw: 1.57, pitch: 0.16 },
-  { name: 'Palace of the Pharaoh', x: 440, z: -470, y: 24, yaw: -1.57, pitch: 0.16 },
-  { name: 'National Museum of Aegypt', x: 250, z: -428, y: 24, yaw: 3.14, pitch: 0.14 },
-  { name: 'National Bank of Aegypt', x: 154, z: -516, y: 23.4, yaw: 0, pitch: 0.16 },
-  { name: 'National Library', x: 346, z: -516, y: 23.4, yaw: 0, pitch: 0.16 },
   { name: 'Building Row, from above', x: 790, z: 115, y: 48, yaw: 0.25, pitch: -0.35 },
   { name: 'Building Row: iPear and its neighbours', x: 781, z: 71, y: 20.9, yaw: 0, pitch: 0.05 },
   { name: 'Building Row: arcade and 11-7', x: 842, z: 72, y: 21, yaw: 0, pitch: 0.05 },
@@ -326,9 +332,9 @@ export const CITY = {
   blend: 55,
   depthPull: 0.003, // the same as for shapes: keeps distant ground from poking through
   // Blocks between grid streets: how many cells wide they can be, and how deep each row of houses and the alley between the two rows are.
-  grid: { across: [10, 14], row: 4, alley: 1, houses: [3, 3, 4, 4, 5] },
+  grid: { across: [10, 14], row: 4.5, alley: 2, houses: [3, 3, 4, 4, 5] }, // row: 18 m, as deep as the biggest stores
   // Winding streets: widths and depths of the plots along them, in cells. gap: metres between two plots, which become small alleys with flowers. ground: metres of green beyond the sidewalk.
-  winding: { houses: [3, 3, 4], depths: [3, 3, 4], gap: [2.4, 5], ground: 20, step: 2.5 },
+  winding: { houses: [3, 3, 4], depths: [3, 3, 4], gap: [2.4, 5], ground: 20, step: 2.5, widest: 17 }, // widest: metres of other buildings that stand there too
   roundabout: { radius: 6, chance: 0.14 }, // radius: of the middle of its road
   lights: { every: 24, high: 4.6, arm: 1.25, reach: 14, power: 2.7, fade: 0.085, block: 0.125, most: 40, rays: 10, beacon: 75, color: [255, 206, 132] }, // streetlights. fade: how quickly their light gets less with distance. block: metres; it is drawn in squares of this size. most: that can shine at the same time, the nearest first, and the first `rays` of them throw shadows. beacon: metres around a light on top of a monument that it reaches
   signals: { seconds: 14, yellow: 0.14, back: 1.2 }, // traffic lights: a whole round, the share of it that is yellow, and metres between the next street and where a crossing ends
@@ -338,7 +344,8 @@ export const CITY = {
   parking: { long: 5.4, deep: 2.1, most: 3, apart: 0.35, chance: 0.85, color: [108, 103, 102] },
   gap: { depth: 12, every: [1.1, 2.2] }, // the narrow alleys between two houses of a grid: how deep they are, and metres between the bins and boxes in them
   // Boulevards for people behind the houses of a grid. every: metres between two pairs of lantern posts. high: of their lights.
-  boulevard: { every: 8, high: 3.15 },
+  // way: metres that stay free in the middle. markets: share of them with stalls.
+  boulevard: { every: 8, high: 3.15, way: 4.2, markets: 0.45 },
   // reach: metres from which a door can be opened. seconds: that it takes. most: doors that can be open at the same time. shutsAt: metres from the player at which it falls shut.
   doors: { reach: 2.1, seconds: 0.45, most: 8, shutsAt: 30 },
   openFront: [13, 26], // metres to both sides and ahead of the middle of a landmark where no street trees stand
@@ -346,12 +353,16 @@ export const CITY = {
   nearWall: 1.3, // metres from a house at which the camera starts to see things right in front of it (VIEW.close)
   roomsUntil: 30, // houses this near have rooms; up to detailUntil they have windows; further off they are plain shapes
   detailUntil: 120,
-  // Metres from which a house is no longer drawn: it is smaller than a pixel or two. Landmarks lose everything small from `big` on, and are gone from `landmark` on, and streets with them.
-  gone: { house: 1400, big: 900, landmark: 3600 },
+  // Metres from which a house is no longer drawn: it is smaller than a pixel or two. Landmarks are gone from `landmark` on, and streets with them.
+  gone: { house: 1400, landmark: 3600 },
+  // Landmarks get simpler in steps: two at the distances in landmarks.bin, and then at these. What is smaller than `drop` pixels is left out, and so is what is thinner than `thin`; round things become boxes below `box` pixels; lamps stay much longer, because they are seen at night.
+  simpler: { from: [450, 1200], drop: 1, thin: 0.08, box: 3, lamps: 0.25 },
   doorway: 0.7, // metres around the rooms of a landmark where somebody still counts as being inside, such as in a doorway
   acrossSquare: 260, // and this far from inside a landmark, which has high windows
   adjacent: 38, // metres: while somebody is indoors, houses further away than this are not drawn
   asphalt: [78, 75, 76], sandstone: [232, 200, 140], kerbColor: [206, 142, 78], lineColor: [222, 190, 112], planterColor: [222, 150, 76], soil: [122, 92, 62], iron: [52, 60, 62], bins: [[62, 104, 92], [70, 92, 128], [126, 86, 58], [96, 100, 104]], cardboard: [[190, 150, 102], [172, 132, 86], [204, 168, 122]], flags: [[196, 62, 52], [58, 98, 160], [226, 176, 74], [88, 138, 92], [232, 222, 200]],
+  // Where a town is so dense that it needs street signs: metres around a crossing, and how high all buildings with their front there would stand if they covered that ground evenly.
+  dense: { radius: 75, from: 2 },
   garden: { path: 2.2, edge: 1.6, treeSize: 1 },
   // Flush with the sidewalk. Room for a tree in the middle and a bush on each side.
   planter: { every: 12, long: 3, wide: 1.15, high: 0.025, rim: 0.13, fromKerb: 0.4, fromCorner: 7, bushAt: 1, treeSize: 0.62, bushSize: 0.6 },

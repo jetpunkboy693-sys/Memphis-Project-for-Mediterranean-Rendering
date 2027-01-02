@@ -6,6 +6,7 @@ import { HOUSE, INTERIOR, YARD } from './config.js';
 import { OUTSIDE } from './culling.js';
 import { EGYPTIAN } from './egyptian.js';
 import { joinCells, levelOf, planHouse } from './housePlan.js';
+import { settle } from './layers.js';
 import { furnishRooms } from './rooms.js';
 import { createRandom, lerp } from './shorthands.js';
 import { addYard, furnishTerraces } from './yards.js';
@@ -103,7 +104,7 @@ export function buildHouse(lot, kind) {
     }
     if (level > 1) {
       for (const { face, level: height } of edges) pile.add(onFace(face, face.from, face.to, levelOf(height) - 0.5, levelOf(height) + kind.parapet, -0.1, 0.02), colors.wall, PATTERN.wall);
-      return pile.blocks;
+      return settle(pile.blocks);
     }
     for (const { face, level: height } of edges) style.crown(pile, face, levelOf(height), colors, kind, level);
     for (const wall of walls) {
@@ -115,7 +116,7 @@ export function buildHouse(lot, kind) {
     addYard(pile, lot, plan, level, createRandom(lot.seed ^ 0x2468a));
     furnishTerraces(pile, plan, level, createRandom(lot.seed ^ 0x33333));
     if (!level) furnishRooms(pile, plan, createRandom(lot.seed ^ 0x71717));
-    return pile.blocks;
+    return settle(pile.blocks);
   }
 
   /** @type {Surface[]} */

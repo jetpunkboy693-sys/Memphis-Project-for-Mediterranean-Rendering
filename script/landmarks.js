@@ -1,10 +1,11 @@
 // Landmarks: builds everything from landmarks.bin: the buildings of the National Mall, and the stores. What comes out looks to the rest of the game like any other house: blocks at three levels of detail, rooms with lamps,
 // openings to look through, and surfaces to walk on. See cities.js.
-import { addWall, createPile, cutHole, onFace, PART, PATTERN, PROFILES, shade } from './blocks.js';
+import { addWall, createPile, cutHole, onFace, PART, PATTERN, pick, PROFILES, shade } from './blocks.js';
 import { OUTSIDE } from './culling.js';
-import { CITY, HOUSE, INTERIOR, STONE } from './config.js';
+import { CITY, HOUSE, INTERIOR, STONE, YARD } from './config.js';
 import { EGYPTIAN } from './egyptian.js';
 import { ITEM, SPOTS } from './landmarkDecompresser.js';
+import { settle } from './layers.js';
 import { fillIn } from './names.js';
 import { createRandom, lerp } from './shorthands.js';
 import { INKS, signOf } from './signs.js';
@@ -94,9 +95,28 @@ function frameOpening(pile, wall, opening, detail, random) {
 /** x, y and z of a spot on a wall. @param {LandmarkWall} wall @param {number} middle @param {number} away @param {number} y @returns {[number, number, number]} */
 const spotAt = ({ along, at, sign }, middle, away, y) => (along === 'x' ? [middle, y, at + sign * away] : [at + sign * away, y, middle]);
 
+/** How the owners of a building that chance put somewhere made it their own: the shade of its walls, other floors, and other colours for what is woven. So two bakeries of one town look related, but not the same.
+ * @param {import('./cityLayout.js').Place} place @param {number[][]} palette @param {LandmarkWall[]} walls */
+function findTaste({ seed, isScattered }, palette, walls) {
+  const random = createRandom(seed ^ 0x7a57e);
+  const [light, warm, turn] = [lerp(1 - YARD.tint, 1 + YARD.tint, random()), (random() - 0.5) * YARD.tint * 2, Math.floor(random() * INTERIOR.cloths.length)];
+  const outside = palette[walls[0]?.color ?? 0];
+  const floors = INTERIOR.floors.filter(({ color }) => Math.hypot(...color.map((channel, i) => channel - outside[i])) >= INTERIOR.floorGap);
+  const floor = floors.length ? pick(floors, random) : null;
+  return {
+    /** @param {number[]} color @param {number} pattern */
+    ofWall: ([red, green, blue], pattern) => (isScattered && (pattern === PATTERN.wall || pattern === PATTERN.bricks) ? shade([red * (1 + warm), green, blue * (1 - warm)], light) : [red, green, blue]),
+    /** Dark floors and those of stone belong to what the building is, such as an arcade or a bank. @param {number[]} color @param {number} pattern */
+    ofFloor: (color, pattern) => (isScattered && floor && Math.max(...color) > 70 && pattern !== PATTERN.marble ? { color: floor.color, pattern: PATTERN[floor.pattern] } : { color, pattern }),
+    /** White and grey cloth stays as it is. @param {number[]} color @param {number} pattern @param {number} number of the colour */
+    ofCloth: (color, pattern, number) => (isScattered && (pattern === PATTERN.rug || pattern === PATTERN.cloth) && Math.max(...color) - Math.min(...color) > 70 ? INTERIOR.cloths[(number + turn) % INTERIOR.cloths.length] : color),
+  };
+}
+
 /** @param {import('./cityLayout.js').Place} place @param {LandmarkFile} file */
 export function buildLandmark(place, { palette, groups, landmarks, sculptures }) {
   const { rooms: areas, walls, items, top, reach, bodies, pits, spots, texts, width, depth } = landmarks[place.number];
+  const taste = findTaste(place, palette, walls);
 
   /** @type {Surface[]} */
   const surfaces = areas.map(({ x0, x1, z0, z1, base, hole }) => ({ x0: x0 - 0.5, x1: x1 + 0.5, z0: z0 - 0.5, z1: z1 + 0.5, y: base, slopeZ: 0, hole: toRect(hole) }));
@@ -131,9 +151,15 @@ export function buildLandmark(place, { palette, groups, landmarks, sculptures })
     const [left, right, back, front] = place.area;
     pile.part = PART.outside;
     for (const [a, b, c, d] of [[left, right, front - 0.3, front + 0.3], [left, right, back - 0.1, back + 0.1], [left - 0.1, left + 0.1, back, front], [right - 0.1, right + 0.1, back, front]]) pile.add([a, b, -0.2, CITY.kerb - 0.006, c, d], CITY.sandstone, PATTERN.paving);
+    // A plot can be bigger than the building's own ground. What is left is paved, or a lawn around courts and pools.
+    const [halfX, halfZ] = [width / 2, depth / 2];
+    for (const [a, b, c, d] of [[left, -halfX, back, front], [halfX, right, back, front], [Math.max(left, -halfX), Math.min(right, halfX), back, -halfZ]]) {
+      if (b - a > 0.05 && d - c > 0.05) pile.add([a, b, 0, CITY.kerb + (place.isOpen ? 0.03 : 0.015), c, d], place.isOpen ? YARD.lawn : shade(CITY.sandstone, 0.94), place.isOpen ? PATTERN.lawn : PATTERN.paving);
+    }
+    if (place.reach) pile.add([left, right, 0, CITY.kerb - 0.005, front, front + place.reach + 0.3], CITY.sandstone, PATTERN.paving);
     pile.part = PART.shell;
     for (const wall of walls) {
-      const [color, pattern] = [palette[wall.color], wall.pattern];
+      const [color, pattern] = [taste.ofWall(palette[wall.color], wall.pattern), wall.pattern];
       // From far away a wall is one block, and so are its windows.
       if (level) pile.add(onFace(wall, wall.from, wall.to, wall.low, wall.top, -wall.thick, 0), color, pattern);
       else addWall(pile, /** @type {import('./blocks.js').Face} */ (wall), wall.thick, wall.low, wall.top, color, pattern);
@@ -144,10 +170,11 @@ export function buildLandmark(place, { palette, groups, landmarks, sculptures })
       }
     }
     if (!level) for (const { x0, x1, z0, z1, base, top: high, hole, floor, floorPattern, ceiling } of areas) {
+      const own = taste.ofFloor(palette[floor], floorPattern);
       // A little under the walls, or a line of daylight would show along them. Where two rooms lie above each other, the floor and the ceiling share the slab between them.
       const covers = (/** @type {typeof areas[0]} */ other) => other.x0 < x1 && other.x1 > x0 && other.z0 < z1 && other.z1 > z0;
       const [isUpstairs, isBelow] = [areas.some((other) => covers(other) && other.top < base && other.top > base - 0.5), areas.some((other) => covers(other) && other.base > high && other.base < high + 0.5)];
-      for (const part of cutHole([x0 - 0.1, x1 + 0.1, base - (isUpstairs ? 0.1 : 0.3), base, z0 - 0.1, z1 + 0.1], toRect(hole))) pile.add(part, palette[floor], floorPattern);
+      for (const part of cutHole([x0 - 0.1, x1 + 0.1, base - (isUpstairs ? 0.1 : 0.3), base, z0 - 0.1, z1 + 0.1], toRect(hole))) pile.add(part, own.color, own.pattern);
       // Stairs also go through the ceiling, if the room above has a hole.
       const above = areas.find((other) => other.hole.length && Math.abs(other.base - high) < 0.6 && other.hole[0] > x0 - 0.3 && other.hole[1] < x1 + 0.3 && other.hole[2] > z0 - 0.3 && other.hole[3] < z1 + 0.3);
       for (const part of cutHole([x0 - 0.1, x1 + 0.1, high, high + (isBelow ? 0.09 : 0.2), z0 - 0.1, z1 + 0.1], toRect(above?.hole ?? []))) pile.add(part, palette[ceiling], PATTERN.plain);
@@ -158,7 +185,7 @@ export function buildLandmark(place, { palette, groups, landmarks, sculptures })
         if (own.level < level || own.shape === ITEM.sculpture || (level && own.room >= 0)) return; // rooms are only furnished from nearby
         pile.part = own.room >= 0 ? own.room : PART.outside;
         const box = boxOf(own, pose);
-        const color = palette[own.color];
+        const color = own.room >= 0 ? taste.ofCloth(palette[own.color], own.pattern, own.color) : taste.ofWall(palette[own.color], own.pattern);
         const options = { solid: own.isSolid, extra: own.text ? signOf(fillIn(own.text, createRandom(place.seed)), INK_NAMES[own.ink]) : own.extra };
         const before = pile.blocks.length;
         if (own.shape === ITEM.box) pile.add(box, color, own.pattern, options);
@@ -184,7 +211,7 @@ export function buildLandmark(place, { palette, groups, landmarks, sculptures })
       hangLamp(pile, area);
       pile.part = PART.shell;
     });
-    return pile.blocks;
+    return settle(pile.blocks);
   }
 
   const rooms = areas.map(({ x0, x1, z0, z1, base, top: high, lampY, lamp }, number) => ({
@@ -199,6 +226,12 @@ export function buildLandmark(place, { palette, groups, landmarks, sculptures })
     if (kind === 'doors') return [{ ...both, y0, y1: beam, isDoor: true }, ...(y1 - beam > 0.5 ? [{ ...both, y0: beam, y1, isDoor: false, isPane: true }] : [])];
     return [{ x0, x1, y0, y1, z0, z1, a: wall.inner, b: wall.outer, isDoor: kind === 'door', isPane: isPane(kind) }];
   }));
+  // Stairs lead through a hole in the floor, and people look through it too.
+  areas.forEach(({ hole, base }, upper) => {
+    const rect = toRect(hole);
+    const lower = rect ? areas.findIndex((other) => Math.abs(other.top - base) < 0.6 && other.x0 < rect.x1 && other.x1 > rect.x0 && other.z0 < rect.z1 && other.z1 > rect.z0) : -1;
+    if (rect && lower >= 0) portals.push({ ...rect, y0: areas[lower].top, y1: base, a: lower, b: upper, isDoor: false });
+  });
   return {
     plan: { rooms }, kind: null, colors: COLORS, top, reach, width, depth, surfaces, portals, build, models, pits, texts,
     spots: [...spots, ...walls.flatMap((wall) => wall.openings.flatMap(({ kind, from, to, low }) => (kind === 'gate' ? [[...spotAt(wall, (from + to) / 2, 0, wall.low + low + 1.2), SPOTS.indexOf('locked'), 0]] : [])))],

@@ -188,7 +188,7 @@ const MARKET = {
         round(side * 5.2, 5, z, 0.34, 0.6, 'lotus', 'gold', { level: 1 });
       }
       box([-5, 5, 3.85, 5.25, z - 0.1, z + 0.1], 'marbleDark', { level: 2 });
-      sign([-4.85, 4.85, 4, 5.1, z - 0.18, z + 0.18], '55th Avenue Market!', 'red', { ink: 'cream' });
+      sign([-4.85, 4.85, 4, 5.1, z - 0.18, z + 0.18], 'City Market', 'red', { ink: 'cream' });
     }
     // Six stalls on each side: a table of crates, a striped roof, a lamp and a board with the price.
     for (const side of [-1, 1]) for (let i = 0; i < 6; i++) {

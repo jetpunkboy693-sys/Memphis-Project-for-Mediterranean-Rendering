@@ -101,6 +101,21 @@ export function buildSculpture({ rows }, isFar = false) {
   return { positions: Float32Array.from(positions), normals: Float32Array.from(normals), paints: Float32Array.from(paints) };
 }
 
+const ROUGH = 5; // rows of faces that are left from far away
+/** A sculpture a few pixels high: a box for each of its biggest parts. @param {Sculpture} sculpture @returns {Sculpture} */
+export function roughen({ rows, solids }) {
+  const parts = rows.filter(({ isFine }) => !isFine).map((row) => {
+    const at = row.faces.map(([value]) => value);
+    const ends = [1, 2].map((i) => [Math.min(...row.faces.map((face) => face[i] - face[i + 2])), Math.max(...row.faces.map((face) => face[i] + face[i + 2]))]);
+    const [[u0, u1], [v0, v1]] = ends;
+    // A little slimmer than the biggest of its faces, because most are smaller.
+    const half = [(u1 - u0) * 0.44, (v1 - v0) * 0.46];
+    const faces = [Math.min(...at), Math.max(...at)].map((value) => [value, (u0 + u1) / 2, (v0 + v1) / 2, ...half, 0]);
+    return { size: (faces[1][0] - faces[0][0]) * half[0] * half[1] * (row.isPair ? 2 : 1), row: { ...row, outline: OUTLINE_NAMES.indexOf('box'), faces: at[0] > at[at.length - 1] ? faces.reverse() : faces } };
+  });
+  return { rows: parts.sort((a, b) => b.size - a.size).slice(0, ROUGH).map(({ row }) => row), solids };
+}
+
 /** @param {{ palette: number[][], sculptures: Sculpture[] }} file */
 export function createSculptures({ palette, sculptures }) {
   const material = createSculptureMaterial(palette);
@@ -110,15 +125,15 @@ export function createSculptures({ palette, sculptures }) {
     const key = `${number}:${level}`;
     let geometry = ready.get(key);
     if (geometry) return geometry;
-    const { positions, normals, paints } = buildSculpture(sculptures[number], level > 0);
+    const { positions, normals, paints } = buildSculpture(level > 1 ? roughen(sculptures[number]) : sculptures[number], level > 0);
     geometry = new THREE.BufferGeometry();
     for (const [name, values, size] of /** @type {const} */ ([['position', positions, 3], ['normal', normals, 3], ['paint', paints, 4]])) geometry.setAttribute(name, new THREE.BufferAttribute(values, size));
     ready.set(key, geometry);
     return geometry;
   };
   return {
-    /** 1 = without the finest parts, which the graphics card has dithered away by then. @param {number} number @param {number} size @param {number} distance */
-    levelFor: (number, size, distance) => Number(distance > SCULPTURE_FINE[0] + size * SCULPTURE_FINE[1] + 4),
+    /** 1 = without the finest parts, which the graphics card has dithered away by then. 2 = a few boxes. @param {number} number @param {number} size @param {number} distance */
+    levelFor: (number, size, distance) => Number(distance > SCULPTURE_FINE[0] + size * SCULPTURE_FINE[1] + 4) + Number(distance > 30 + size * 95),
     /** Something that stands in the metres of its parent and shows copies. */
     createField() {
       const group = new THREE.Group();

@@ -5,14 +5,14 @@ import { logoOf } from '../../script/logos.js';
 /** @typedef {import('./kit.js').Color} Color */
 /** @typedef {import('./kit.js').Building} Building */
 /** x0, x1, z0, z1: the big room, and its floor, ceiling and number. front: z of the outer face of the front. half: x of the outer side walls. roof: how high the flat roof lies. @typedef {{ x0: number, x1: number, z0: number, z1: number, base: number, top: number, room: number, front: number, half: number, back: number, roof: number }} Shell */
-/** wide, deep: of the plot. high: of the room. stock: how deep the room behind is, or 0. front: openings as in kit.js: kind, middle, width, low, high. sides: the same for the right side. lining: colour and pattern of the walls inside. sign: what stands over the front; {braces} take the name of a store.
+/** wide, deep: of the plot. high: of the room. stock: how deep the room behind is, or 0. front: openings as in kit.js: kind, middle, width, low, high. sides: the same for the right side. lining: colour and pattern of the walls inside. sign: what stands over the front; {braces} take the name of a store. merlons: the crenellations on its roof; chains have none.
  * @typedef {{ name: string, store: import('../../script/names.js').Store, logo?: number, wide: number, deep: number, yard?: number, high?: number, parapet?: number, wall: Color, wallPattern?: 'wall' | 'plain' | 'bricks' | 'marble' | 'tiles' | 'metal' | 'wood', trim: Color, floor: Color, floorPattern?: 'tiles' | 'wood' | 'marble' | 'plain', lining: Color, liningPattern?: 'tiles' | 'plain' | 'wood' | 'bricks', stock?: number, light?: 'panels' | 'shade' | 'chandelier', ceiling?: Color,
- *   front: any[], sides?: any[], sign?: { text: string, ink: import('../../script/signs.js').Ink, board: Color, wide: number, high?: number } | null, isBare?: boolean, trees?: import('./kit.js').Source['trees'], more?: (building: Building, shell: Shell) => void }} Shop */
+ *   front: any[], sides?: any[], sign?: { text: string, ink: import('../../script/signs.js').Ink, board: Color, wide: number, high?: number } | null, isBare?: boolean, merlons?: 'stepped' | 'rounded' | 'plain' | null, trees?: import('./kit.js').Source['trees'], more?: (building: Building, shell: Shell) => void }} Shop */
 
 const BASE = 0.3;
 
 /** @param {Shop} shop @returns {import('./kit.js').Source} */
-export function createShop({ name, store, logo = 0, wide, deep, yard = 2.8, high = 3.3, parapet = 1, wall: color, wallPattern = 'wall', trim, floor, floorPattern = 'tiles', lining, liningPattern = 'plain', stock = 2.6, light = 'panels', ceiling = 'steel', front: openings, sides = [], sign: board, isBare = false, trees = [], more }) {
+export function createShop({ name, store, logo = 0, wide, deep, yard = 2.8, high = 3.3, parapet = 1, wall: color, wallPattern = 'wall', trim, floor, floorPattern = 'tiles', lining, liningPattern = 'plain', stock = 2.6, light = 'panels', ceiling = 'steel', front: openings, sides = [], sign: board, isBare = false, merlons = 'stepped', trees = [], more }) {
   const [half, front, back] = [wide / 2 - 0.5, deep / 2 - yard, -deep / 2 + 0.5];
   const roof = BASE + high + 0.3;
   const top = roof + parapet;
@@ -48,6 +48,7 @@ export function createShop({ name, store, logo = 0, wide, deep, yard = 2.8, high
       box([-half - 0.06, half + 0.06, top, top + 0.12, front - 0.36, front + 0.06], trim, { level: 2 });
       box([-half - 0.06, half + 0.06, top, top + 0.12, back - 0.06, back + 0.36], trim, { level: 1 });
       for (const side of [-1, 1]) box([side * half - (side < 0 ? 0.06 : 0.36), side * half + (side < 0 ? 0.36 : 0.06), top, top + 0.12, back, front], trim, { level: 1 });
+      if (merlons && !isBare) addMerlons(building, [-half, half, back, front], top + 0.12, color, wallPattern, merlons);
       if (!isBare) {
         use('aircon', -half * 0.4, roof, back + 2.6, 1.15);
         use('vent', half * 0.45, roof, back + 1.8, 1);
@@ -68,6 +69,26 @@ export function createShop({ name, store, logo = 0, wide, deep, yard = 2.8, high
       }
     },
   };
+}
+
+/** Crenellations all around a roof, as on the houses of Memphis. @param {Building} building @param {number[]} box x0, x1, z0, z1 of the outer faces @param {number} y @param {Color} color @param {NonNullable<Shop['wallPattern']>} pattern @param {'stepped' | 'rounded' | 'plain'} shape */
+export function addMerlons({ box, taper }, [x0, x1, z0, z1], y, color, pattern, shape) {
+  const deep = 0.24;
+  /** Half the width, height of the foot and of the top, and metres that the top is narrower. @type {number[][]} */
+  const parts = shape === 'stepped' ? [[0.34, 0, 0.24, 0], [0.18, 0.24, 0.46, 0]] : shape === 'rounded' ? [[0.32, 0, 0.26, 0], [0.32, 0.26, 0.46, 0.14]] : [[0.3, 0, 0.4, 0]];
+  for (const isSide of [false, true]) {
+    // The sides leave their ends to the front and the back, which have a merlon on every corner.
+    const [from, to] = isSide ? [z0, z1] : [x0, x1];
+    const count = Math.round((to - from - 0.68) / 0.95);
+    const step = (to - from - 0.68) / count;
+    const start = from + 0.34 + (isSide ? step : 0);
+    for (const at of isSide ? [x0, x1 - deep] : [z0, z1 - deep]) for (const [half, low, high, inset] of parts) {
+      const own = isSide ? [at, at + deep, y + low, y + high, start - half, start + half] : [start - half, start + half, y + low, y + high, at, at + deep];
+      const options = { pattern, level: 1, rows: [isSide ? [count - 1, 0, 0, step] : [count + 1, step, 0, 0]] };
+      if (inset) taper(own, isSide ? 0 : inset, isSide ? inset : 0, color, options);
+      else box(own, color, options);
+    }
+  }
 }
 
 /** An awning in stripes over a window. @param {Building} building @param {number} x0 @param {number} x1 @param {number} y @param {number} z the wall @param {Color} color @param {number} [deep] */

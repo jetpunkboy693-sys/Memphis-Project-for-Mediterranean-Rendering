@@ -1,54 +1,95 @@
 {
-  "note": "Cities. x, z: the middle, in world metres. turn: degrees. road, sidewalk: metres wide. trees, shrubs: what grows in planters, gardens and between houses. grids: parts with straight streets, each with the middle at x, z in the city's own metres, and a plan with one letter per block, north up. '.' is empty, '*' is PROCEDURAL: houses that follow from the seed, 'g' is a public garden, and the letters under specials are SPECIAL blocks with a building from buildings.bin in them. Winding streets are drawn in streets.svg, in the layer with the city's name. Without a height, the city lies at the height of the land. streets: more streets, as lists of x and z. isBare: no houses stand along them. sites: buildings from landmarks.bin, each with its middle and its turn in degrees; it looks south before that. row: such buildings side by side, from x, z at the left end of their fronts.",
+  "note": "Cities. x, z: the middle, in world metres. turn: degrees. road, sidewalk: metres wide. trees, shrubs: what grows in planters, gardens and between houses. grids: parts with straight streets, each with the middle at x, z in the city's own metres, and a plan with one letter per block, north up. '.' is empty, '*' is PROCEDURAL: houses and other buildings that follow from the seed, 'g' is a public garden, 'p' has courts, pools and markets, and the letters under specials are SPECIAL blocks with a building from buildings.bin in them. Winding streets with houses are drawn in streets.svg, in the layer with the city's name. Without a height, the city lies at the height of the land. streets: streets without houses, as lists of x and z. sites: buildings from landmarks.bin, each with its middle and its turn in degrees; it looks south before that. mix: what chance puts on the plots instead of houses. shares: how many of the plots, in grids and along winding streets. plots, play: names, and how often each comes compared with the others. row: such buildings side by side, from x, z at the left end of their fronts.",
   "cities": [
     {
-      "name": "Memphis", "x": 0, "z": 0, "turn": 8, "seed": 4, "road": 7, "sidewalk": 3.5,
-      "trees": ["sycamore fig", "date palm", "Nile acacia", "olive"], "shrubs": ["henna", "bush"],
-      "specials": { "S": "house of the scribes", "M": "market hall" },
-      "grids": [
-        { "x": 30, "z": 0, "plan": [
-          "***..",
-          "*S*g*",
-          "**M**",
-          "*g***",
-          "..***"
-        ] }
-      ]
-    },
-    {
-      "name": "National Mall", "x": 250, "z": -470, "seed": 12, "road": 9, "sidewalk": 4, "isBare": true,
-      "trees": ["date palm", "sycamore fig"], "shrubs": ["henna", "bush"],
+      "name": "Memphis",
+      "x": 0,
+      "z": 0,
+      "turn": 8,
+      "seed": 4,
+      "road": 7,
+      "sidewalk": 3.5,
+      "trees": ["sycamore fig", "date palm", "Nile acacia", "olive"],
+      "shrubs": ["henna", "bush"],
+      "specials": {"S": "house of the scribes", "M": "market hall"},
+      "grids": [{"x": 0, "z": 295, "plan": ["*****", "*S*g*", "*pM**", "*g**p", "..***"]}],
       "streets": [
-        [[-212, -52], [-106, -52], [0, -52], [106, -52], [212, -52]],
-        [[-212, 52], [-106, 52], [0, 52], [106, 52], [212, 52]],
-        [[-212, -52], [-212, 0], [-212, 52]],
-        [[212, -52], [212, 0], [212, 52]]
+        [[-210, -50], [-105, -50], [0, -50], [105, -50], [210, -50]],
+        [[-210, 50], [-105, 50], [0, 50], [105, 50], [210, 50]],
+        [[-210, -50], [-210, 0], [-210, 50]],
+        [[210, -50], [210, 0], [210, 50]],
+        [[-63, 50], [-63, 90], [-63, 120], [-63, 150]],
+        [[63, 50], [63, 90], [63, 120], [63, 150]]
       ],
       "sites": [
-        { "landmark": "National Mall" },
-        { "landmark": "Supreme Court of Aegypt", "x": 0, "z": -92.5 },
-        { "landmark": "Parliament of Aegypt", "x": -250.5, "z": 0, "turn": 90 },
-        { "landmark": "Palace of the Pharaoh", "x": 260.5, "z": 0, "turn": 270 },
-        { "landmark": "National Museum of Aegypt", "x": 0, "z": 92.5, "turn": 180 },
-        { "landmark": "National Bank of Aegypt", "x": -96, "z": -88.5 },
-        { "landmark": "National Library", "x": 96, "z": -88.5 },
-        { "landmark": "corner paving", "x": -218.5, "z": -56 },
-        { "landmark": "corner paving", "x": -218.5, "z": 56 },
-        { "landmark": "corner paving", "x": 218.5, "z": -56 },
-        { "landmark": "corner paving", "x": 218.5, "z": 56 }
-      ]
+        {"landmark": "National Mall"},
+        {"landmark": "Supreme Court of Aegypt", "x": 0, "z": -89},
+        {"landmark": "Parliament of Aegypt", "x": -247, "z": 0, "turn": 90},
+        {"landmark": "Palace of the Pharaoh", "x": 257, "z": 0, "turn": 270},
+        {"landmark": "National Museum of Aegypt", "x": 0, "z": 89, "turn": 180},
+        {"landmark": "National Bank of Aegypt", "x": -96, "z": -85},
+        {"landmark": "National Library", "x": 96, "z": -85},
+        {"landmark": "Stock Exchange of Aegypt", "x": -106, "z": 85, "turn": 180},
+        {"landmark": "Aegyptian Commission of Trade", "x": 106, "z": 85, "turn": 180},
+        {"landmark": "corner paving", "x": -215, "z": -54},
+        {"landmark": "corner paving", "x": -215, "z": 54},
+        {"landmark": "corner paving", "x": 215, "z": -54},
+        {"landmark": "corner paving", "x": 215, "z": 54}
+      ],
+      "mix": {
+        "shares": [0.42, 0.15],
+        "plots": {
+          "corner store": 5,
+          "bakery": 4,
+          "cafe": 4,
+          "butcher": 3,
+          "convenience store": 4,
+          "iPear": 1,
+          "local bank": 2,
+          "liquor store": 3,
+          "arcade": 2,
+          "11-7": 2,
+          "apartment house": 5,
+          "fisher house": 2,
+          "potter house": 2,
+          "pigeon house": 2
+        },
+        "play": {"tennis court": 2, "seker-hamat court": 2, "swimming pool": 2, "market": 1}
+      }
     },
     {
-      "name": "Building Row", "x": 720, "z": 60, "seed": 21, "isBare": true,
-      "trees": ["sycamore fig", "date palm", "Nile acacia", "olive"], "shrubs": ["henna", "bush"],
-      "streets": [
-        [[-194, 0], [-104, 0], [-14, 0], [78, 0], [170, 0]],
-        [[170, -36], [170, 0], [170, 36]]
-      ],
-      "row": { "x": -182, "z": -7, "apart": 2, "landmarks": [
-        "market", "tennis court", "seker-hamat court", "swimming pool", "fisher house", "potter house", "pigeon house", "apartment house",
-        "cafe", "bakery", "butcher", "convenience store", "iPear", "local bank", "liquor store", "arcade", "11-7", "corner store"
-      ] }
+      "name": "Building Row",
+      "x": 720,
+      "z": 60,
+      "seed": 21,
+      "trees": ["sycamore fig", "date palm", "Nile acacia", "olive"],
+      "shrubs": ["henna", "bush"],
+      "streets": [[[-194, 0], [-104, 0], [-14, 0], [78, 0], [170, 0]], [[170, -36], [170, 0], [170, 36]]],
+      "row": {
+        "x": -182,
+        "z": -7,
+        "apart": 2,
+        "landmarks": [
+          "market",
+          "tennis court",
+          "seker-hamat court",
+          "swimming pool",
+          "fisher house",
+          "potter house",
+          "pigeon house",
+          "apartment house",
+          "cafe",
+          "bakery",
+          "butcher",
+          "convenience store",
+          "iPear",
+          "local bank",
+          "liquor store",
+          "arcade",
+          "11-7",
+          "corner store"
+        ]
+      }
     }
   ]
 }

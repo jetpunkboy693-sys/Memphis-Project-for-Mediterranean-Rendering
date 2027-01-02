@@ -5,6 +5,7 @@ import { createNumberCoder } from '../script/bitPacker.js';
 import { codeLandmarks, LANDMARKS_MAGIC } from '../script/landmarkDecompresser.js';
 import { BANK } from './landmarks/bank.js';
 import { COURT } from './landmarks/court.js';
+import { EXCHANGE } from './landmarks/exchange.js';
 import { GROUPS } from './landmarks/groups.js';
 import { createBuilding, createKit, createStone, PALETTE } from './landmarks/kit.js';
 import { LIBRARY } from './landmarks/library.js';
@@ -16,11 +17,12 @@ import { PLACES_TO_PLAY } from './landmarks/play.js';
 import { HOMES } from './landmarks/homes.js';
 import { SCULPTURES } from './landmarks/sculptures.js';
 import { STORES } from './landmarks/stores.js';
+import { TRADE } from './landmarks/trade.js';
 
 export const landmarkDir = new URL('../assets/landmarks/', import.meta.url);
 
 /** In the order of their numbers, which cities use: only ever add to the end. @type {import('./landmarks/kit.js').Source[]} */
-export const LANDMARKS = [MALL, COURT, PARLIAMENT, PALACE, MUSEUM, BANK, LIBRARY, ...STORES, ...HOMES, ...PLACES_TO_PLAY, CORNER_PAVING];
+export const LANDMARKS = [MALL, COURT, PARLIAMENT, PALACE, MUSEUM, BANK, LIBRARY, ...STORES, ...HOMES, ...PLACES_TO_PLAY, CORNER_PAVING, EXCHANGE, TRADE];
 
 /** @returns {import('../script/landmarkDecompresser.js').LandmarkFile} */
 export function buildLandmarkFile() {

@@ -5,7 +5,7 @@ import { addAwning, createShop } from './shop.js';
 /** @typedef {import('./kit.js').Color} Color */
 
 const BAKERY = createShop({
-  name: 'bakery', store: 'bakery', wide: 13, deep: 15, wall: 'ochre', trim: 'crust', floor: 'floorRed', lining: 'cream', ceiling: 'cream', stock: 3, light: 'shade',
+  name: 'bakery', store: 'bakery', merlons: 'rounded', wide: 13, deep: 15, wall: 'ochre', trim: 'crust', floor: 'floorRed', lining: 'cream', ceiling: 'cream', stock: 3, light: 'shade',
   front: [['door', 0, 1.3, 0, 2.3], ['shop', -3.4, 3.4, 0.7, 2.35], ['shop', 3.4, 3.4, 0.7, 2.35]], sign: { text: '{bakery}', ink: 'cream', board: 'bronze', wide: 7.6 },
   more(building, { x0, x1, z0, z1, base, room, front, half, back, roof }) {
     const { box, taper, round, oval, sign, use } = building;
@@ -88,7 +88,7 @@ const CONVENIENCE = createShop({
 });
 
 const CORNER = createShop({
-  name: 'corner store', store: 'corner', wide: 12, deep: 13, yard: 2.6, wall: 'brick', wallPattern: 'bricks', trim: 'cream', floor: 'floorBlue', lining: 'cream', stock: 2.2, light: 'shade',
+  name: 'corner store', store: 'corner', merlons: 'plain', wide: 12, deep: 13, yard: 2.6, wall: 'brick', wallPattern: 'bricks', trim: 'cream', floor: 'floorBlue', lining: 'cream', stock: 2.2, light: 'shade',
   front: [['door', 3.4, 1.3, 0, 2.3], ['shop', -1.7, 5.6, 0.7, 2.35]], sides: [['shop', 1, 4.2, 0.7, 2.35]], sign: { text: '{corner}', ink: 'cream', board: 'red', wide: 6.4 },
   more(building, { x0, x1, z0, z1, base, room, front, half }) {
     const { box, round, sign, use } = building;
@@ -223,7 +223,7 @@ const ELEVEN = /** @type {import('./kit.js').Source} */ ({ name: '11-7', area: [
 /** @param {import('./kit.js').Building} building */
 function buildEleven(building) {
   const shell = createShop({
-    name: '', store: 'eleven', wide: 13, deep: 17, yard: 3, wall: 'cream', wallPattern: 'plain', trim: 'grey', floor: 'white', lining: 'white',
+    name: '', store: 'eleven', merlons: null, wide: 13, deep: 17, yard: 3, wall: 'cream', wallPattern: 'plain', trim: 'grey', floor: 'white', lining: 'white',
     front: [['door', 0.9, 1.4, 0, 2.3], ['shop', -2.7, 4.6, 0.5, 2.4], ['shop', 3.8, 3, 0.5, 2.4]], sign: { text: '11-7', ink: 'red', board: 'white', wide: 3.4, high: 0.95 },
     more({ box, round, oval, sign, use }, { x0, x1, z0, z1, base, room, front, half, back }) {
       const o = { room };
@@ -330,14 +330,14 @@ const BUTCHER = createShop({
 });
 
 const LIQUOR = createShop({
-  name: 'liquor store', store: 'liquor', logo: 1, wide: 13, deep: 15, wall: 'bronze', wallPattern: 'wood', trim: 'gold', floor: 'wood', floorPattern: 'wood', lining: 'crust', liningPattern: 'wood', ceiling: 'bronze', light: 'shade',
+  name: 'liquor store', store: 'liquor', logo: 1, wide: 13, deep: 15, wall: 'plaster', trim: 'red', floor: 'floorBlue', lining: 'cream', ceiling: 'cream', light: 'shade',
   front: [['door', 0, 1.3, 0, 2.3], ['shop', -3.5, 3.6, 0.8, 2.35], ['shop', 3.5, 3.6, 0.8, 2.35]], sign: { text: '{liquor}', ink: 'gold', board: 'night', wide: 8 },
   more(building, { x0, x1, z0, z1, base, room, front, half, roof }) {
     const { box, round, sign, use } = building;
     const o = { room };
-    box([-half, half, 0.17, 0.95, front, front + 0.1], 'night', { level: 1 });
-    box([-0.95, 0.95, 0.1, 1, front + 0.02, front + 0.14], 'bronze', { pattern: 'wood' });
-    for (const x of [-half + 0.3, -1.25, 1.25, half - 0.3]) box([x - 0.16, x + 0.16, 0.17, 3.2, front, front + 0.16], 'dark', { pattern: 'wood', level: 1 });
+    for (const side of [-1, 1]) box([side > 0 ? 0.9 : -half, side > 0 ? half : -0.9, 0.17, 0.72, front, front + 0.06], 'clay', { pattern: 'bricks', level: 1 });
+    addAwning(building, -5.3, -1.7, 2.98, front, 'red');
+    addAwning(building, 1.7, 5.3, 2.98, front, 'red');
     // Bottles up to the ceiling on both sides, jars and barrels, and a table to taste at.
     use('bottles', x0 + 0.03, base, z0 + 1.7, 1, { ...o, turn: 1, rows: [[3, 0, 0, 2.02]] });
     use('bottles', x1 - 0.03, base, z0 + 2.6, 1, { ...o, turn: 3, rows: [[3, 0, 0, 2.02]] });
@@ -420,7 +420,7 @@ const ARCADE = createShop({
 });
 
 const CAFE = createShop({
-  name: 'cafe', store: 'cafe', wide: 14, deep: 17, yard: 5.6, wall: 'mint', wallPattern: 'plain', trim: 'cream', floor: 'wood', floorPattern: 'wood', lining: 'cream', stock: 2.4, light: 'shade',
+  name: 'cafe', store: 'cafe', merlons: 'rounded', wide: 14, deep: 17, yard: 5.6, wall: 'mint', wallPattern: 'plain', trim: 'cream', floor: 'wood', floorPattern: 'wood', lining: 'cream', stock: 2.4, light: 'shade',
   trees: [{ at: [5.9, 7.4, 0.55], plant: 'olive', size: 0.55, mirror: true }],
   front: [['door', 0, 1.4, 0, 2.3], ['shop', -3.9, 3.8, 0.5, 2.4], ['shop', 3.9, 3.8, 0.5, 2.4]], sign: { text: '{cafe}', ink: 'dark', board: 'cream', wide: 8 },
   more(building, { x0, x1, z0, z1, base, room, front, half }) {
